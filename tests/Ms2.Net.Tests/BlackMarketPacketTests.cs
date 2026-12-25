@@ -92,13 +92,13 @@ public class BlackMarketPacketTests {
         Assert.That(added.Product.Id, Is.EqualTo(4));
     }
 
-    [Test]
-    public void AnUnknownItemReadsNoBody() {
+    [Test, NonParallelizable]
+    public void AnItemWithoutDataIsAProductLikeAnyOther() {
         var was = ItemReader.Known;
         try {
             ItemReader.Known = id => id != 1;
-            var m = (BlackMarketMessage.OwnAdded)ReadAll(w => { w.WriteByte(2); WriteProduct(w, 4, 1, 0, 1, 9, itemId: 1, body: false); });
-            Assert.That((m.Product.Id, m.Product.Item), Is.EqualTo((4L, (EquipItem)null)));
+            var m = (BlackMarketMessage.SearchResult)ReadAll(w => { w.WriteByte(4); w.WriteInt(2); WriteProduct(w, 4, 1, 0, 1, 9, itemId: 1); WriteProduct(w, 5, 1, 0, 1, 9); });
+            Assert.That(m.Products.Select(p => (p.Id, p.Item != null)), Is.EqualTo(new[] { (4L, true), (5L, true) }));
         } finally { ItemReader.Known = was; }
     }
 

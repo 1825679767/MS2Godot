@@ -31,7 +31,7 @@ public sealed record TaskEventMessage(byte Type, int Id, int Rank, int Count, bo
         int count = r.ReadInt();
         bool notice = r.ReadByte() == 1;
         var items = new List<TaskEventItem>((int)System.Math.Min((uint)count, 4096u));
-        for (uint i = 0; i < (uint)count; i++) items.Add(new TaskEventItem(r.ReadInt(), (ushort)r.ReadShort()));
+        for (uint i = 0; i < (uint)count; i++) items.Add(new TaskEventItem(ItemReader.Name(r.ReadInt()), (ushort)r.ReadShort()));
         return new TaskEventMessage(type, id, rank, count, notice, items);
     }
 }

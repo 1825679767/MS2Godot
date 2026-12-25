@@ -4,11 +4,10 @@ using NUnit.Framework;
 namespace Ms2.Formats.Tests;
 
 /// <summary>
-/// Every table read through the install's cache (CacheStore.Load and Get: without a current file they parse the client's
-/// files and write one, on the thread that asked) is built by the setup step (game/scripts/DataCache.cs, CacheStore.Ensure on
-/// a worker), so the first open of a window in the first session of a new build costs what every open costs. A table whose
-/// file depends on the language is built in BuildLanguage, which a language chosen in the session runs as well. The scan
-/// reads the sources: a table added with a read and without its build fails here by its name.
+/// Everything read through the install's cache (CacheStore.Get: without a current file it parses the client's files and writes
+/// one, on the thread that asked) is built by the setup step (game/scripts/DataCache.cs, CacheStore.Ensure on a worker), so the
+/// first open of a window in the first session of a new build costs what every open costs. The scan reads the sources: a read
+/// added without its build fails here by its name. The client's tables are not among them: they have no saved copy.
 /// </summary>
 public class SetupBuildsEveryTableCensusTests
 {
@@ -18,10 +17,7 @@ public class SetupBuildsEveryTableCensusTests
     sealed record Builder(string File, string Class, string Method, string Parameters, string Piece);
 
     static readonly Regex Read = new(
-        @"CacheStore\.Load(?:<[^()]*?>)?\(\s*\w+,\s*(?<piece>""[^""]+""|\w+(?:\(\w*\))?)\s*,"
-        + @"|\b(?:cache|store|Store)\.Get(?:<[^()]*?>)?\(\s*(?<piece>""[^""]+""|\w+(?:\(\w*\))?)\s*,"
-        // the two wrappers: GameTables.Piece and ItemOptionTables.FromStore
-        + @"|(?<![\w.])Piece\((?<piece>""[^""]+"")\s*,|(?<![\w.])FromStore\(store, (?<piece>\w+Piece),", RegexOptions.Compiled);
+        @"\b(?:cache|store|Store)\.Get(?:<[^()]*?>)?\(\s*(?<piece>""[^""]+""|\w+(?:\(\w*\))?)\s*,", RegexOptions.Compiled);
     static readonly Regex Ensure = new(@"\b(?:cache|store|Store)\.Ensure(?:<[^()]*?>)?\(\s*(?<piece>""[^""]+""|\w+(?:\(\w*\))?)\s*,", RegexOptions.Compiled);
     static readonly Regex Method = new(@"\bstatic\s+[\w<>\[\],. ?]+?\s(?<name>\w+)(?:<\w+>)?\((?<args>[^()]*(?:\([^()]*\)[^()]*)*)\)\s*(?=\{|=>)", RegexOptions.Compiled);
     // the file's own types (at the line's start), not the ones nested in them
@@ -73,30 +69,15 @@ public class SetupBuildsEveryTableCensusTests
         Regex.IsMatch(text, $@"\b{b.Class}\.{b.Method}\(") || (own && Regex.IsMatch(text, $@"[=(|]\s*{b.Method}\(packs"));
 
     [Test]
-    public void EveryCachedTable_IsBuiltBySetup()
+    public void EveryCachedPiece_IsBuiltBySetup()
     {
         var reached = Reached(Sources.Value[Setup], Builders());
         var reads = Sources.Value.SelectMany(f => Read.Matches(f.Value)
-            .Select(m => (File: f.Key, Piece: PieceName(m.Groups["piece"].Value)))).Where(r => r.Piece is not ("name" or "piece")).Distinct().ToList();
-        // ("name" and "piece" are the wrappers' own parameters) the scan sees them: the tables of today are at least these
-        Assert.That(reads.Count, Is.GreaterThanOrEqualTo(24), string.Join("\n", reads));
+            .Select(m => (File: f.Key, Piece: PieceName(m.Groups["piece"].Value)))).Distinct().ToList();
+        // the scan sees them: at least the layouts and the fonts
+        Assert.That(reads.Count, Is.GreaterThanOrEqualTo(2), string.Join("\n", reads));
         var missing = reads.Where(r => !reached.Any(b => b.Piece == r.Piece && b.File == r.File)).Select(r => $"{r.File}: {r.Piece}").ToList();
         Assert.That(missing, Is.Empty, "read through the cache, but the setup step does not build it: the first use in a new build's "
-            + "first session parses it and writes its file on the thread that asks. Add its build to DataCache.Build (or BuildLanguage).");
-    }
-
-    [Test]
-    public void ATableOfALanguage_IsBuiltWithTheLanguage()
-    {
-        string setup = Sources.Value[Setup];
-        int at = setup.IndexOf("static void BuildLanguage(", StringComparison.Ordinal);
-        Assert.That(at, Is.GreaterThan(0), "DataCache.BuildLanguage: the tables a language chosen in the session needs");
-        string body = setup[at..(setup.IndexOf("\n    }", at, StringComparison.Ordinal))];
-        var all = Builders();
-        var needed = Reached(setup, all).Where(b => Regex.IsMatch(b.Parameters, @"\blanguages?\b")).ToList();
-        Assert.That(needed.Count, Is.GreaterThanOrEqualTo(6), string.Join("\n", needed));
-        var inLanguage = Reached(body, all);
-        Assert.That(needed.Except(inLanguage).Select(b => $"{b.File}: {b.Class}.{b.Method} ({b.Piece})"), Is.Empty,
-            "its file depends on the language: a language chosen in the session would parse it on its first use");
+            + "first session parses it and writes its file on the thread that asks. Add its build to DataCache.Build.");
     }
 }

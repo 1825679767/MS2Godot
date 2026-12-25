@@ -30,7 +30,7 @@ public sealed record FurnishingInventory(byte Mode, int ItemId, long Uid, long E
                 return new FurnishingInventory(mode, 0, 0, 0, false, null, 0);
             case 1:
             {
-                int itemId = r.ReadInt();
+                int itemId = ItemReader.Name(r.ReadInt());
                 long uid = r.ReadLong();
                 long count = r.ReadLong();
                 bool hasLook = r.ReadBool();

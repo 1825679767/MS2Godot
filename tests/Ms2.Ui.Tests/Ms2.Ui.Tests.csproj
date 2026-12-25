@@ -51,6 +51,7 @@
     <Compile Include="../Shared/SweepMap.cs" Link="SweepMap.cs" />
     <Compile Include="../Shared/UnreadFiles.cs" Link="UnreadFiles.cs" />
     <Compile Include="../Ms2.Formats.Tests/FormGuard.cs" Link="FormGuard.cs" />
+    <Compile Include="../Ms2.Formats.Tests/SmallPack.cs" Link="SmallPack.cs" />
     <Using Include="Ms2Godot.Tests" />
   </ItemGroup>
 </Project>

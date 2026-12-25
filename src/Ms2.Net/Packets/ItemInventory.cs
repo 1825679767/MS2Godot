@@ -69,10 +69,15 @@ public abstract record ItemMessage {
     static List<EquipItem> ItemList(ByteReader r, ProtocolProfile profile) {
         int n = (ushort) r.ReadShort();
         var l = new List<EquipItem>(n);
+        bool unlisted = false;
         for (int i = 0; i < n; i++) {
-            var it = ItemReader.ReadInventory(r, profile, false);
-            if (it == null) break;      // an unknown item id: the client's create fails and the rest of the list is not read
-            l.Add(it);
+            try {
+                // the client stops at an item id without data (its create fails) and never shows the rest; ours reads on
+                var it = ItemReader.ReadInventory(r, profile, false);
+                l.Add(it);
+                unlisted |= ItemReader.Unlisted(it.Id);
+            }
+            catch (Exception) when (unlisted) { break; }   // a body the id's range did not tell right: what was read before is kept
         }
         return l;
     }
@@ -171,7 +176,7 @@ public sealed class ItemBook {
     /// (0 B), where one over <see cref="All"/> passed as an IEnumerable boxes the enumerator (40 B per call).</summary>
     public Dictionary<long, EquipItem>.ValueCollection Values => items.Values;
     /// <summary>Clears every cached bag item and tab expansion count (full session reset on return to login).</summary>
-    public void Clear() { items.Clear(); extra.Clear(); }
+    public void Clear() { items.Clear(); extra.Clear(); toldTabs.Clear(); guessed.Clear(); filling = -1; }
 
     public EquipItem Get(long uid) => items.TryGetValue(uid, out var i) ? i : null;
 
@@ -276,7 +281,63 @@ public sealed class ItemBook {
 
     public IReadOnlyDictionary<int, int> ExtraSlots => extra;
     readonly Dictionary<int, int> extra = new();
-    public Func<int, int> TabOf { get; set; }
+    /// <summary>The tab of an item id: the tab the server filed an item without data under (<see cref="TellTab"/>), else the item
+    /// data's rule as set here.</summary>
+    public Func<int, int> TabOf {
+        get => tabOf;
+        set => tabOf = value == null ? null : id => toldTabs.TryGetValue(id, out int told) ? told : value(id);
+    }
+    Func<int, int> tabOf;
+    /// <summary>Ours: whether the item data has no row for an id (<see cref="ItemReader.Unlisted"/>). Null = every id has one.</summary>
+    public Func<int, bool> Unlisted { get; set; }
+    /// <summary>The tab of each item id without data, as the server filed it.</summary>
+    readonly Dictionary<int, int> toldTabs = new();
+    /// <summary>The tab the server is filling: it sends Reset and ExpandCount of a tab, then the tab's items (Load, which names no
+    /// tab). -1 outside of that.</summary>
+    int filling = -1;
+
+    /// <summary>
+    /// Ours: takes an item without data into the tab the server has it in; its id says nothing about it. A list
+    /// (<paramref name="listed"/>) is the server's word: the item is taken out first, so it moves to the tab when it stood in a wrong
+    /// one. For a single new item no tab is said: it goes where its id already is, else to the likely tab, else to the first tab whose
+    /// cell of its slot is free, so it is never hidden behind another item (and <see cref="GiveWay"/> keeps it from hiding one).
+    /// </summary>
+    void TellTab(EquipItem it, int tab, bool listed) {
+        if (Unlisted == null || tabOf == null || !Unlisted(it.Id)) return;
+        if (listed) {
+            if ((uint) tab >= Tabs) return;
+            items.Remove(it.Uid);
+            toldTabs[it.Id] = tab;
+            guessed.Remove(it.Id);
+            return;
+        }
+        if (it.InventorySlot < 0 || items.ContainsKey(it.Uid) || toldTabs.ContainsKey(it.Id) && !guessed.Contains(it.Id)) return;
+        guessed.Add(it.Id);
+        if (!CellFree(tabOf(it.Id), it.InventorySlot)) Refile(it);
+    }
+
+    /// <summary>The ids of <see cref="toldTabs"/> or of the likely tab that no list of the server has confirmed yet.</summary>
+    readonly HashSet<int> guessed = new();
+
+    void Refile(EquipItem it) {
+        for (int t = 0; t < SurvivalTab; t++)
+            if (CellFree(t, it.InventorySlot)) { toldTabs[it.Id] = t; return; }
+    }
+
+    /// <summary>An item without data that stands in a tab by guess leaves the cell to <paramref name="it"/>, which the server put there.</summary>
+    void GiveWay(EquipItem it) {
+        if (guessed.Count == 0 || tabOf == null || guessed.Contains(it.Id)) return;
+        int tab = tabOf(it.Id);
+        foreach (var o in items.Values)
+            if (o != it && o.InventorySlot == it.InventorySlot && guessed.Contains(o.Id) && tabOf(o.Id) == tab) { Refile(o); return; }
+    }
+
+    bool CellFree(int tab, int slot) {
+        if (BaseSlots != null && slot >= BaseSlots(tab) + (extra.TryGetValue(tab, out int more) ? more : 0)) return false;
+        foreach (var o in items.Values) if (o.InventorySlot == slot && tabOf(o.Id) == tab) return false;
+        return true;
+    }
+
     /// <summary>Unk_BreakDialog&lt;UIInventoryDialog&gt;(0x4e2d) then GetSelectedTab (m_194, uiinventorydialog.cpp:1094): the inventory
     /// dialog's tab, null without the dialog. Mode 3 reads it for an entry with uid 0.</summary>
     public Func<int?> SelectedTab { get; set; }
@@ -336,10 +397,16 @@ public sealed class ItemBook {
     public event Action<int> ExtraSlotsSet;
 
     public void Apply(ItemMessage m) {
+        filling = m switch {
+            ItemMessage.Reset x => x.Tab,
+            ItemMessage.ExpandCount x => x.Tab,
+            ItemMessage.Load => filling,
+            _ => -1,
+        };
         switch (m) {
-            case ItemMessage.Add x: if (x.Item != null) { bool added = TryAdd(x.Item) == 0; if (added) Changed?.Invoke(x.Item.Uid); if (!Held) Added?.Invoke(x.Item); } break;
-            case ItemMessage.Load x: foreach (var i in x.Items) { TryAdd(i); Added?.Invoke(i); } Changed?.Invoke(0); break;
-            case ItemMessage.LoadTab x: foreach (var i in x.Items) { TryAdd(i); Added?.Invoke(i); } Changed?.Invoke(0); break;
+            case ItemMessage.Add x: if (x.Item != null) { TellTab(x.Item, -1, false); bool added = TryAdd(x.Item) == 0; if (added) Changed?.Invoke(x.Item.Uid); if (!Held) Added?.Invoke(x.Item); } break;
+            case ItemMessage.Load x: foreach (var i in x.Items) { TellTab(i, filling, true); TryAdd(i); Added?.Invoke(i); } Changed?.Invoke(0); break;
+            case ItemMessage.LoadTab x: foreach (var i in x.Items) { TellTab(i, x.Tab, true); TryAdd(i); Added?.Invoke(i); } Changed?.Invoke(0); break;
             case ItemMessage.Remove x: if (items.Remove(x.Uid, out var gone)) { Changed?.Invoke(x.Uid); Removed?.Invoke(gone, false); } break;
             case ItemMessage.Amount x: if (items.TryGetValue(x.Uid, out var a)) { a.Amount = Clamp(a.Id, x.Count); Changed?.Invoke(x.Uid); if (!Held) Updated?.Invoke(a); } break;
             case ItemMessage.Move x: {
@@ -349,6 +416,8 @@ public sealed class ItemBook {
                 if (x.UidA == 0) RaiseMovedFrom(x.SlotA, null); else if (a1 != null) a1.InventorySlot = x.SlotA;
                 var b1 = x.UidB != 0 ? Get(x.UidB) : null;
                 if (x.UidB == 0) RaiseMovedFrom(x.SlotB, a1); else if (b1 != null) b1.InventorySlot = x.SlotB;
+                if (a1 != null) GiveWay(a1);
+                if (b1 != null) GiveWay(b1);
                 Changed?.Invoke(0);
                 if (a1 != null) Updated?.Invoke(a1);
                 if (b1 != null) Updated?.Invoke(b1);
@@ -375,6 +444,7 @@ public sealed class ItemBook {
     /// <summary>Unk_Inventory::AddItem (0x140a5d120): 0 added; 17 duplicate uid or occupied slot; 29 slot out of range. The old item stays on a refusal.</summary>
     public int TryAdd(EquipItem it) {
         if (items.ContainsKey(it.Uid)) return 17;
+        GiveWay(it);
         // a tab outside the book's (no client tab, Gms2InventoryTab.FromWire) has no cells to check: the item is only kept
         if (TabOf != null && it.InventorySlot != -1 && (uint) TabOf(it.Id) < Tabs) {
             int tab = TabOf(it.Id);

@@ -45,6 +45,16 @@ public class ReservedWordsTests
         Assert.That(ReservedWords.Replace("cost 5$", Words), Is.EqualTo("cost 5$"));
     }
 
+    /// <summary>DEPARTURE: the client pairs any two "$", and shows the word after a stray one raw.</summary>
+    [Test]
+    public void AStrayDollarDoesNotTakeTheNextWordsDollar()
+    {
+        Assert.That(ReservedWords.Replace("a$, $name:3$ b", Words), Is.EqualTo("a$, <3> b"));
+        Assert.That(ReservedWords.Replace("$$name:3$", Words), Is.EqualTo("$<3>"));
+        Assert.That(ReservedWords.Replace("$ $ $name:3$ $", Words), Is.EqualTo("$ $ <3> $"));
+        Assert.That(ReservedWords.Replace("$$", Words), Is.EqualTo("$$"));
+    }
+
     [Test]
     public void JosaFollowsTheWordBefore()
     {
@@ -233,9 +243,10 @@ public class ReservedWordsTests
             QuestName = id => "q", KeyName = id => "k", LocalPlayerHp = () => 1, LocalPlayerLevel = () => 2, PenaltyPrice = () => 3,
             Roulette = () => (4, 5),
         };
-        // the shipped slip of $itemPlural reads the plural item names
-        int plural = strings.SharedIds("itemnameplural").Keys.First();
-        Assert.That(rw.ReplaceObjectWords($"$itemPlayer:{plural}$"), Is.EqualTo(strings.SharedIds("itemnameplural")[plural]));
+        // the shipped slip of $itemPlural reads the plural item names; Korean and Chinese read the names themselves
+        var names = strings.SharedIds(GameStrings.ReadsPlurals(strings.Languages[0]) ? "itemnameplural" : "itemname");
+        int plural = strings.SharedIds("itemnameplural").Keys.First(names.ContainsKey);
+        Assert.That(rw.ReplaceObjectWords($"$itemPlayer:{plural}$"), Is.EqualTo(names[plural]));
         // the client's registration (CReservedWordTable's constructor, reservedwordtable.cpp:169-205): m_mapValue then m_mapObject
         var registered = new HashSet<string>(StringComparer.Ordinal)
         {

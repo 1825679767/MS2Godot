@@ -360,14 +360,14 @@ public class StreamedMovieTests
     {
         using var packs = new PackSet(DataSets.Dir());
         int films = 0, withSound = 0, withText = 0;
-        var entries = new[] { "Resource/Movie/Item", "Resource/Movie/Common" }.SelectMany(archive => packs.List(archive)
+        var entries = MovieFiles.ArchivesOf(DataSets.Dir()).Where(a => !a.EndsWith("Emotion", StringComparison.Ordinal)).SelectMany(archive => packs.List(archive)
             .Where(n => n.EndsWith(".usm", StringComparison.OrdinalIgnoreCase)).OrderBy(n => n, StringComparer.Ordinal).Select((entry, i) => (archive, entry, i))).ToArray();
         Parallel.ForEach(entries, new ParallelOptions { MaxDegreeOfParallelism = 4 }, e =>
         {
             var (archive, entry, index) = e;
             using var stream = packs.OpenRead(archive, entry);
             Assert.That(stream.CanSeek, Is.True, entry);
-            if (archive.EndsWith("Common", StringComparison.Ordinal) && stream.Length > 40 << 20) return;
+            if (!archive.EndsWith("Item", StringComparison.Ordinal) && stream.Length > 40 << 20) return;
             var bytes = packs.Read(archive, entry);
             Assert.That(stream.Length, Is.EqualTo(bytes.Length), entry);
             var want = UsmVideo.Open(bytes);

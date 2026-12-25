@@ -113,123 +113,106 @@ public sealed class InteractObjectTable
     {
         foreach (var r in XmlRows.Elements(xml, "interact", rootChildren: true))
         {
-            if (available != null && !available(r.GetAttribute("locale") ?? "", r.GetAttribute("feature") ?? ""))
+            if (available != null && !available(r["locale"] ?? "", r["feature"] ?? ""))
                 continue;
-            int id = Int(r.GetAttribute("id"));
-            int type = Int(r.GetAttribute("type"));
+            int id = Int(r["id"]);
+            int type = Int(r["type"]);
             if (type == 0) continue;   // interactobjectdata.cpp:141: m_eType == 0 rejects the row
             var row = new InteractObjectRow
             {
                 Id = id,
                 Type = type,
-                Collection = Int(r.GetAttribute("collection")),
-                ReactCount = UInt(r.GetAttribute("reactCount")),
+                Collection = Int(r["collection"]),
+                ReactCount = UInt(r["reactCount"]),
             };
-            if (!r.IsEmptyElement)
+            foreach (var sub in r.Elements())
             {
-                using var sub = r.ReadSubtree();
-                sub.Read();
-                while (sub.Read())
+                switch (sub.Name)
                 {
-                    if (sub.NodeType != XmlNodeType.Element || sub.NamespaceURI.Length != 0) continue;
-                    if (sub.Depth == 1)
-                    {
-                        switch (sub.LocalName)
-                        {
-                            case "mesh":
-                                if (sub.GetAttribute("normalCollision") is { } nc) row.NormalCollision = Int(nc, 1);
-                                if (sub.GetAttribute("reactableCollision") is { } rc) row.ReactableCollision = Int(rc, 1);
-                                row.ReactObjectAni = sub.GetAttribute("reactObjectAni") ?? "";
-                                if (sub.GetAttribute("shapeDimension") is { Length: > 0 } sd) row.ShapeDimension = ParseVec3(sd, row.ShapeDimension);
-                                break;
-                            case "ui":
-                                row.UiSwf = sub.GetAttribute("swf") ?? "";
-                                row.UiValue = sub.GetAttribute("value") ?? "";
-                                break;
-                            case "displayURL":
-                                row.DisplayIndirectUrl = sub.GetAttribute("indirectURL") ?? "";
-                                row.DisplayUrlType = Int(sub.GetAttribute("type"));
-                                break;
-                            case "guild":
-                                row.HousePosterId = Int(sub.GetAttribute("housePosterId"));
-                                break;
-                            case "gathering":
-                                row.GatheringRecipeId = Int(sub.GetAttribute("receipeID"));
-                                break;
-                            case "validate":
-                                row.FieldId = Int(sub.GetAttribute("fieldID"));
-                                row.InteractionDistance = Float(sub.GetAttribute("interactionDistance"));
-                                break;
-                            case "quest":
-                                row.MaskUse = QuestMaskTable.FromEntity(sub.GetAttribute("maskQuestID"), sub.GetAttribute("maskQuestState"));
-                                break;
-                            case "item":
-                                row.ItemCode = UInt(sub.GetAttribute("code"));
-                                row.ItemRank = Int(sub.GetAttribute("rank"));
-                                row.ItemConsume = UInt(sub.GetAttribute("consume"));
-                                row.ItemCheckCount = Int(sub.GetAttribute("checkCount"));
-                                break;
-                            case "conditionAdditionalEffect":
-                                row.ConditionEffects = ParseConditionEffects(sub.GetAttribute("id"), sub.GetAttribute("level"));
-                                break;
-                            case "reward":
-                                row.FirstExpTelescope = string.Equals(sub.GetAttribute("firstExpType"), "telescope", StringComparison.Ordinal);
-                                break;
-                            case "time":
-                                row.ResetTimeMs = UInt(sub.GetAttribute("resetTime"));
-                                row.ReactTimeMs = UInt(sub.GetAttribute("reactTime"));
-                                row.HideTimeMs = UInt(sub.GetAttribute("hideTime"));
-                                break;
-                            case "user":
-                                row.ReactAnis = SplitTokens(sub.GetAttribute("reactAni"));
-                                row.SuccessAni = sub.GetAttribute("successAni") ?? "";
-                                row.FailAni = sub.GetAttribute("failAni") ?? "";
-                                break;
-                            case "effect":
-                                row.EffectNormal = sub.GetAttribute("normal") ?? "";
-                                row.EffectReactable = sub.GetAttribute("reactable") ?? "";
-                                row.EffectSuccess = sub.GetAttribute("success") ?? "";
-                                row.EffectInteraction = sub.GetAttribute("interaction") ?? "";
-                                break;
-                            case "room":
-                                row.PartyPortal = Int(sub.GetAttribute("partyPortal"));
-                                break;
-                            case "drop":
-                                row.DropHeight = Int(sub.GetAttribute("dropHeight"));
-                                row.DropDistance = Int(sub.GetAttribute("dropDistance"));
-                                break;
-                            case "homePrivilege":
-                                row.HomePrivilegeCheck = Int(sub.GetAttribute("check"));
-                                break;
-                            case "display":
-                                row.MinimapIcon = sub.GetAttribute("minimapIcon") ?? "";
-                                row.DisplayNotice = BoolOrInt(sub.GetAttribute("notice"));
-                                break;
-                            case "arena":
-                                row.CanInteractTeamId = Int(sub.GetAttribute("canInteractTeamId"));
-                                break;
-                            case "mastery":
-                                row.MasteryType = Int(sub.GetAttribute("type"));
-                                row.MasteryValue = Int(sub.GetAttribute("value"));
-                                break;
-                        }
-                    }
-                    else if (sub.Depth == 2)
-                    {
-                        switch (sub.LocalName)
-                        {
-                            case "maskNormal":
-                                row.MaskNormal = QuestMaskTable.FromEntity(sub.GetAttribute("maskQuestID"), sub.GetAttribute("maskQuestState"));
-                                break;
-                            case "maskReactable":
-                                row.MaskReactable = QuestMaskTable.FromEntity(sub.GetAttribute("maskQuestID"), sub.GetAttribute("maskQuestState"));
-                                break;
-                            case "maskInteraction":
-                                row.MaskInteraction = QuestMaskTable.FromEntity(sub.GetAttribute("maskQuestID"), sub.GetAttribute("maskQuestState"));
-                                break;
-                        }
-                    }
+                    case "mesh":
+                        if (sub["normalCollision"] is { } nc) row.NormalCollision = Int(nc, 1);
+                        if (sub["reactableCollision"] is { } rc) row.ReactableCollision = Int(rc, 1);
+                        row.ReactObjectAni = sub["reactObjectAni"] ?? "";
+                        if (sub["shapeDimension"] is { Length: > 0 } sd) row.ShapeDimension = ParseVec3(sd, row.ShapeDimension);
+                        break;
+                    case "ui":
+                        row.UiSwf = sub["swf"] ?? "";
+                        row.UiValue = sub["value"] ?? "";
+                        break;
+                    case "displayURL":
+                        row.DisplayIndirectUrl = sub["indirectURL"] ?? "";
+                        row.DisplayUrlType = Int(sub["type"]);
+                        break;
+                    case "guild":
+                        row.HousePosterId = Int(sub["housePosterId"]);
+                        break;
+                    case "gathering":
+                        row.GatheringRecipeId = Int(sub["receipeID"]);
+                        break;
+                    case "validate":
+                        row.FieldId = Int(sub["fieldID"]);
+                        row.InteractionDistance = Float(sub["interactionDistance"]);
+                        break;
+                    case "quest":
+                        row.MaskUse = QuestMaskTable.FromEntity(sub["maskQuestID"], sub["maskQuestState"]);
+                        break;
+                    case "item":
+                        row.ItemCode = UInt(sub["code"]);
+                        row.ItemRank = Int(sub["rank"]);
+                        row.ItemConsume = UInt(sub["consume"]);
+                        row.ItemCheckCount = Int(sub["checkCount"]);
+                        break;
+                    case "conditionAdditionalEffect":
+                        row.ConditionEffects = ParseConditionEffects(sub["id"], sub["level"]);
+                        break;
+                    case "reward":
+                        row.FirstExpTelescope = string.Equals(sub["firstExpType"], "telescope", StringComparison.Ordinal);
+                        break;
+                    case "time":
+                        row.ResetTimeMs = UInt(sub["resetTime"]);
+                        row.ReactTimeMs = UInt(sub["reactTime"]);
+                        row.HideTimeMs = UInt(sub["hideTime"]);
+                        break;
+                    case "user":
+                        row.ReactAnis = SplitTokens(sub["reactAni"]);
+                        row.SuccessAni = sub["successAni"] ?? "";
+                        row.FailAni = sub["failAni"] ?? "";
+                        break;
+                    case "effect":
+                        row.EffectNormal = sub["normal"] ?? "";
+                        row.EffectReactable = sub["reactable"] ?? "";
+                        row.EffectSuccess = sub["success"] ?? "";
+                        row.EffectInteraction = sub["interaction"] ?? "";
+                        break;
+                    case "room":
+                        row.PartyPortal = Int(sub["partyPortal"]);
+                        break;
+                    case "drop":
+                        row.DropHeight = Int(sub["dropHeight"]);
+                        row.DropDistance = Int(sub["dropDistance"]);
+                        break;
+                    case "homePrivilege":
+                        row.HomePrivilegeCheck = Int(sub["check"]);
+                        break;
+                    case "display":
+                        row.MinimapIcon = sub["minimapIcon"] ?? "";
+                        row.DisplayNotice = BoolOrInt(sub["notice"]);
+                        break;
+                    case "arena":
+                        row.CanInteractTeamId = Int(sub["canInteractTeamId"]);
+                        break;
+                    case "mastery":
+                        row.MasteryType = Int(sub["type"]);
+                        row.MasteryValue = Int(sub["value"]);
+                        break;
                 }
+                foreach (var mask in sub.Elements())
+                    switch (mask.Name)
+                    {
+                        case "maskNormal": row.MaskNormal = QuestMaskTable.FromEntity(mask["maskQuestID"], mask["maskQuestState"]); break;
+                        case "maskReactable": row.MaskReactable = QuestMaskTable.FromEntity(mask["maskQuestID"], mask["maskQuestState"]); break;
+                        case "maskInteraction": row.MaskInteraction = QuestMaskTable.FromEntity(mask["maskQuestID"], mask["maskQuestState"]); break;
+                    }
             }
             map[row.Id] = row;
         }

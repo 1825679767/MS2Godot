@@ -619,7 +619,7 @@ public partial class MeratMarketDialogTests
     {
         var h = new MeratHeldProducts();
         h.Apply(Answer(0x0b, Held(1, 10, 100, lookUid: 55), Held(2, 20, 400, musicItem: 99)));
-        Assert.That((h.Count, h.DesignCount), Is.EqualTo((2, 1)));
+        Assert.That((h.Count, h.DesignCount(false)), Is.EqualTo((2, 1)));
         Assert.That(h.FindByDesignUid(55)?.Key.UgcId, Is.EqualTo(1));
         Assert.That(h.FindByMusicUid(99)?.Key.UgcId, Is.EqualTo(2));
         Assert.That(h.FindByMusicUid(55), Is.Null, "a design is not a music product");
@@ -691,8 +691,9 @@ public partial class MeratMarketDialogTests
         var h = new MeratHeldProducts();
         h.Apply(Answer(0x0b, Held(1, 10, 100, lookUid: 55), Held(2, 20, 100, lookUid: 56, state: 1), Held(3, 30, 100, lookUid: 57, state: 3),
             Held(4, 40, 100, lookUid: 58, state: 4), Held(5, 50, 400, musicItem: 99)));
-        Assert.That((h.Count, h.DesignCount), Is.EqualTo((5, 1)));
-        Assert.That(MeratHeldProducts.RegisterFee(h.DesignCount, "KR"), Is.EqualTo(30));
+        Assert.That((h.Count, h.DesignCount(false)), Is.EqualTo((5, 1)));
+        Assert.That(h.DesignCount(true), Is.EqualTo(2), "in the China region the pending one counts too");
+        Assert.That(MeratHeldProducts.RegisterFee(h.DesignCount(false), "KR"), Is.EqualTo(30));
     }
 
     /// <summary>calcMarketRegisterFee of the data's Lua (luautil.cpp:563-578): the expected fees are the GMS2 chunk run in Lua 5.1
@@ -719,24 +720,25 @@ public partial class MeratMarketDialogTests
     /// <summary>The data's locale picks the Lua's branch: the KR data asks 30 for the second design and keeps a score at 15 or more,
     /// the NA data asks 290 and keeps a score at the UGCShopSellMinPrice constant (GetSellPriceRange, meratmarketbasketinfo.cpp:2466-2480).</summary>
     [Test, GameData]
-    public void TheRegisterDialogUsesTheDataLocaleForTheScoreBoundsAndTheFee()
+    public void TheRegisterDialogUsesTheServersLocaleForTheScoreBoundsAndTheFee()
     {
         var (t, model) = Tables();
         var item = Ms2.Ui.Items.Item.Create(new Ms2.Ui.Items.ItemData { Id = 35000001, Type = 0xc }, 0);
         item.Uid = 8;
         var (c, _, _, _) = Register(model, item, _ => { });
         long min = c.SellPriceRange(item.Data).Min;
-        if (t.Locale == "NA")
+        if (t.ServerLocale == "NA")
         {
             Assert.That(min, Is.EqualTo(Math.Max(0, t.UgcShopSellMinPrice)), "the NA script has no score bounds: the constant stays");
-            Assert.That(MeratHeldProducts.RegisterFee(1, t.Locale), Is.EqualTo(290));
+            Assert.That(MeratHeldProducts.RegisterFee(1, t.ServerLocale), Is.EqualTo(290));
         }
         else
         {
-            Assert.That(t.Locale, Is.EqualTo("KR"));
+            Assert.That(t.ServerLocale, Is.EqualTo("KR"), "the Chinese files too: they are played on servers for the Korean version");
             Assert.That(min, Is.EqualTo(15));
-            Assert.That(MeratHeldProducts.RegisterFee(1, t.Locale), Is.EqualTo(30));
+            Assert.That(MeratHeldProducts.RegisterFee(1, t.ServerLocale), Is.EqualTo(30));
         }
+        Assert.That(MeratHeldProducts.RegisterFee(1, "CN"), Is.EqualTo(120), "the Chinese script's");
     }
 
     /// <summary>IsAlreadyListed (@0x141319f10): a design by its ugc uid, a written score by its item uid; an empty score is never
@@ -837,7 +839,7 @@ public partial class MeratMarketDialogTests
         Assert.That(c.OnCallback("onChangeSelectedIndex", new object[] { 0, false, Undefined.Value }), Is.True);
         Assert.That(c.Selected, Is.SameAs(item));
         Assert.That(sounds, Is.EqualTo(new[] { "Market_ItemChoice" }));
-        Assert.That(c.SellPriceRange(item.Data).Min, Is.EqualTo(t.Locale == "KR" ? 15 : Math.Max(0, t.UgcShopSellMinPrice)));
+        Assert.That(c.SellPriceRange(item.Data).Min, Is.EqualTo(t.ServerLocale == "KR" ? 15 : Math.Max(0, t.UgcShopSellMinPrice)));
         var row = t.UgcDesigns.All.FirstOrDefault(r => r.MarketMinPrice > 0);
         if (row != null)
         {

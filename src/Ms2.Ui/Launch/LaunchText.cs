@@ -22,14 +22,14 @@ public static class LaunchText
 
     const string P = "$s_ms2godot_server_";
     public const string Connect = P + "connect", Single = P + "single", Add = P + "add", AddTitle = P + "add_title", EditTitle = P + "edit_title",
-        Address = P + "address", AddressHint = P + "address_hint", Game = P + "game", Signal = P + "signal", Korean = P + "korean", Global = P + "global",
+        Address = P + "address", AddressHint = P + "address_hint", Game = P + "game", Signal = P + "signal", Korean = P + "korean", Global = P + "global", Chinese = P + "chinese",
         Checking = P + "checking", Up = P + "up", Down = P + "down", Ms = P + "ms", LastPlayed = P + "last", Empty = P + "empty", EmptyHint = P + "empty_hint",
         AskRemove = P + "ask_remove", AskQuit = P + "ask_quit", AskDown = P + "ask_down", Streamer = P + "streamer", NoName = P + "no_name", NoAddress = P + "no_address",
         OneColon = P + "one_colon", NoHost = P + "no_host", HostSpaces = P + "host_spaces", BadPort = P + "bad_port", Gone = P + "gone",
         NotSaved = P + "not_saved", NotRead = P + "not_read", Choose = P + "choose",
         Files = P + "files", FilesDefault = P + "files_default", FilesPick = P + "files_pick", FilesOwn = P + "files_own", FilesHint = P + "files_hint",
         FilesChecking = P + "files_checking", FilesOf = P + "files_of", FilesNone = P + "files_none", FilesGone = P + "files_gone", FilesNoXml = P + "files_no_xml",
-        FilesNoModel = P + "files_no_model", FilesUnread = P + "files_unread", AskGlobal = P + "ask_global", AskKorean = P + "ask_korean",
+        FilesNoModel = P + "files_no_model", FilesPart = P + "files_part", FilesUnread = P + "files_unread", FilesChinese = P + "files_chinese", AskGlobal = P + "ask_global", AskKorean = P + "ask_korean", AskChinese = P + "ask_chinese",
         Restarting = P + "restarting", AskClose = P + "ask_close", Close = P + "close", NotStarted = P + "not_started";
 
     /// <summary>The text of a key as the tables of the page have it; the English when they do not.</summary>

@@ -32,7 +32,7 @@ public class LevelUpGuideTests
         packsBySet.Value = packs;
         srcBySet.Value = TestData.Movies(packs);
         tablesBySet.Value = GameTables.Shared(packs, "en");
-        questsBySet.Value = QuestTable.LoadEnabled(packs, langs, locale, LobbyFeatures.Enabled(packs), null, out _);
+        questsBySet.Value = QuestTable.LoadEnabled(packs, langs, locale, LobbyFeatures.Enabled(packs));
         var doc = GameStrings.Parse(packs.Read("Xml", "table/recommendcontents.xml"));
         contentsBySet.Value = LevelUpGuideController.LoadContents(doc, e => FeatureElements.IsAvailable(packs, e));
     }
@@ -111,8 +111,10 @@ public class LevelUpGuideTests
         );
     }
 
+    const double StepWidth = 144;       // from one step of the bar to the next
+
     /// <summary>
-    /// Every guideType 1 step across KMS and GMS2 data: 23 steps starting at Lv. 10 (never CN-only Lv. 5 quest 70000015),
+    /// Every guideType 1 step: 23 steps starting at Lv. 10 on KMS and GMS2 data; the Chinese data has the CN-only Lv. 5 quest 70000015 before them;
     /// valid reward bindings for every job group, all five quest record states (including rewarded with Complete=true),
     /// fixed Level 1 start anchor, and marker/gauge/scroll/selection at Lv. 1, exact step, between steps, and past max.
     /// </summary>
@@ -126,10 +128,13 @@ public class LevelUpGuideTests
             .OrderBy(q => q.Conditions.Count != 1 ? 1 : 0)
             .ThenBy(q => q.Conditions.Count == 1 ? q.Conditions[0].Target.FirstValue : 0)
             .ToList();
-        Assert.That(guide.Count, Is.EqualTo(23));
-        Assert.That(guide.Select(q => q.Id), Does.Not.Contain(70000015), "CN-only Lv. 5 quest must not appear");
+        bool cn = tablesBySet.Value.Locale == "CN";
+        int lv10 = cn ? 1 : 0;       // the place of the Lv. 10 step
+        Assert.That(guide.Count, Is.EqualTo(23 + lv10));
+        Assert.That(guide.FindIndex(q => q.Id == 70000015), Is.EqualTo(cn ? 0 : -1), "the CN-only Lv. 5 quest");
         var levels = guide.Select(q => (int)q.Conditions[0].Target.FirstValue).ToList();
-        Assert.That(levels[0], Is.EqualTo(10));
+        Assert.That(levels.Take(lv10 + 1), Is.EqualTo(cn ? new[] { 5, 10 } : new[] { 10 }));
+        int beforeFirst = levels[0] - 1;
         Assert.That(levels, Is.Ordered.Ascending);
         int maxStep = levels[^1];
 
@@ -143,17 +148,17 @@ public class LevelUpGuideTests
                 Assert.That(found, Is.True, $"quest {q.Id} missing reward for job group {jg}");
             }
 
-        // Verify all five record states on the first five steps at Lv. 22:
+        // Verify all five record states on the five steps from Lv. 10 at Lv. 22:
         // [0] Lv.10 active complete -> active (frame 10)
         // [1] Lv.15 rewarded (Complete=false) -> inactive (frame 15)
         // [2] Lv.20 rewarded (Complete=true) -> inactive (frame 15, CQuest::IsComplete requires state 1)
         // [3] Lv.25 active incomplete -> lock (frame 1)
         // [4] Lv.30 untaken (null) -> lock (frame 1)
         var state = new State(
-            ActiveComplete(guide[0].Id),
-            RewardedClean(guide[1].Id),
-            RewardedWithCompleteFlag(guide[2].Id),
-            ActiveIncomplete(guide[3].Id));
+            ActiveComplete(guide[lv10].Id),
+            RewardedClean(guide[lv10 + 1].Id),
+            RewardedWithCompleteFlag(guide[lv10 + 2].Id),
+            ActiveIncomplete(guide[lv10 + 3].Id));
 
         var (host, ctrl, model, _) = Open(22, state);
         var bar = host.Child("m_guideBar");
@@ -179,11 +184,11 @@ public class LevelUpGuideTests
         }
 
         // State checks on the five distinct record shapes
-        var s0 = ReadEntity(host, GuideEntity(host, bar, guide[0].Id));
-        var s1 = ReadEntity(host, GuideEntity(host, bar, guide[1].Id));
-        var s2 = ReadEntity(host, GuideEntity(host, bar, guide[2].Id));
-        var s3 = ReadEntity(host, GuideEntity(host, bar, guide[3].Id));
-        var s4 = ReadEntity(host, GuideEntity(host, bar, guide[4].Id));
+        var s0 = ReadEntity(host, GuideEntity(host, bar, guide[lv10].Id));
+        var s1 = ReadEntity(host, GuideEntity(host, bar, guide[lv10 + 1].Id));
+        var s2 = ReadEntity(host, GuideEntity(host, bar, guide[lv10 + 2].Id));
+        var s3 = ReadEntity(host, GuideEntity(host, bar, guide[lv10 + 3].Id));
+        var s4 = ReadEntity(host, GuideEntity(host, bar, guide[lv10 + 4].Id));
         Assert.That((s0.Frame, s0.Label, s0.ReceiveVisible), Is.EqualTo((10, "active", true)), "Lv.10 active complete -> active");
         Assert.That((s1.Frame, s1.Label, s1.ReceiveVisible), Is.EqualTo((15, "inactive", false)), "Lv.15 rewarded -> inactive");
         Assert.That((s2.Frame, s2.Label, s2.ReceiveVisible), Is.EqualTo((15, "inactive", false)), "Lv.20 rewarded with Complete=true -> inactive");
@@ -198,7 +203,9 @@ public class LevelUpGuideTests
         Assert.That(s3.GaugeWidth, Is.GreaterThan(0).And.LessThan(129.0));
         Assert.That((s4.PointVisible, s4.GaugeWidth), Is.EqualTo((false, 0.0)));
         Assert.That(Rt.ToBoolean(host.Get(startBtn, "selected")), Is.False);
-        Assert.That(Rt.ToNumber(host.Get(pc, "x")), Is.EqualTo(524.6).Within(0.1));
+        double X(int i) => Rt.ToNumber(host.Get(GuideEntity(host, bar, guide[i].Id), "x"));
+        Assert.That(X(1) - X(0), Is.EqualTo(StepWidth).Within(0.1));
+        Assert.That(Rt.ToNumber(host.Get(pc, "x")), Is.EqualTo(524.6 + lv10 * StepWidth).Within(0.1));
         Assert.That(Rt.ToNumber(host.Get(bar, "x")), Is.LessThan(51.0));
         Assert.That(Rt.ToBoolean(host.Get(host.Child("m_prevPage"), "enabled")), Is.True);
         Assert.That(Rt.ToBoolean(host.Get(host.Child("m_nextPage"), "enabled")), Is.True);
@@ -208,7 +215,7 @@ public class LevelUpGuideTests
         // Clicking start anchor selects Lv. 1 - 9 contents range
         Assert.That(ctrl.OnCallback("onLevelSelect", new object[] { 1 }), Is.True);
         Assert.That(Rt.ToString(host.Get(host.Child("m_contentsLevel"), "text")),
-            Is.EqualTo(ClientFormat.Format(tablesBySet.Value.Common("s_recommend_contents_title"), (ushort)1, (ushort)9)));
+            Is.EqualTo(ClientFormat.Format(tablesBySet.Value.Common("s_recommend_contents_title"), (ushort)1, (ushort)beforeFirst)));
 
         // Sweep levels: Lv. 1, exact step Lv. 10, exact maxStep, past maxStep
         double prevPcX = -1;
@@ -228,7 +235,7 @@ public class LevelUpGuideTests
                 Assert.That(Rt.ToNumber(h.Get(b, "x")), Is.EqualTo(51.0));
                 Assert.That(Rt.ToBoolean(h.Get(h.Child("m_prevPage"), "enabled")), Is.False);
                 Assert.That(Rt.ToBoolean(h.Get(h.Child("m_nextPage"), "enabled")), Is.True);
-                Assert.That(title, Is.EqualTo(ClientFormat.Format(tablesBySet.Value.Common("s_recommend_contents_title"), (ushort)1, (ushort)9)));
+                Assert.That(title, Is.EqualTo(ClientFormat.Format(tablesBySet.Value.Common("s_recommend_contents_title"), (ushort)1, (ushort)beforeFirst)));
             }
             else if (lv >= maxStep)
             {
@@ -253,7 +260,7 @@ public class LevelUpGuideTests
         EnsureData();
         var table = questsBySet.Value;
         var guide = table.CollectType3QuestsByGuideType(1)
-            .OrderBy(q => q.Conditions[0].Target.FirstValue).ToList();
+            .OrderBy(q => q.Conditions[0].Target.FirstValue).Where(q => q.Conditions[0].Target.FirstValue >= 10).ToList();
         int lv10 = guide[0].Id, lv15 = guide[1].Id, lv20 = guide[2].Id, lv25 = guide[3].Id, lv30 = guide[4].Id;
         var state = new State(
             ActiveComplete(lv10),

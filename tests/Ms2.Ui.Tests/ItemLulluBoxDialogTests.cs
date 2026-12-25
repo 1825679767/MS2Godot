@@ -62,7 +62,8 @@ public class ItemLulluBoxDialogTests
         TestContext.Out.WriteLine($"Lullu items: {items} ({simple} simple), {withPrice} with a box price, {previewed} with a preview");
         foreach (var b in bad) TestContext.Out.WriteLine("  " + b);
         if (items == 0) Assert.Ignore("no Lullu box item in this data");
-        Assert.That(bad, Is.Empty);
+        // two CMS2 boxes name the tags LulluKey08 and LulluKey09, which no data set's table/itemdata.xml gives an item
+        Assert.That(bad, DataSets.Name == "cms2" ? Is.EqualTo(new[] { "20301889: no item of key tag 38", "20302181: no item of key tag 40" }) : Is.Empty);
     }
 
     sealed class Rig
@@ -91,7 +92,8 @@ public class ItemLulluBoxDialogTests
             Data = Model.Tables.Items.Get(itemId);
             KeyTag = ItemTags.ByName(Data.FunctionXmlString("keyItemTag"));
             BoxTag = ItemTags.ByName(Data.FunctionXmlString("boxItemTag"));
-            Key = Item.Create(Model.Tables.Items, Model.Tables.Items.TagItemId(KeyTag) is var k and not 0 ? k : itemId, 1);
+            // CMS2 lacks the item of the simple boxes' key tag: the box itself then stands for a key
+            Key = Item.Create(Model.Tables.Items, Model.Tables.Items.TagItemId(KeyTag), 1) ?? Item.Create(Model.Tables.Items, itemId, 1);
             Key.Uid = 88;
             C.TagCount = tag => tag == KeyTag ? Keys : tag == BoxTag ? Boxes : 0;
             C.FindByTag = tag => tag == KeyTag && Keys > 0 ? Key : null;
@@ -314,7 +316,7 @@ public class ItemLulluBoxDialogTests
         TestContext.Out.WriteLine($"Lullu items: {items}, {shown} with the style shop button");
         if (items == 0) Assert.Ignore("no Lullu box item in this data");
         Assert.That(bad, Is.Empty);
-        if (UiDataRows.IsKr(packs)) Assert.That(shown, Is.Zero, "no KMS Lullu item opens the style shop (system shop kind 9)");
+        if (!UiDataRows.IsNa(packs)) Assert.That(shown, Is.Zero, "no KMS or CMS2 Lullu item opens the style shop (system shop kind 9)");
         else Assert.That(shown, Is.EqualTo(1), "the one GMS2 simple box with the button");
     }
 }

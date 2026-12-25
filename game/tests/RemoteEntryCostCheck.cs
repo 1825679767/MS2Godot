@@ -30,7 +30,11 @@ public partial class RemoteEntryCostCheck : Node3D
     static readonly int[] Groups = { 1, 5, 15, 30 };
     /// <summary>The rules of the entry instead of its cost (res://tests/remote_entry.tscn, <see cref="Rules"/>).</summary>
     [Export] public bool Watch;
+    /// <summary>What a standing crowd costs per frame instead of its entry (res://tests/pose_cost_players.tscn, <see cref="Crowds"/>).</summary>
+    [Export] public bool Crowd;
     const int Self = 1, Settle = 90;
+    /// <summary>A frame over this is listed with what it did.</summary>
+    const double LongMs = 25;
     readonly List<string> fails = new();
     void Check(bool ok, string what) { if (!ok) fails.Add(what); }
 
@@ -53,7 +57,7 @@ public partial class RemoteEntryCostCheck : Node3D
 
     async System.Threading.Tasks.Task Guarded()
     {
-        try { SetUp(); if (Watch) await Rules(); else await Run(); }
+        try { SetUp(); if (Watch) await Rules(); else if (Crowd) await Crowds(); else await Run(); }
         catch (Exception ex) { fails.Add($"run: {ex.GetType().Name}: {ex.Message}\n{ex.StackTrace}"); }
         foreach (var f in fails) GD.PrintErr("FAIL " + f);
         string what = Watch ? "remote entry" : "remote entry cost";
@@ -196,10 +200,12 @@ public partial class RemoteEntryCostCheck : Node3D
         int late0 = RemoteLayer.GearHoldTimeouts;
         double cpu = 0, worst = 0, wall = 0, worstWall = 0, swap0 = RemoteBakes.SwapMs; int frames = 0, shownAt = -1, firstAt = -1;
         var order = new List<int>();
+        var longFrames = new List<string>();
         RemoteLayer.DressedAtOnce = 0;
         var clock = Stopwatch.StartNew();
         double shownMs = 0;
         var pause0 = GC.GetTotalPauseDuration();
+        long made0 = GC.GetTotalAllocatedBytes(); int g0 = GC.CollectionCount(0), g1 = GC.CollectionCount(1), g2 = GC.CollectionCount(2);
         var waits0 = ThreadWaits();
         SpawnCost.Reset(); SpawnCost.On = true;
         send();   // the packets: the adds start their preps as they are read
@@ -207,6 +213,7 @@ public partial class RemoteEntryCostCheck : Node3D
         {
             if (frames > 0) { SpawnCost.Reset(); SpawnCost.On = true; }
             long from = Stopwatch.GetTimestamp();
+            var pauseAt = GC.GetTotalPauseDuration();
             await Frame();
             double whole = Stopwatch.GetElapsedTime(from).TotalMilliseconds;
             if (shownAt < 0) { wall += whole; worstWall = Math.Max(worstWall, whole); }
@@ -215,6 +222,7 @@ public partial class RemoteEntryCostCheck : Node3D
             for (int p = 0; p < SpawnCost.Parts; p++) { ticks[p] += SpawnCost.Ticks[p]; bytes[p] += SpawnCost.Bytes[p]; calls[p] += SpawnCost.Calls[p]; ms += SpawnCost.Ticks[p] * 1000.0 / Stopwatch.Frequency; }
             cpu += SpawnCost.CpuMs;
             worst = Math.Max(worst, ms);
+            if (print && shownAt < 0 && whole > LongMs) longFrames.Add(string.Create(CultureInfo.InvariantCulture, $"frame {frames} {whole:0} ms (parts {ms:0}, cpu {SpawnCost.CpuMs:0}, collector {(GC.GetTotalPauseDuration() - pauseAt).TotalMilliseconds:0}): {SpawnCost.Longest(2)}"));
             int here = 0;
             foreach (var p in group) if (layer.HasUser(p.User.ObjectId)) { here++; if (shown && !order.Contains(p.User.ObjectId)) order.Add(p.User.ObjectId); }
             if (here > 0 && firstAt < 0) firstAt = frames;
@@ -229,7 +237,8 @@ public partial class RemoteEntryCostCheck : Node3D
         double sum = ticks.Sum() * 1000.0 / Stopwatch.Frequency;
         var parts = Enumerable.Range(0, SpawnCost.Parts).Where(p => calls[p] > 0).OrderByDescending(p => ticks[p])
             .Select(p => string.Create(ci, $"{(SpawnCost.Part)p} {ticks[p] * 1000.0 / Stopwatch.Frequency:0.00}ms/{bytes[p] / 1024.0:0}K/{calls[p]}"));
-        GD.Print(string.Create(ci, $"entry cost [{group.Count} {name}] sum {sum:0.00} ms (cpu {cpu:0.00}), {bytes.Sum() / 1024.0:0} KB, worst frame {worst:0.00} ms, whole frames until shown {wall:0} ms, longest {worstWall:0.0} ms, bake swaps {RemoteBakes.SwapMs - swap0:0.00} ms, {RemoteLayer.GearHoldTimeouts - late0} past the hold, gc pause {pause.TotalMilliseconds:0.0} ms, {waits.DiskFaults - waits0.DiskFaults} disk faults, {waits.Waits - waits0.Waits} waits, most at once {RemoteLayer.DressedAtOnce}, first at frame {firstAt}, all at frame {shownAt} ({shownMs:0} ms): {string.Join(", ", parts)}"));
+        GD.Print(string.Create(ci, $"entry cost [{group.Count} {name}] sum {sum:0.00} ms (cpu {cpu:0.00}), {bytes.Sum() / 1024.0:0} KB, worst frame {worst:0.00} ms, whole frames until shown {wall:0} ms, longest {worstWall:0.0} ms, bake swaps {RemoteBakes.SwapMs - swap0:0.00} ms, {RemoteLayer.GearHoldTimeouts - late0} past the hold, gc pause {pause.TotalMilliseconds:0.0} ms ({GC.CollectionCount(0) - g0} gen 0, {GC.CollectionCount(1) - g1} gen 1, {GC.CollectionCount(2) - g2} gen 2, {(GC.GetTotalAllocatedBytes() - made0) / 1048576.0:0} MB made on all threads), {waits.DiskFaults - waits0.DiskFaults} disk faults, {waits.Waits - waits0.Waits} waits, most at once {RemoteLayer.DressedAtOnce}, first at frame {firstAt}, all at frame {shownAt} ({shownMs:0} ms): {string.Join(", ", parts)}"));
+        foreach (var l in longFrames) GD.Print($"entry cost [{group.Count} {name}] {l}");
     }
 
     async System.Threading.Tasks.Task Shot(string file)
@@ -268,6 +277,7 @@ public partial class RemoteEntryCostCheck : Node3D
             if (n == Groups[^1] && shot != null) await Shot(shot.Replace(".png", ".back.png"));
             await Leave(g, false, "gone");
         }
+        if (NativeMeshes.On) GD.Print($"entry cost: {NativeMeshes.MadeAhead} meshes made by the workers, {NativeMeshes.TakenAhead} of them taken");
         await FirstCasts();
         Check(layer.UserCount == 0, $"{layer.UserCount} players left");
         if (int.TryParse(System.Environment.GetEnvironmentVariable("MS2_ENTRY_LOOPS"), out int loops) && loops > 0) await Loops(five, loops);

@@ -22,8 +22,8 @@ public partial class Player
     public const float PrismLimit = sbyte.MaxValue * 150f;
 
     /// <summary>
-    /// The server's position test for a return (kms2525 FieldManager.ValidPosition): the field's navmesh has a polygon near
-    /// the point (field units). Null or false = no polygon, and the return is not sent.
+    /// The server's position test for a return (kms2525 FieldManager.ValidPosition): a floor to stand on lies near
+    /// the point (field units; FieldFloor). Null or false = none, and the return is not sent.
     /// </summary>
     public Func<Vector3, bool> ValidPosition;
 

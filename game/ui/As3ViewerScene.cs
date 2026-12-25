@@ -73,9 +73,8 @@ public partial class As3ViewerScene : Control
     void QuestLogScenario(PackSet packs, FlashPlayer p)
     {
         var table = Ms2.Quest.QuestTable.Load(packs, new Ms2.Formats.World.GameStrings(packs, GameOptions.StringLanguage).Languages, Ms2.Ui.LobbyFeatures.LocaleOf(packs), _ => true);
-        var fd = Ms2.Formats.World.FieldData.Document(packs);
         var log = new Ms2.Quest.QuestLog(table, new Ms2.Quest.QuestShotState(table, 30))
-        { Meta = Ms2.Quest.FieldMeta.Load(packs), FieldCodes = Ms2.Quest.QuestTable.FieldCodes(packs, fd) };
+        { Meta = Ms2.Quest.FieldMeta.Load(packs), FieldCodes = Ms2.Quest.QuestTable.FieldCodes(packs) };
         var c = new Ms2.Ui.Hud.QuestDialogController { Log = log, OpenTab = tab, OpenSubTab = subTab };
         var model = new Ms2.Ui.UiModel(new Ms2.Ui.GameTables(packs, GameOptions.StringLanguage));
         Ms2.Ui.UiFixture.Apply(model);

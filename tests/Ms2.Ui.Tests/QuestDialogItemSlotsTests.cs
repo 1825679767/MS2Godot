@@ -326,4 +326,22 @@ public class QuestDialogItemSlotsTests
         Assert.That(bound, Is.GreaterThan(0), "no slot clip was bound");
         Assert.That(bad, Is.Empty, string.Join("\n", bad));
     }
+
+    /// <summary>A reward the files have no row for (two quests of the Chinese files) is shown under its number, not left out.</summary>
+    [Test]
+    [GameData]
+    public void ARewardWithoutDataIsShown()
+    {
+        var packs = TestData.Packs(DataSets.Dir());
+        var quests = QuestTable.Load(packs, new[] { "en", "kr" }, LobbyFeatures.LocaleOf(packs), f => LobbyFeatures.IsEnabled(packs, f));
+        var quest = quests.Quests.First(q => q.Conditions.Count > 0 && q.Complete.ChoiceRewards.Count == 0 && q.Complete.GuildCoin == 0);
+        int id = Enumerable.Range(20100900, 1000).First(x => GameTables.Shared(packs, "en").Items.Get(x) == null);
+        quest.Complete.ChoiceRewards.Add(new QuestRewardItem(id, 1, 5));
+        var state = new State();
+        state.ById[quest.Id] = new QuestRecord(quest.Id, 1, 0, 0, 0, false, false);
+        var (_, c, model) = OpenDialog(quests, state, jobGroup: 10);
+        c.SelectQuest(quest.Id);
+        Assert.That(model.ItemSlots.TryGetValue("QuestDialog_reward0", out var slot), Is.True);
+        Assert.That((slot.Item.ItemId, slot.Item.Count, model.Tables.ItemName(id)), Is.EqualTo((id, 5u, id.ToString())));
+    }
 }

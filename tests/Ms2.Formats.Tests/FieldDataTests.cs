@@ -55,7 +55,7 @@ public class FieldDataTests
         int withCap = 0;
         foreach (var fd in FieldData.Document(packs).Root.Elements("fieldData"))
         {
-            var env = FieldData.SelectedEnvironment(packs, fd);
+            var env = Ms2.Ui.FeatureElements.SelectEnvironment(packs, fd);
             if (env?.Element("xblock")?.Attribute("name") == null) continue;
             var prop = env.Element("property") ?? fd.Element("property");
             int want = int.TryParse((string)prop?.Attribute("capacity"), out var w) ? w : 0;
@@ -75,7 +75,7 @@ public class FieldDataTests
         int checkedOff = 0, checkedOn = 0;
         foreach (var fd in FieldData.Document(packs).Root.Elements("fieldData"))
         {
-            var env = FieldData.SelectedEnvironment(packs, fd);
+            var env = Ms2.Ui.FeatureElements.SelectEnvironment(packs, fd);
             if (env?.Element("xblock")?.Attribute("name") == null) continue;
             var prop = env.Element("property") ?? fd.Element("property");
             var a = (string)prop?.Attribute("gemSystem");
@@ -99,7 +99,7 @@ public class FieldDataTests
         int on = 0, off = 0;
         foreach (var fd in FieldData.Document(packs).Root.Elements("fieldData"))
         {
-            var env = FieldData.SelectedEnvironment(packs, fd);
+            var env = Ms2.Ui.FeatureElements.SelectEnvironment(packs, fd);
             if (env?.Element("xblock")?.Attribute("name") == null) continue;
             var prop = env.Element("property") ?? fd.Element("property");
             bool want = ((string)prop?.Attribute("minimapPing"))?.ToLowerInvariant() is "true" or "yes" or "1";
@@ -124,7 +124,7 @@ public class FieldDataTests
         int on = 0, off = 0;
         foreach (var fd in FieldData.Document(packs).Root.Elements("fieldData"))
         {
-            var env = FieldData.SelectedEnvironment(packs, fd);
+            var env = Ms2.Ui.FeatureElements.SelectEnvironment(packs, fd);
             if (env?.Element("xblock")?.Attribute("name") == null) continue;
             bool want = (string)env.Element("ui")?.Attribute("useRidee") != "0";
             var f = FieldData.FindById(packs, (int)fd.Attribute("id"));
@@ -146,7 +146,7 @@ public class FieldDataTests
         int withReturn = 0, withAuto = 0, noPenalty = 0;
         foreach (var fd in FieldData.Document(packs).Root.Elements("fieldData"))
         {
-            var env = FieldData.SelectedEnvironment(packs, fd);
+            var env = Ms2.Ui.FeatureElements.SelectEnvironment(packs, fd);
             if (env?.Element("xblock")?.Attribute("name") == null) continue;
             var prop = env.Element("property") ?? fd.Element("property");
             int I(string a, int d) => int.TryParse((string)prop?.Attribute(a), out var n) ? n : d;
@@ -178,7 +178,7 @@ public class FieldDataTests
         var byXb = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
         foreach (var fd in FieldData.Document(packs).Root.Elements("fieldData"))
         {
-            var env = FieldData.SelectedEnvironment(packs, fd);
+            var env = Ms2.Ui.FeatureElements.SelectEnvironment(packs, fd);
             var xb = (string)env?.Element("xblock")?.Attribute("name");
             if (xb == null || (int?)fd.Attribute("id") is not int id) continue;
             byId[id] = xb;
@@ -207,7 +207,7 @@ public class FieldDataTests
         var packs = new PackSet(data);
         string last = null;
         foreach (var fd in FieldData.Document(packs).Root.Elements("fieldData"))
-            if ((string)FieldData.SelectedEnvironment(packs, fd)?.Element("xblock")?.Attribute("name") is { } xb)
+            if ((string)Ms2.Ui.FeatureElements.SelectEnvironment(packs, fd)?.Element("xblock")?.Attribute("name") is { } xb)
                 last = xb;
         Assert.That(FieldData.FindByXBlock(packs, last), Is.Not.Null);      // warm: the index is built once
         FieldData f = null;
@@ -227,7 +227,7 @@ public class FieldDataTests
         int indoor = 0, outdoor = 0;
         foreach (var fd in FieldData.Document(packs).Root.Elements("fieldData"))
         {
-            var env = FieldData.SelectedEnvironment(packs, fd);
+            var env = Ms2.Ui.FeatureElements.SelectEnvironment(packs, fd);
             if (env?.Element("xblock")?.Attribute("name") == null) continue;
             var f = FieldData.FindById(packs, (int)fd.Attribute("id"));
             if (f == null || f.Id != (int)fd.Attribute("id")) continue;
@@ -257,7 +257,7 @@ public class FieldDataTests
         int rows = 0;
         foreach (var fd in FieldData.Document(packs).Root.Elements("fieldData"))
         {
-            var env = FieldData.SelectedEnvironment(packs, fd);
+            var env = Ms2.Ui.FeatureElements.SelectEnvironment(packs, fd);
             if (env?.Element("xblock")?.Attribute("name") == null) continue;
             var f = FieldData.FindById(packs, (int)fd.Attribute("id"));
             if (f == null || f.Id != (int)fd.Attribute("id")) continue;
@@ -295,7 +295,7 @@ public class FieldDataTests
         int rows = 0;
         foreach (var fd in FieldData.Document(packs).Root.Elements("fieldData"))
         {
-            var env = FieldData.SelectedEnvironment(packs, fd);
+            var env = Ms2.Ui.FeatureElements.SelectEnvironment(packs, fd);
             if (env?.Element("xblock")?.Attribute("name") == null) continue;
             var f = FieldData.FindById(packs, (int)fd.Attribute("id"));
             if (f == null || f.Id != (int)fd.Attribute("id")) continue;
@@ -354,7 +354,7 @@ public class FieldDataTests
         int shown = 0, hidden = 0;
         foreach (var fd in FieldData.Document(packs).Root.Elements("fieldData"))
         {
-            var env = FieldData.SelectedEnvironment(packs, fd);
+            var env = Ms2.Ui.FeatureElements.SelectEnvironment(packs, fd);
             if (env?.Element("xblock")?.Attribute("name") == null) continue;
             var f = FieldData.FindById(packs, (int)fd.Attribute("id"));
             if (f == null || f.Id != (int)fd.Attribute("id")) continue;

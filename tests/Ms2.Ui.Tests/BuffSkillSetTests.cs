@@ -56,9 +56,9 @@ public class BuffSkillSetTests
             (99930041, 99930041), (99940041, 99930042), (99940042, 99930042), (99940043, 99930043), (99940044, 99930044),
             (99940045, 99930045), (99940046, 99930046),
         };
-        // the KMS data has the feature of effect 99920004 (SurvivalContents03) off, and the GMS2 table has no wedding sets: their
+        // the KMS (and CMS2) data has the feature of effect 99920004 (SurvivalContents03) off, and the GMS2 table has no wedding sets: their
         // effects add an id without a row, and the job's skills stay (CSkillSystem::AddSkillSet, skillslot.cpp:2582-2593)
-        bool kms = DataSets.Name == "kms";
+        bool kms = DataSets.Name != "gms2";
         Assert.Multiple(() =>
         {
             foreach (var (effect, set) in rows)

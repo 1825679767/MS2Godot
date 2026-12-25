@@ -523,9 +523,9 @@ public class StreamerModeMemberActionTests
     {
         bool on = true;
         var c = Chat(() => on, out _, out var sent);
-        c.SubmitLine("/w Player hi", "");
+        c.SubmitLine("/whisper Player hi", "");   // "/w" is the world chat in the Chinese files
         on = false;
-        c.SubmitLine("/w Player 1 hi", "");
+        c.SubmitLine("/whisper Player 1 hi", "");
         Assert.That(sent, Is.EqualTo(new[] { new UserChatRequest(4, "hi", "Player", 0), new UserChatRequest(4, "1 hi", "Player", 0) }));
     }
 
@@ -544,7 +544,7 @@ public class StreamerModeMemberActionTests
         on = false;
         c.OnStreamerModeChanged();
         Tick(h);
-        c.SubmitLine("/w " + label + " hi", "");
+        c.SubmitLine("/whisper " + label + " hi", "");
         Assert.That(sent, Is.EqualTo(new[] { asTyped }), "typed after the toggle");
         sent.Clear();
         c.WhisperTo(label);

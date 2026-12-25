@@ -11,7 +11,6 @@ namespace Ms2.Video.Tests;
 [DataFixture]
 public class CutSceneMovieSweepTests
 {
-    static readonly string[] Archives = { "Resource/Movie/Common", "Resource/Movie/Item", "Resource/Movie/Emotion" };
     static readonly Regex SceneMovie = new(@"<action\s+name=""PlaySceneMovie""[^>]*?fileName=[""'](?<f>[^""']*)[""'][^>]*?movieID=[""'](?<id>[^""']*)[""']", RegexOptions.IgnoreCase);
     static readonly Regex SideMovie = new(@"<action\s+name=""SideNpcTalk""[^>]*?type=""movie""[^>]*?usm=""(?<f>[^""]*)""", RegexOptions.IgnoreCase);
 
@@ -24,17 +23,13 @@ public class CutSceneMovieSweepTests
     {
         var env = DataSets.Var;
         var data = Environment.GetEnvironmentVariable(env);
-        if (!string.IsNullOrEmpty(data) && File.Exists(Path.Combine(data, "Resource/Movie/Common.m2d"))) yield return (env, data);
+        if (!string.IsNullOrEmpty(data) && MovieFiles.ArchivesOf(data).Length > 0) yield return (env, data);
     }
 
     static UsmVideo Open(PackSet packs, string path)
     {
-        foreach (var archive in Archives)
-        {
-            var entry = packs.FindByFileName(archive, path);
-            if (entry != null) return UsmVideo.Open(packs.Read(archive, entry));
-        }
-        return null;
+        var (archive, entry) = MovieFiles.Find(packs, path);
+        return entry == null ? null : UsmVideo.Open(packs.Read(archive, entry));
     }
 
     [Test]
@@ -80,7 +75,7 @@ public class CutSceneMovieSweepTests
             }
             Assert.That(bad, Is.Empty, env + ":\n" + string.Join("\n", bad));
         }
-        if (!any) Assert.Ignore("no data set with Resource/Movie/Common.m2d (MS2_DATA, MS2_GMS2_DATA)");
+        if (!any) Assert.Ignore("no data set with movie archives (MS2_DATA, MS2_GMS2_DATA)");
     }
 
     static void Add(SortedDictionary<string, List<string>> d, string path, string where)

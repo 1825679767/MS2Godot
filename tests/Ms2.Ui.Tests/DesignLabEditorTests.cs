@@ -30,7 +30,7 @@ public class DesignLabEditorTests
 
     static IEnumerable<TestCaseData> Sets()
     {
-        yield return DataSets.Name == "kms" ? new TestCaseData("restore").SetName("Restore") : new TestCaseData("gms2").SetName("Gms2");
+        yield return DataSets.Name != "gms2" ? new TestCaseData("restore").SetName("Restore") : new TestCaseData("gms2").SetName("Gms2");
     }
 
     static UgdReply List(long held, params UgdProjectInfo[] ps) => new(UgdSub.List, 0, ps, held, false, 0, 0);

@@ -51,10 +51,10 @@ public partial class FieldContents : Node3D
     bool started;
     /// <summary>The time the settle's last frame was first held (<see cref="SettleHeld"/>), 0 while not held.</summary>
     long settleHeldSince;
-    /// <summary>The longest the loading screen waits after the settle frames, for the npc bakes and the effect preload
+    /// <summary>The longest the loading screen waits after the settle frames, for the npc models and the effect preload
     /// together: one hold, one cap.</summary>
     const double SettleHoldMs = 2000;
-    /// <summary>The settle frames end only once nothing they wait for is left (npc bodies waiting for their bake, effect
+    /// <summary>The settle frames end only once nothing they wait for is left (npc models to build, effect
     /// files queued in the preload), or after <see cref="SettleHoldMs"/>.</summary>
     internal static bool SettleHeld(int waiting, double heldMs) => waiting > 0 && heldMs < SettleHoldMs;
     /// <summary>The field's settle is over and its loading screen was told to stop (or none was shown).</summary>
@@ -381,7 +381,7 @@ public partial class FieldContents : Node3D
             catch (Exception ex) { GD.PushWarning("npc presence: " + ex.Message); }
         }
         GD.Print($"field contents {fieldName} ({fieldId}): {Props.Built} animated props ({Props.Animated} playing, {Props.Frozen} static held at their add pose) in {tProps} ms; " +
-                 $"{fnpcs.Actors} actors, {fnpcs.Npcs} npcs ({fnpcs.Masked} quest-masked), {fnpcs.Mobs} mobs, {fnpcs.Missing} without a model, {fnpcs.KfRereads} kf rereads in {tNpcs - tProps} ms ({Ms2.Formats.World.PerFileTable.Rereads} per-file table rereads); " +
+                 $"{fnpcs.Actors} actors, {fnpcs.Npcs} npcs ({fnpcs.Masked} quest-masked), {fnpcs.Mobs} mobs, {fnpcs.Missing} without a model, {fnpcs.KfRereads} kf rereads in {tNpcs - tProps} ms; " +
                  $"{portals.All.Count} portals ({portals.Masked} quest-masked, {portals.Hidden} hidden){presence}; " +
                  $"{Animations.Count} players that stop while unseen{(Animations.Enabled ? "" : $" (off: {Flag.ANIMATE_OFFSCREEN})")}, " +
                  $"far from {Animations.SkipDistance:0} updated every {Animations.SkipInterval:0.###} s{(Animations.SkipFar ? "" : " (off)")}");
@@ -1030,10 +1030,7 @@ public partial class FieldContents : Node3D
         // what was built after the load's last frame (the settle frames: the server's spawns of the field enter) is warmed
         // behind the loading screen too
         if (settleFrames > 0) WarmInstanceForms("settle");
-        // the last settle frame waits, one hold of at most SettleHoldMs for both, while
-        // - npcs the server spawned in the field enter while their model's bake was still being read are on the skeleton
-        //   route: they move to the bake under the screen, so their full clips, pose-free copies and moves are not paid on
-        //   the first frames of play;
+        // the last settle frame waits, one hold of at most SettleHoldMs for all, while
         // - the effects of what entered with the field (the own PC's skill book, the server's npcs) have files queued in the
         //   effect preload, which works its held budget per frame meanwhile;
         // - the models of the npcs the field can spawn are in the npc layer's prep (NpcLayer.ModelsQueued): their bodies are
@@ -1043,7 +1040,7 @@ public partial class FieldContents : Node3D
         //   that would pay them (a fresh install, a new driver) are covered; one read of the bit a frame, only while the
         //   screen is up, and a load that compiles nothing waits for nothing
         bool held = false, pipesHeld = false;
-        int bodies = 0, files = 0, models = 0;
+        int files = 0, models = 0;
         if (settleFrames > 0)
         {
             if (pipelinesSince == 0) pipelinesSince = System.Diagnostics.Stopwatch.GetTimestamp();
@@ -1051,11 +1048,10 @@ public partial class FieldContents : Node3D
         }
         if (settleFrames == 1)
         {
-            bodies = offline ? 0 : Ms2Godot.Net.LiveSession.Instance?.NpcPendingBakes ?? 0;
             files = Net.EffectPreload.Queued;
             models = offline ? 0 : Ms2Godot.Net.LiveSession.Instance?.NpcModelsQueued ?? 0;
-            if (settleHeldSince == 0 && bodies + files + models > 0) settleHeldSince = System.Diagnostics.Stopwatch.GetTimestamp();
-            held = SettleHeld(bodies + files + models, settleHeldSince == 0 ? 0 : System.Diagnostics.Stopwatch.GetElapsedTime(settleHeldSince).TotalMilliseconds);
+            if (settleHeldSince == 0 && files + models > 0) settleHeldSince = System.Diagnostics.Stopwatch.GetTimestamp();
+            held = SettleHeld(files + models, settleHeldSince == 0 ? 0 : System.Diagnostics.Stopwatch.GetElapsedTime(settleHeldSince).TotalMilliseconds);
         }
         SettleHeldForPreload = held && files > 0;
         if (pipesHeld && !held && settleFrames == 1) pipesExtended = true;
@@ -1064,7 +1060,7 @@ public partial class FieldContents : Node3D
         {
             settleFrames = -1;
             if (settleHeldSince != 0)
-                GD.Print($"loading screen held {System.Diagnostics.Stopwatch.GetElapsedTime(settleHeldSince).TotalMilliseconds:0} ms for the npcs' bakes, models and the effect preload: {bodies} bodies still waiting, {models} npc models, {files} effect files left");
+                GD.Print($"loading screen held {System.Diagnostics.Stopwatch.GetElapsedTime(settleHeldSince).TotalMilliseconds:0} ms for the npcs' models and the effect preload: {models} npc models, {files} effect files left");
             settleHeldSince = 0;
             if (pipelines.Seen)
                 GD.Print((pipesExtended ? "loading screen held for the pipeline compiles: " : "pipeline compiles seen under the load's other holds: ") +

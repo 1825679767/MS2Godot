@@ -45,7 +45,7 @@ public partial class RemoteNpcCastCheck : Node3D
         AddChild(field);
         layer = new RemoteLayer(field, builder, 1);
         npcs = (NpcLayer)typeof(RemoteLayer).GetField("npcs", Private).GetValue(layer);
-        _ = Run(packs);
+        _ = Guarded(packs);
     }
 
     async System.Threading.Tasks.Task Frame() => await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
@@ -65,6 +65,13 @@ public partial class RemoteNpcCastCheck : Node3D
 
     string Playing(int obj) => npcs.HoldInfo(obj, out _, out _, out var v) && v?.GetNodeOrNull<AnimationPlayer>("Model/AnimationPlayer") is { } p
         ? p.CurrentAnimation : null;
+
+    /// <summary>A throw fails the check: a task nobody waits for keeps it to itself, and the scene never ended.</summary>
+    async System.Threading.Tasks.Task Guarded(PackSet packs)
+    {
+        try { await Run(packs); }
+        catch (System.Exception e) { fails.Add(e.ToString()); Done("threw"); }
+    }
 
     async System.Threading.Tasks.Task Run(PackSet packs)
     {
@@ -89,7 +96,7 @@ public partial class RemoteNpcCastCheck : Node3D
         row.Motions.Add(new SkillMotion { SequenceName = seq, SequenceSpeed = 0.5f });
         row.Motions.Add(new SkillMotion { SequenceName = seq, DoesPlayIdleOnSkillEnd = false });
         row.Motions.Add(new SkillMotion { SequenceName = seq });
-        ((Dictionary<int, List<SkillLevelRow>>)typeof(SkillTable).GetField("skills", Private).GetValue(skills))[Skill] = new() { row };
+        skills.Put(Skill, row);
         typeof(RemoteLayer).GetField("skillMotions", Private).SetValue(layer, skills);
 
         // attack speed 150 from the add, sequence speed 1.2: max(150/100 * 1.2, 0.1)

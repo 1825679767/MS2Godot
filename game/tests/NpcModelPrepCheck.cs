@@ -47,9 +47,8 @@ public partial class NpcModelPrepCheck : Node3D
 
     public override void _Ready()
     {
-        covered = NpcBakes.Covered;
-        NpcBakes.Covered = () => cover;
-        Settings.BakedNpcAnimation = false;
+        covered = NpcLayer.Covered;
+        NpcLayer.Covered = () => cover;
         packs = PackSet.Shared(Settings.DataDir);
         table = new NpcTable(packs);
         ids = (System.Environment.GetEnvironmentVariable("MS2_MODELPREP_NPC") ?? "21420102,24000409,23000101,23000400")
@@ -202,7 +201,7 @@ public partial class NpcModelPrepCheck : Node3D
     void Finish()
     {
         NpcLayer.SpawnClipHold.Set();
-        NpcBakes.Covered = covered ?? NpcBakes.Covered;
+        NpcLayer.Covered = covered ?? NpcLayer.Covered;
         GD.Print($"npc model prep: {(fails.Count == 0 ? "ok" : "FAIL\n  " + string.Join("\n  ", fails))}");
         GetTree().Quit(fails.Count == 0 ? 0 : 1);
     }

@@ -13,7 +13,7 @@ namespace Ms2Godot;
 /// <summary>
 /// Every lamp model's head, light size and raster sight in its own space (<see cref="FieldBuilder.ReadLampModel"/>, what a
 /// field with the day/night cycle reads for its lamps), read once per install by the setup step (<see cref="BuildAll"/>) and
-/// kept in the per-install cache beside the UI code, the atlases and the npc bakes (<see cref="CacheStore"/>, one file keyed
+/// kept in the per-install cache beside the UI code and the atlases (<see cref="CacheStore"/>, one file keyed
 /// by the map, texture and effect archives' stamps, the nif.xml's and the build). A field's first load takes them from there
 /// (<see cref="Find"/>) instead of reading the models' emission and faces while it builds; a model the file does not hold (no
 /// current file: a cache removed after the setup, or a model the setup could not read) is read live as before.
@@ -48,10 +48,7 @@ public static class LampHeads
         {
             var config = new System.Text.StringBuilder();
             foreach (var a in FieldBuilder.FieldTextureArchives)
-            {
-                var pack = Path.Combine(packs.DataDir, a.Replace('/', Path.DirectorySeparatorChar) + ".m2d");
-                config.Append(UiCode.Stamps.Hash(pack)).Append(',').Append(UiCode.Stamps.Hash(Path.ChangeExtension(pack, ".m2h"))).Append(',');
-            }
+                foreach (var file in packs.FilesOf(a)) config.Append(UiCode.Stamps.Hash(file)).Append(',');
             // the nif.xml the readers follow (another file can read the same bytes as other values)
             config.Append("nif").Append(spec?.Source is { } nif ? UiCode.Stamps.Hash(nif) : "");
             return (new CacheStore(StoreDir ?? Path.GetDirectoryName(UiCode.DllPath(packs.DataDir))), CacheStore.Key(Piece, config.ToString(), build));

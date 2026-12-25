@@ -6,6 +6,7 @@ using System.Security.Cryptography;
 using System.Reflection;
 using Microsoft.Win32.SafeHandles;
 using Maple2.File.IO;
+using Maple2.File.IO.Crypto;
 using Maple2.File.IO.Crypto.Common;
 using Maple2.File.IO.Crypto.Keys;
 using Maple2.File.IO.Crypto.Stream;
@@ -34,6 +35,10 @@ public sealed class PackSet : IDisposable
         public Dictionary<string, PackIndex.Head> ByName;
         public HashSet<string> ByBaseName;                // the entry names, keyed by file name ignoring case (first wins)
         public SafeFileHandle Handle;                     // the archive file, opened on the first read of its own
+        // a split archive (PackIndex.IsSplit) has these in place of the reader, the path and the handle
+        public string Index;                              // its .m2h
+        public string[] Parts;                            // its part files' names; null: the archive is one file
+        public SafeFileHandle[] PartHandles;              // each opened on the first read from it
     }
 
     static PackSet session;
@@ -180,23 +185,78 @@ public sealed class PackSet : IDisposable
         {
             lock (gate) if (open.TryGetValue(archive, out var done)) return done;
             var rel = archive.Replace('\\', '/') + ".m2d";
-            var path = ResolveFile(DataDir, rel) ?? throw new FileNotFoundException("archive not found", Path.Combine(DataDir, rel));
-            var entries = PackIndex.Load(this, archive, path);
+            var path = ResolveFile(DataDir, rel);
+            var index = path != null ? PackIndex.CompanionPath(path, ".m2h") : SplitIndex(archive);
+            if (path == null && index == null) throw new FileNotFoundException("archive not found", Path.Combine(DataDir, rel));
+            var entries = PackIndex.Load(path ?? Path.ChangeExtension(index, ".m2d"));
             var a = new Archive
             {
                 Path = path,
                 ByName = new Dictionary<string, PackIndex.Head>(entries.Length, StringComparer.OrdinalIgnoreCase),
                 ByBaseName = new HashSet<string>(entries.Length, FileNameComparer.Instance),
             };
-            foreach (var e in entries)
+            int[] at = null;
+            if (index != null && PackIndex.IsSplit(index))
             {
-                a.ByName[e.Name] = new PackIndex.Head(e);
+                a.Index = index;
+                a.Parts = PackIndex.PartNames(entries, out at);
+                a.PartHandles = new SafeFileHandle[a.Parts.Length];
+            }
+            for (int i = 0; i < entries.Length; i++)
+            {
+                var e = entries[i];
+                a.ByName[e.Name] = new PackIndex.Head(e, at == null ? 0 : at[i]);
                 a.ByBaseName.Add(e.Name);
             }
             lock (gate) open[archive] = a;
             return a;
         }
     }
+
+    /// <summary>The archive's index file when the archive is split over part files, else null.</summary>
+    string SplitIndex(string archive) =>
+        ResolveFile(DataDir, archive.Replace('\\', '/') + ".m2h") is { } index && PackIndex.IsSplit(index) ? index : null;
+
+    /// <summary>
+    /// The files the archive's bytes lie in, its index last: what a cache built from the archive is keyed by. The one .m2d and its
+    /// .m2h, named and not opened, or a split archive's parts (<see cref="PackIndex.IsSplit"/>) in the order its index first names them.
+    /// A file that is not there is named all the same, for the caller's read to report.
+    /// </summary>
+    public string[] FilesOf(string archive)
+    {
+        var own = Path.Combine(DataDir, archive.Replace('\\', '/').Replace('/', Path.DirectorySeparatorChar));
+        if (SplitIndex(archive) == null) return new[] { own + ".m2d", own + ".m2h" };
+        var a = Get(archive);
+        return a.Parts.Select(p => PackIndex.PartPath(a.Index, p) ?? MissingPath(a, p)).Append(a.Index).ToArray();
+    }
+
+    /// <summary>The first part file that a split archive's index names and the folder lacks or has only the beginning of (a copy or a
+    /// download that stopped), relative to the folder; null when all are there. The client opens no archive that lacks one (CMS2FileString::Open @0x1406bd250 says so in a message box). Here the archive
+    /// opens and the reads of the missing part's entries fail; the check of a picked folder asks this first.</summary>
+    public string MissingPart()
+    {
+        foreach (var archive in PackIndex.Archives(DataDir))
+        {
+            if (SplitIndex(archive) == null) continue;
+            var a = Get(archive);
+            var ends = new ulong[a.Parts.Length];
+            foreach (var h in a.ByName.Values) ends[h.Part] = Math.Max(ends[h.Part], h.Offset > long.MaxValue ? ulong.MaxValue : h.Offset + h.EncodedFileSize);
+            for (int i = 0; i < ends.Length; i++)
+                if (PackIndex.PartPath(a.Index, a.Parts[i]) is not { } file || SizeOf(file) is not { } size || (ulong)size < ends[i])
+                    return Path.GetRelativePath(DataDir, MissingPath(a, a.Parts[i])).Replace('\\', '/');
+        }
+        return null;
+    }
+
+    /// <summary>The bytes a read of the file finds: of the file a link leads to, not of the link itself; null when it leads nowhere.</summary>
+    static long? SizeOf(string path)
+    {
+        var file = new FileInfo(path);
+        if (file.LinkTarget != null) file = file.ResolveLinkTarget(true) as FileInfo;
+        return file is { Exists: true } ? file.Length : null;
+    }
+
+    static string MissingPath(Archive a, string part) => Path.Combine(Path.GetDirectoryName(a.Index)!, PackIndex.PartName(a.Index, part));
 
     readonly Dictionary<string, object> opening = new(StringComparer.OrdinalIgnoreCase);
 
@@ -214,7 +274,11 @@ public sealed class PackSet : IDisposable
     internal PackIndex.Entry EntryOf(string archive, string entry)
     {
         var name = entry.Replace('\\', '/');
-        return Get(archive).ByName.TryGetValue(name, out var h) ? h.ToEntry(name) : null;
+        var a = Get(archive);
+        if (!a.ByName.TryGetValue(name, out var h)) return null;
+        var e = h.ToEntry(name);
+        if (a.Parts != null) e.Part = a.Parts[h.Part];
+        return e;
     }
 
     /// <summary>Sets the stored encryption flag of <paramref name="entry"/> (a test's way to send a read down another route).</summary>
@@ -234,14 +298,14 @@ public sealed class PackSet : IDisposable
         a = Get(archive);
         if (!a.ByName.TryGetValue(entry.Replace('\\', '/'), out var e))
             throw new FileNotFoundException($"{entry} not in {archive}");
-        ulong length = (ulong)RandomAccess.GetLength(HandleOf(a));
+        ulong length = (ulong)RandomAccess.GetLength(HandleOf(a, e));
         if (e.Offset > length || e.EncodedFileSize > length - e.Offset || e.FileSize > (ulong)e.EncodedFileSize * MaxInflate)
             throw new InvalidDataException($"{entry}: its header does not fit {archive} (a damaged or incomplete game data file)");
         return e;
     }
 
     /// <summary>More than a deflated byte can inflate to (a match of 258 bytes takes two bits or more: under 1032).</summary>
-    const ulong MaxInflate = 1032;
+    internal const ulong MaxInflate = 1032;
 
     public byte[] Read(string archive, string entry)
     {
@@ -317,7 +381,7 @@ public sealed class PackSet : IDisposable
     {
         var e = Find(archive, entry, out var a);
         if (((uint)e.BufferFlag & XorFlag) == XorFlag && ((uint)e.BufferFlag & ZlibFlag) != ZlibFlag)
-            return new XorStream(HandleOf(a), e.Version, (long)e.Offset, (long)e.EncodedFileSize);
+            return new XorStream(HandleOf(a, e), e.Version, (long)e.Offset, (long)e.EncodedFileSize);
         if (((uint)e.BufferFlag & XorFlag) != XorFlag && ((uint)e.BufferFlag & ZlibFlag) == ZlibFlag && Decrypted(a, e, out int length, out bool pooled) is { } plain)
             return new InflateStream(plain, length, (long)e.FileSize, pooled);
         return new MemoryStream(Read(archive, entry), false);
@@ -434,13 +498,16 @@ public sealed class PackSet : IDisposable
     /// (<see cref="Cache.SparePool{T}"/>): a full collection after the load frees them, where the plain pool held them all.</summary>
     internal static readonly ArrayPool<byte> Buffers = new Cache.SparePool<byte>(4 << 20, 4);
 
-    static int FastAes(in PackIndex.Head h, Encryption flag, Span<byte> src, out bool decoded)
+    /// <summary>A coded block decoded in place (base64 over AES), without its inflate: the bytes it gives, or -1.</summary>
+    internal static int Decode(PackVersion version, ulong packed, Encryption flag, Span<byte> block) => FastAes(version, packed, flag, block, out _);
+
+    static int FastAes(PackVersion version, ulong packed, Encryption flag, Span<byte> src, out bool decoded)
     {
         decoded = false;
         try
         {
             if (((uint)flag & 0xee000000) != 0xee000000) return Miss();
-            CipherKeys.GetKeyAndIV(h.Version, (uint)h.CompressedFileSize, out var key, out var iv);
+            CipherKeys.GetKeyAndIV(version, (uint)packed, out var key, out var iv);
             if (key == null || iv == null || iv.Length != 16 || (key.Length != 16 && key.Length != 24 && key.Length != 32)) return Miss();
             decoded = true;
             if (Base64.DecodeFromUtf8InPlace(src, out int written) != System.Buffers.OperationStatus.Done) return Miss();
@@ -527,7 +594,7 @@ public sealed class PackSet : IDisposable
                     var span = buf.AsSpan(0, size);
                     if (!ReadEncoded(a, in h, span)) return null;
                     var flag = (Encryption)((uint)h.BufferFlag & ~ZlibFlag);   // the package's decrypt, without its inflate
-                    length = FastAes(in h, flag, span, out bool decoded);
+                    length = FastAes(h.Version, h.CompressedFileSize, flag, span, out bool decoded);
                     if (length >= 0) { give = pooled = true; return buf; }
                     // the package's decrypt takes an array of exactly the encoded bytes
                     byte[] exact;
@@ -548,23 +615,52 @@ public sealed class PackSet : IDisposable
     bool ReadEncoded(Archive a, in PackIndex.Head h, Span<byte> buf)
     {
         Interlocked.Increment(ref EncodedReads);
-        return RandomAccess.Read(HandleOf(a), buf, (long)h.Offset) == buf.Length;
+        return RandomAccess.Read(HandleOf(a, h), buf, (long)h.Offset) == buf.Length;
     }
 
     // only the handle's first open takes the set's lock: a positioned read needs none, and a worker's read of a big
     // entry (tens of milliseconds on a busy disk) would otherwise hold up every lookup and read the main thread makes
-    SafeFileHandle HandleOf(Archive a)
+    SafeFileHandle HandleOf(Archive a, in PackIndex.Head h)
     {
-        lock (gate) return a.Handle ??= File.OpenHandle(a.Path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite);
+        if (a.Parts == null)
+            lock (gate) return a.Handle ??= OpenData(a.Path);
+        lock (gate) return a.PartHandles[h.Part] ??= OpenData(PathOf(a, h));
+    }
+
+    static SafeFileHandle OpenData(string path) => File.OpenHandle(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite);
+
+    /// <summary>The file the entry lies in.</summary>
+    static string PathOf(Archive a, in PackIndex.Head h)
+    {
+        if (a.Parts == null) return a.Path;
+        var part = a.Parts[h.Part];
+        return PackIndex.PartPath(a.Index, part) ?? throw new FileNotFoundException("a part of the game data is missing", MissingPath(a, part));
     }
 
     byte[] Fallback(Archive a, PackIndex.Head e)
     {
         Interlocked.Increment(ref Fallbacks);
+        if (a.Parts != null) return PartFallback(a, e);
         lock (gate)
         {
             a.Reader ??= PackIndex.OpenReader(a.Path);
             return a.Reader.GetBytes(PackIndex.PackageEntry(a.Reader, e));
+        }
+    }
+
+    /// <summary>The package's read of an entry of a split archive: its reader opens no part file, so it is handed the entry's encoded
+    /// bytes alone, as a map that starts with them.</summary>
+    byte[] PartFallback(Archive a, PackIndex.Head e)
+    {
+        var encoded = new byte[e.EncodedFileSize];
+        if (!ReadEncoded(a, e, encoded)) throw new EndOfStreamException("the archive ends inside the entry");
+        using var map = System.IO.MemoryMappedFiles.MemoryMappedFile.CreateNew(null, Math.Max(1, encoded.Length));
+        using (var view = map.CreateViewStream()) view.Write(encoded);
+        try { return CryptoManager.DecryptData((e with { Offset = 0 }).ToEntry(""), map); }
+        // the part does not belong to this index (another version's, or two swapped) or is damaged: whatever the package makes of its bytes
+        catch (Exception why) when (why is not OutOfMemoryException)
+        {
+            throw new InvalidDataException($"{PackIndex.PartName(a.Index, a.Parts[e.Part])}: an entry does not read (a damaged file, or one of another version)", why);
         }
     }
 
@@ -577,7 +673,7 @@ public sealed class PackSet : IDisposable
     {
         var h = e;
         var buf = new byte[h.EncodedFileSize];
-        using (var fs = new FileStream(a.Path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite))
+        using (var fs = new FileStream(PathOf(a, h), FileMode.Open, FileAccess.Read, FileShare.ReadWrite))
         {
             fs.Position = (long)h.Offset;
             fs.ReadExactly(buf);
@@ -644,7 +740,12 @@ public sealed class PackSet : IDisposable
     {
         lock (gate)
         {
-            foreach (var a in open.Values) { a.Reader?.Dispose(); a.Handle?.Dispose(); }
+            foreach (var a in open.Values)
+            {
+                a.Reader?.Dispose();
+                a.Handle?.Dispose();
+                foreach (var h in a.PartHandles ?? Array.Empty<SafeFileHandle>()) h?.Dispose();
+            }
             open.Clear();
         }
     }

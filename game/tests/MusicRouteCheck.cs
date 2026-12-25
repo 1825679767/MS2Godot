@@ -258,7 +258,7 @@ public partial class MusicRouteDriver : Node
             if (id <= 1 || id == current) continue;
             bool field = id is >= 2000000 and < 3000000;
             if (!field && any != 0) continue;
-            if (!want(FieldBgmSpec.Parse(FieldData.SelectedEnvironment(packs, fd)?.Element("bgm")).BgmId)) continue;
+            if (!want(FieldBgmSpec.Parse(Ms2.Ui.FeatureElements.SelectEnvironment(packs, fd)?.Element("bgm")).BgmId)) continue;
             string x = FieldData.XBlockOf(packs, id);
             if (x == null || !packs.Exists(XBlock.Archive, $"xblock/{x.ToLowerInvariant()}.xblock")) continue;
             if (field) return id;

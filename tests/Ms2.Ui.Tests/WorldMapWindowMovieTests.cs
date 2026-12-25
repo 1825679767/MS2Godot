@@ -186,7 +186,7 @@ public partial class WorldMapTests
         c.Party = PartyBookOf((Member(1, "Selfy", (int)Tria, 2), false), (Member(2, "Alpha", (int)Tria, 2), false), (Member(3, "Bravo", (int)Tria, 5), false), (Member(4, "Charly", fields[20], 5), false));
         c.Quests = quests.Quests((int)Tria);
         c.MissionState = quests;
-        c.Missions = FieldMissions.Load(packs, new[] { "en" }, LobbyFeatures.LocaleOf(packs), f => LobbyFeatures.IsEnabled(packs, f));
+        c.Missions = FieldMissions.Load(packs, new Ms2.Formats.World.GameStrings(packs, "en").Languages, LobbyFeatures.LocaleOf(packs), f => LobbyFeatures.IsEnabled(packs, f));
         c.MissionRewards = FieldMissionTable.Load(packs);
         c.EventIcon = f => f == (uint)fields[10] || f == (uint)fields[22] ? new WorldmapEventIcon(f, "event", "s_worldmap_tooltip_shadowgate", 0, 0, 1) : null;
         c.SpecialNpcs = SpecialNpcsOf(packs);

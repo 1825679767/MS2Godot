@@ -129,6 +129,9 @@ public abstract partial class NativeWindowHost : INativeWindowHost
     }
 
     protected string Localize(string key) => Player.Translate?.Invoke(key) ?? key;
+    /// <summary>The text of a key as a movie's Common.getFormatText finds it (<see cref="UiHost"/>'s format callback): "s_" is a common
+    /// string, empty when the data has none, everything else <see cref="Localize"/>'s.</summary>
+    protected string TextOf(string key) => key.StartsWith("s_", StringComparison.Ordinal) ? Host?.Model.Tables.Common(key) ?? "" : Localize(key);
 
     /// <summary>The window is dragged by its title bar.</summary>
     protected void StartWindowDrag() { if (motion == Motion.Open) StopMotion(); Entity.startDrag(); Send("onStartDrag"); }

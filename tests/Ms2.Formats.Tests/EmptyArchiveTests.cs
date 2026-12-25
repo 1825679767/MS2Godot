@@ -6,9 +6,9 @@ using NUnit.Framework;
 namespace Ms2.Formats.Tests;
 
 /// <summary>
-/// A client install can hold archives whose index the client does not open (an empty XmlDebug.m2h/.m2d pair): the
-/// setup's table cache build and a session's open list them as empty, as the client does, instead of failing on the
-/// package reader's map of an empty file. And a cache file left empty or cut short is built again, never read.
+/// A client install can hold archives whose index the client does not open (an empty XmlDebug.m2h/.m2d pair): an open lists
+/// them as empty, as the client does, instead of failing on the package reader's map of an empty file. And a saved file left
+/// empty or cut short is built again, never read.
 /// </summary>
 [NonParallelizable]   // sets process-wide hooks the product reads
 public class EmptyArchiveTests
@@ -51,24 +51,12 @@ public class EmptyArchiveTests
             Assert.That(PackIndex.Opens(Path.Combine(data, "Missing.m2h")), Is.False);
             Assert.That(PackIndex.Opens(WriteTemp(data, Ver3Header(1))), Is.True, "a whole header with a list");
 
-            // the setup's build (DataCache.Build) and a session's open, with and without the store
-            var store = new CacheStore(Path.Combine(data, "store"));
-            var (of, hashOf) = (CacheStore.Of, CacheStore.HashOf);
             using var packs = new PackSet(data);
-            try
+            foreach (var a in names)
             {
-                CacheStore.Of = p => p == packs ? store : null;
-                CacheStore.HashOf = p => Convert.ToHexString(System.Security.Cryptography.SHA1.HashData(File.ReadAllBytes(p))).ToLowerInvariant();
-                foreach (var a in names)
-                {
-                    Assert.DoesNotThrow(() => PackIndex.BuildCache(a, Path.Combine(data, a + ".m2d"), store), a);
-                    Assert.That(packs.List(a), Is.Empty, a);
-                    Assert.That(packs.Exists(a, "table/itemname.xml"), Is.False, a);
-                }
+                Assert.That(packs.List(a), Is.Empty, a);
+                Assert.That(packs.Exists(a, "table/itemname.xml"), Is.False, a);
             }
-            finally { (CacheStore.Of, CacheStore.HashOf) = (of, hashOf); }
-            using var plain = new PackSet(data);
-            foreach (var a in names) Assert.That(plain.List(a), Is.Empty, a);
         }
         finally { Directory.Delete(data, true); }
     }

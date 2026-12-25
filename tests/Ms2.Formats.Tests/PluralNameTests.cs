@@ -29,7 +29,8 @@ public class PluralNameTests
         => text.MergedRows(table, "name").Where(kv => kv.Value.EndsWith(":s", StringComparison.Ordinal) || GameStrings.HasHangul(kv.Value)).Select(kv => kv.Key).ToHashSet();
 
     /// <summary>Every plural row of both tables: no marker is left, and no Hangul where the singular name has none.</summary>
-    [Test, GameData]
+    // a Chinese client reads the singular names, never these rows
+    [Test, GameData("kms", "gms2")]
     public void NoPluralRowKeepsTheMarkerOrKoreanText()
     {
         using var packs = new PackSet(DataSets.Dir());

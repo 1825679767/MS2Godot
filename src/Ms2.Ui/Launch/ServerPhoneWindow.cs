@@ -176,7 +176,7 @@ public sealed class ServerPhoneWindow : PhoneWindow
         var state = Servers.StateOf(row);
         string ms = Servers.MsText(row), said = Servers.StateText(row);
         Line("state", ms.Length > 0 ? said + "  " + ms : said, M.Text(44), state == ServerState.Up ? PhoneKit.Good : state == ServerState.Down ? PhoneKit.Bad : PhoneKit.Quiet);
-        if (Servers.Note.Length > 0) { y += g; Line("note", Servers.Note, M.Text(40), PhoneKit.Bad); }
+        if (Servers.Note.Length > 0) { y += g; Line("note", Servers.Note, M.Text(40), Servers.NoteInforms ? PhoneKit.Quiet : PhoneKit.Bad); }
     }
 
     // ---- what is asked

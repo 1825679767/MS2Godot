@@ -1,3 +1,5 @@
+using Ms2.Formats.Text;
+
 namespace Ms2.Audio;
 
 /// <summary>
@@ -52,9 +54,9 @@ public readonly record struct FieldBgmSpec(
 {
     /// <summary>A &lt;bgm&gt; element read as CFieldDataCli::vfunc_1 reads it (fielddatacli.cpp:242-248, XmlGetAttr: 0 when absent or
     /// unparsed); default for no element.</summary>
-    public static FieldBgmSpec Parse(System.Xml.Linq.XElement bgm)
+    public static FieldBgmSpec Parse(TableXml.Node bgm)
     {
-        if (bgm == null) return default;
+        if (!bgm.Exists) return default;
         return new FieldBgmSpec(
             BgmId: Int(bgm, "id"),
             BgmParam: Int(bgm, "param"),
@@ -62,14 +64,14 @@ public readonly record struct FieldBgmSpec(
             BossBgmId: Int(bgm, "boss"),
             BossBgmParam: Int(bgm, "bossParam"),
             BossBgmValue: Float(bgm, "bossValue"),
-            EnterSystemSound: (string)bgm.Attribute("enterSystemSound") ?? "");
+            EnterSystemSound: bgm["enterSystemSound"] ?? "");
     }
 
-    static int Int(System.Xml.Linq.XElement e, string attr) =>
-        (string)e.Attribute(attr) is { } s && int.TryParse(s, System.Globalization.NumberStyles.Integer, System.Globalization.CultureInfo.InvariantCulture, out int v) ? v : 0;
+    static int Int(TableXml.Node e, string attr) =>
+        e[attr] is { } s && int.TryParse(s, System.Globalization.NumberStyles.Integer, System.Globalization.CultureInfo.InvariantCulture, out int v) ? v : 0;
 
-    static float Float(System.Xml.Linq.XElement e, string attr) =>
-        (string)e.Attribute(attr) is { } s && float.TryParse(s, System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out float v) ? v : 0f;
+    static float Float(TableXml.Node e, string attr) =>
+        e[attr] is { } s && float.TryParse(s, System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out float v) ? v : 0f;
 }
 
 /// <summary>

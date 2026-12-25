@@ -139,6 +139,7 @@ public class EffectLodTests
             [10480] = "10480 loaded, 2012 tagged; 1x4530 2x3466 3x4154; step 1: 1754 nifs 15822 nodes 6894 meshes 1563 systems; step 2: 1470 nifs 9079 nodes 3304 meshes 1306 systems",
             [10448] = "10448 loaded, 2008 tagged; 1x4508 2x3452 3x4140; step 1: 1751 nifs 15774 nodes 6871 meshes 1562 systems; step 2: 1467 nifs 9059 nodes 3294 meshes 1305 systems",
             [10183] = "10183 loaded, 2001 tagged; 1x4495 2x3444 3x4136; step 1: 1744 nifs 15740 nodes 6865 meshes 1555 systems; step 2: 1464 nifs 9045 nodes 3291 meshes 1301 systems",
+            [10472] = "10472 loaded, 2012 tagged; 1x4530 2x3466 3x4154; step 1: 1754 nifs 15822 nodes 6894 meshes 1563 systems; step 2: 1470 nifs 9079 nodes 3304 meshes 1306 systems",   // the Chinese data
             [10486] = "10486 loaded, 2012 tagged; 1x4530 2x3466 3x4154; step 1: 1754 nifs 15822 nodes 6894 meshes 1563 systems; step 2: 1470 nifs 9079 nodes 3304 meshes 1306 systems",   // the later GMS2 build (Steam depot)
         };
         Assert.That(wants.TryGetValue(loaded + failed, out var want), Is.True, $"{DataSets.Var}: no pin for a data set with {loaded + failed} effect nifs");
@@ -209,6 +210,7 @@ public class EffectLodTests
         {
             [14780] = "14780 xmls, 35461 parts, 20495 nif; nif level 1 x6, nif level 2 x6, nif level 3 x6",
             [14713] = "14713 xmls, 34596 parts, 20099 nif; nif level 1 x6",
+            [14826] = "14826 xmls, 35584 parts, 20574 nif; nif level 1 x6, nif level 2 x13, nif level 3 x11, swoosh level 2 x4",   // the Chinese data
             [15205] = "15205 xmls, 35761 parts, 20726 nif; nif level 1 x6, nif level 2 x13, nif level 3 x11, swoosh level 2 x4",   // the later GMS2 build
         };
         Assert.That(wants.TryGetValue(xmls, out var want), Is.True, $"{DataSets.Var}: no pin for a data set with {xmls} effect xmls");
@@ -292,6 +294,7 @@ public class EffectLodTests
         var wants = new Dictionary<(int, int), string[]>
         {
             [(192, 110)] = new[] { "ch/skill/runeblader/eff_runeblader_bore_cast_01.nif (pose): 3 of 6 meshes, tags 1,2,3" },
+            [(210, 110)] = new[] { "ch/skill/runeblader/eff_runeblader_bore_cast_01.nif (pose): 3 of 6 meshes, tags 1,2,3" },     // the Chinese data
             [(166, 0)] = Array.Empty<string>(),
             [(245, 0)] = Array.Empty<string>(),   // the later GMS2 build: more idle rows, still no pose key and no tagged idle nif
         };

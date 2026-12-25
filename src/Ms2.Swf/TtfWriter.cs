@@ -7,19 +7,36 @@ public static class TtfWriter
 {
     const int Units = 2048;
 
-    /// <summary>The TTF of the flash font class <paramref name="fontClass"/> of a font library (gfxfontlib):
+    /// <summary>The TTF of the flash font class <paramref name="fontClass"/> of a font library (gfxfontlib), or of the font
+    /// named <paramref name="fontName"/> when the client's font config maps the class to one (<see cref="FontConfig"/>):
     /// <paramref name="lib"/> is a parse of the library without glyphs, the outlines come from a light parse of that font
-    /// alone out of the library's file (<paramref name="file"/>, read only when the class is there). Null when the class
-    /// has no font. The per-install font files (the game's FontCache) are keyed by this assembly's build, so the class
+    /// alone out of the library's file (<paramref name="file"/>, read only when the font is there). Null when the library
+    /// has no such font. The per-install font files (the game's FontCache) are keyed by this assembly's build, so the class
     /// selection lives here with the writer.</summary>
-    public static byte[] BuildClass(SwfMovie lib, Func<byte[]> file, string fontClass)
+    public static byte[] BuildClass(SwfMovie lib, Func<byte[]> file, string fontClass, string fontName = null)
+    {
+        return Find(lib, fontClass, fontName) is { } c && file() is { } b
+            && SwfMovie.ParseLight(b, c.Id).Characters.TryGetValue(c.Id, out var one) && one.Font != null ? Build(one.Font) : null;
+    }
+
+    /// <summary>The library's font character: by its name when <paramref name="fontName"/> is given, else by its class.</summary>
+    public static Character Find(SwfMovie lib, string fontClass, string fontName = null)
     {
         foreach (var c in lib.Characters.Values)
-            if (c.Font != null && c.ClassName == fontClass)
-                return file() is { } b && SwfMovie.ParseLight(b, c.Id).Characters.TryGetValue(c.Id, out var one) && one.Font != null
-                    ? Build(one.Font) : null;
+            if (c.Font != null && (fontName != null ? c.Font.Name == fontName : c.ClassName == fontClass)) return c;
         return null;
     }
+
+    /// <summary>
+    /// Whether a character draws nothing of its own (spaces, controls, the Hangul fillers) or is none (unassigned, private use).
+    /// Any other character the font lists without an outline is one it lacks: the Chinese client's font lists every Hangul
+    /// syllable like that, the Korean client's bold one the rare ones. The client draws nothing there; ours leaves the
+    /// character out of the font, so the fallback font draws it.
+    /// </summary>
+    public static bool IsBlank(char c) => c is '\u115F' or '\u1160' or '\u3164' or '\uFFA0' or '\u2800' || char.GetUnicodeCategory(c) is
+        System.Globalization.UnicodeCategory.SpaceSeparator or System.Globalization.UnicodeCategory.LineSeparator or System.Globalization.UnicodeCategory.ParagraphSeparator
+        or System.Globalization.UnicodeCategory.Control or System.Globalization.UnicodeCategory.Format or System.Globalization.UnicodeCategory.Surrogate
+        or System.Globalization.UnicodeCategory.PrivateUse or System.Globalization.UnicodeCategory.OtherNotAssigned;
 
     public static byte[] Build(FontData f)
     {
@@ -83,7 +100,7 @@ public static class TtfWriter
         { var m = new MemoryStream(); var w = new BE(m); foreach (var o in loca) w.U32((uint)o); tables["loca"] = m.ToArray(); }
         tables["glyf"] = glyf.ToArray();
         // cmap format 4
-        { var pairs = f.Glyphs.Select((g, i) => (Code: (int)g.Code, Gid: i + 1)).Where(p => p.Code != 0 && p.Code < 0xFFFF).GroupBy(p => p.Code).Select(g => g.First()).OrderBy(p => p.Code).ToList();
+        { var pairs = f.Glyphs.Select((g, i) => (Code: (int)g.Code, Gid: i + 1)).Where(p => p.Code != 0 && p.Code < 0xFFFF && (f.Glyphs[p.Gid - 1].Contours.Count > 0 || IsBlank((char)p.Code))).GroupBy(p => p.Code).Select(g => g.First()).OrderBy(p => p.Code).ToList();
           var segs = new List<(int Start, int End, int Delta)>();
           foreach (var p in pairs)
           {

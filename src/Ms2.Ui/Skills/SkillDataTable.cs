@@ -2,7 +2,6 @@ using System.Threading;
 using System.Globalization;
 using System.Numerics;
 using System.Xml.Linq;
-using SkillElements = Ms2.Formats.World.SkillElements;
 
 namespace Ms2.Ui.Skills;
 
@@ -1051,8 +1050,8 @@ public sealed class SkillData
 /// <summary>
 /// SkillDataTable (skilloverlapcompare.cpp:1195): every skilldata/*.xml file (FindSkillFiles: ./Data/Xml/SkillData), each
 /// &lt;skill&gt; under &lt;ms2&gt; added by id, a later one replacing (AddSkill :1295). The client loads the files in parallel, so
-/// which of two rows with the same id stays is not fixed; here the files go in name order. Read on first use: skill by skill
-/// from the saved elements (<see cref="SkillElements"/>) when there are any, else every file at the first lookup.
+/// which of two rows with the same id stays is not fixed; here the files go in name order. Over the data a skill's row is made at
+/// its first lookup (<see cref="SkillElements"/>); over documents (the tests) they are all read at the first one.
 /// </summary>
 public sealed class SkillDataTable : Ms2.Formats.World.ISkillRowSource
 {
@@ -1067,25 +1066,26 @@ public sealed class SkillDataTable : Ms2.Formats.World.ISkillRowSource
     /// <param name="each">Also given each &lt;skill&gt; element as it is read, before its row is made (another table of the
     /// same files reads its own rows from it, so the files are read once); may be null.</param>
     /// <param name="gms2Rows">The files are the GMS2 per-skill files (<see cref="SkillAttackData.Gms2Row"/>).</param>
-    /// <param name="saved">The files' elements saved to be read one by one, asked for at the first lookup; null, or a null
-    /// result, for a table that reads <paramref name="files"/>.</param>
     public SkillDataTable(Func<IEnumerable<XDocument>> files, Func<XElement, string, string, List<XElement>> collect, Action<XElement> each = null,
-        bool gms2Rows = false, Func<SkillElements> saved = null)
+        bool gms2Rows = false)
     {
-        this.saved = saved;
         this.files = files;
         this.collect = collect;
         this.each = each;
         this.gms2Rows = gms2Rows;
     }
 
+    /// <param name="elements">The files' elements, asked for at the first lookup; a skill's row is made from its own at its first lookup.</param>
+    public SkillDataTable(Func<SkillElements> elements, Func<XElement, string, string, List<XElement>> collect, Action<XElement> each, bool gms2Rows)
+        : this(() => Array.Empty<XDocument>(), collect, each, gms2Rows) => this.elements = elements;
+
     readonly Action<XElement> each;
     readonly bool gms2Rows;
 
     readonly object loadLock = new();
 
-    readonly Func<SkillElements> saved;
-    /// <summary>The rows read one by one from the saved elements, with what their reads share.</summary>
+    readonly Func<SkillElements> elements;
+    /// <summary>The rows made one by one from the files' elements, with what their reads share.</summary>
     sealed class OneByOne(SkillElements elements)
     {
         public readonly SkillElements Elements = elements;
@@ -1094,17 +1094,17 @@ public sealed class SkillDataTable : Ms2.Formats.World.ISkillRowSource
         public bool Whole;
     }
     OneByOne oneByOne;
-    volatile bool savedAsked;
+    volatile bool asked;
 
     /// <summary>The rows of a table that reads skill by skill; null for one that reads the files.</summary>
     OneByOne Single()
     {
-        if (savedAsked || saved == null) return oneByOne;
+        if (asked || elements == null) return oneByOne;
         lock (loadLock)
         {
-            if (savedAsked) return oneByOne;
-            if (saved() is { } elements) oneByOne = new OneByOne(elements);
-            savedAsked = true;
+            if (asked) return oneByOne;
+            oneByOne = new OneByOne(elements());
+            asked = true;
             return oneByOne;
         }
     }
@@ -1113,7 +1113,7 @@ public sealed class SkillDataTable : Ms2.Formats.World.ISkillRowSource
     public bool ById => Single() != null;
 
     /// <summary>The ids of the skills the files hold.</summary>
-    public IEnumerable<uint> Ids => Single() is { } one ? Enumerable.Range(0, one.Elements.Count).Select(one.Elements.Id) : All().Keys;
+    public IEnumerable<uint> Ids => Single() is { } one ? one.Elements.Ids : All().Keys;
 
     /// <summary>Reads skill <paramref name="id"/> unless it is read already; false for one the files do not hold. A table that
     /// reads whole files reads them all.</summary>
@@ -1131,7 +1131,7 @@ public sealed class SkillDataTable : Ms2.Formats.World.ISkillRowSource
     SkillData ReadOne(OneByOne one, uint id)
     {
         if (one.Rows.TryGetValue(id, out var s)) return s;
-        var e = one.Elements.Element(id);
+        if (one.Elements.Element(id) is not { } e) return null;     // its own file holds no skill
         s = SkillData.Load(e, collect, gms2Rows, one.Intern);
         each?.Invoke(e);
         if (gms2Rows && s.RechargeOriginSkillId != 0)
@@ -1150,7 +1150,7 @@ public sealed class SkillDataTable : Ms2.Formats.World.ISkillRowSource
         if (!Volatile.Read(ref one.Whole))
             lock (loadLock)
             {
-                for (int i = 0; i < one.Elements.Count; i++) ReadOne(one, one.Elements.Id(i));
+                foreach (uint id in one.Elements.Ids) ReadOne(one, id);
                 Volatile.Write(ref one.Whole, true);
             }
         return one.Rows.Values;

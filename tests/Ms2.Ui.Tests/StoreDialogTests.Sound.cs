@@ -46,7 +46,15 @@ public partial class StoreDialogTests
     static int[] ItemsWithNames(UiModel m, int n)
     {
         var ids = Enumerable.Range(0, 400).SelectMany(i => new[] { 20000001 + i, 30000001 + i }).Where(i => !string.IsNullOrEmpty(m.Tables.ItemName(i)))
-            .DistinctBy(i => m.Tables.ItemName(i)).Take(n).ToArray();
+            .DistinctBy(i => m.Tables.ItemName(i)).ToArray();
+        if (DataSets.Name == "cms2")
+        {
+            // Chinese names share few characters: three of four items have the most common one, as English names have an "e"
+            char common = ids.SelectMany(i => m.Tables.ItemName(i).Where(char.IsLetter).Distinct()).GroupBy(l => l).MaxBy(g => g.Count()).Key;
+            var with = ids.Where(i => m.Tables.ItemName(i).Contains(common)).Take(n - n / 4).ToArray();
+            ids = with.Concat(ids.Where(i => !m.Tables.ItemName(i).Contains(common))).ToArray();
+        }
+        ids = ids.Take(n).ToArray();
         Assert.That(ids, Has.Length.EqualTo(n));
         return ids;
     }
@@ -56,7 +64,7 @@ public partial class StoreDialogTests
     {
         var m = NewModel();
         var names = ItemsWithNames(m, 12).Select(i => m.Tables.ItemName(i)).ToArray();
-        return "abcdefghijklmnopqrstuvwxyz".Select(l => l.ToString()).MaxBy(l => names.Count(s => s.Contains(l, StringComparison.OrdinalIgnoreCase)));
+        return (DataSets.Name == "cms2" ? names.SelectMany(n => n).Where(char.IsLetter).Distinct() : "abcdefghijklmnopqrstuvwxyz").Select(l => l.ToString()).MaxBy(l => names.Count(s => s.Contains(l, StringComparison.OrdinalIgnoreCase)));
     }
 
     /// <summary>One place for each part, and for the slots the first two with an item and one without.</summary>

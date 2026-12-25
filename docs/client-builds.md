@@ -9,7 +9,7 @@ Each release holds one archive per platform and `SHA256SUMS.txt`:
 - `MS2Godot-<commit>-linux-x86_64.tar.xz`
 - `MS2Godot-<commit>-windows-x86_64.zip`
 
-The archives hold no game files. You need your own KMS2 or GMS2 client: on the first run the setup screen asks for
+The archives hold no game files. You need your own KMS2, GMS2 or CMS2 (Chinese) client: on the first run the setup screen asks for
 its `Data` folder and saves it in `settings.cfg` in the game's user folder
 (`~/.local/share/godot/app_userdata/MS2Godot` on Linux, `%APPDATA%\Godot\app_userdata\MS2Godot` on Windows). niftools
 `nif.xml` is bundled in the `nifxml/` folder beside the executable. The environment variables `MS2_DATA` and

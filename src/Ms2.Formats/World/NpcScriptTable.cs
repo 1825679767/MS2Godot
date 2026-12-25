@@ -1,5 +1,6 @@
-using System.Xml.Linq;
+using System.Globalization;
 using Ms2.Formats.Pack;
+using Ms2.Formats.Text;
 using Ms2.Ui;
 
 namespace Ms2.Formats.World;
@@ -42,20 +43,20 @@ public sealed class NpcScriptTable
         /// <summary>m_questId: the quest of a quest script's page (FUN_140859160, talkscript.cpp:595), 0 for npc scripts.</summary>
         public int QuestId;
 
-        public static Content Parse(XElement c, int questId = 0)
+        public static Content Parse(TableXml.Node c, int questId = 0)
         {
             var ct = new Content
             {
-                Text = (string)c.Attribute("text"), VoiceId = (string)c.Attribute("voiceID"), Illust = (string)c.Attribute("illust"),
+                Text = c["text"], VoiceId = c["voiceID"], Illust = c["illust"],
                 ButtonSet = Int(c, "buttonSet"), OpenTalkReward = Bool(c, "openTalkReward"), FunctionId = Int(c, "functionID"),
-                OtherNpcTalk = Int(c, "otherNpcTalk"), LeftIllust = (string)c.Attribute("leftIllust"),
-                RightIllust = (string)c.Attribute("rightIllust"), SpeakerIllust = (string)c.Attribute("speakerIllust"),
-                SpeakerNpc = Int(c, "speakerNpc"), MyTalk = Int(c, "myTalk"), ImagePlate = (string)c.Attribute("imagePlate"), Movie = (string)c.Attribute("movie"),
+                OtherNpcTalk = Int(c, "otherNpcTalk"), LeftIllust = c["leftIllust"],
+                RightIllust = c["rightIllust"], SpeakerIllust = c["speakerIllust"],
+                SpeakerNpc = Int(c, "speakerNpc"), MyTalk = Int(c, "myTalk"), ImagePlate = c["imagePlate"], Movie = c["movie"],
                 Redirect = Int(c, "redirect"), QuestId = questId,
-                ScreenEffectMovie = (string)c.Attribute("screenEffectMovie"), ScreenEffectAction = (string)c.Attribute("screenEffectAction"),
+                ScreenEffectMovie = c["screenEffectMovie"], ScreenEffectAction = c["screenEffectAction"],
                 ScreenEffectValue = Int(c, "screenEffectValue"),
             };
-            foreach (var d in c.Elements("distractor")) ct.Distractors.Add(((string)d.Attribute("text"), Ints(d, "goto")));
+            foreach (var d in c.Elements("distractor")) ct.Distractors.Add((d["text"], Ints(d, "goto")));
             ct.HadDistractors = ct.Distractors.Count > 0;
             return ct;
         }
@@ -195,83 +196,48 @@ public sealed class NpcScriptTable
     readonly GameStrings gameText;
     ReservedWords words;
 
-    /// <summary>What the parse makes (the cache file holds it): the npcs' scripts, the monologues and the script texts.</summary>
-    sealed class Parsed
-    {
-        public Dictionary<int, Npc> Npcs;
-        public Dictionary<int, List<Script>> Monologues;
-        public ScriptStrings Strings;
-    }
-
-    NpcScriptTable(Parsed p, GameStrings text)
-    {
-        npcs = p.Npcs;
-        monologues = p.Monologues;
-        strings = p.Strings;
-        gameText = text;
-    }
-
-    const string CachePiece = "npcscripts";
-    static string CacheBuild => Cache.CacheStore.Build(typeof(NpcScriptTable).Assembly);
-
-    /// <summary>The cache configuration: the string languages the texts are read in, in order, and the feature levels the
-    /// monologues and the text rows are picked by.</summary>
-    static string CacheConfig(PackSet packs, GameStrings text) => $"{string.Join(",", text.Languages)}|{LobbyFeatures.Stamp(packs)}";
-
-    static Parsed Parse(PackSet packs, GameStrings text)
-    {
-        var t = new NpcScriptTable(packs, text, e => FeatureElements.IsAvailable(packs, e));
-        return new Parsed { Npcs = t.npcs, Monologues = t.monologues, Strings = t.strings };
-    }
-
     /// <summary>
-    /// The game's table in <paramref name="language"/> (the monologues picked by <see cref="FeatureElements.IsAvailable"/>):
-    /// from the install's file (<see cref="Cache.CacheStore"/>, keyed by the Xml archive's hashes, the languages, the feature
-    /// levels and the build of this code), else parsed and the file written. The parse reads every npc script file and the
-    /// script strings on each session's first field; the file is the parsed scripts and texts. MS2_UICACHE=off parses;
-    /// =check parses too and reports the first difference.
+    /// The game's table in <paramref name="language"/> (the monologues picked by <see cref="FeatureElements.IsAvailable(PackSet, TableXml.Node)"/>),
+    /// read from the script files, the files side by side.
     /// </summary>
-    public static NpcScriptTable Load(PackSet packs, string language)
-    {
-        var text = new GameStrings(packs, language);
-        return new NpcScriptTable(Cache.CacheStore.Load(packs, CachePiece, CacheConfig(packs, text), CacheBuild, () => Parse(packs, text), _ => { }), text);
-    }
-
-    /// <summary>Writes the cache file of <paramref name="language"/>'s table when it is missing (the setup step); true when written.</summary>
-    public static bool BuildCache(PackSet packs, string language, Cache.CacheStore cache)
-    {
-        var text = new GameStrings(packs, language);
-        return cache.Ensure(CachePiece, CacheConfig(packs, text), CacheBuild, () => Parse(packs, text));
-    }
+    public static NpcScriptTable Load(PackSet packs, string language) =>
+        new(packs, new GameStrings(packs, language), e => FeatureElements.IsAvailable(packs, e));
 
     /// <param name="available">
     /// IsElementAvailable (the locale and feature test, Ms2.Ui FeatureElements.IsAvailable), which LoadNpcTalks
     /// (talkscript.cpp:704) runs on each &lt;monologue&gt;; null keeps them all.
     /// </param>
-    public NpcScriptTable(PackSet packs, GameStrings text, Func<XElement, bool> available = null)
+    public NpcScriptTable(PackSet packs, GameStrings text, Func<TableXml.Node, bool> available = null)
     {
         gameText = text;
         var all = packs.List("Xml").Where(n => n.StartsWith("script/npc/", StringComparison.OrdinalIgnoreCase)
                                                && n.EndsWith(".xml", StringComparison.OrdinalIgnoreCase)).OrderBy(n => n).ToList();
         var tables = all.Where(n => n.StartsWith("script/npc/npcscript", StringComparison.OrdinalIgnoreCase)).ToList();
-        foreach (var entry in tables)
-        {
-            XDocument x;
-            try { x = GameStrings.Parse(packs.Read("Xml", entry)); } catch { continue; }
-            foreach (var n in x.Root?.Elements("npc") ?? Enumerable.Empty<XElement>())
-                if (int.TryParse((string)n.Attribute("id"), out int id)) AddNpc(packs, id, n, available);
-        }
         // GMS2 has no npcscript table: script/npc/<id>.xml per npc, the scripts directly under <ms2>, the id the file's number.
         // A data-shape adapter; the GMS2 client's reader is not in the restored source (STILL-OPEN)
-        if (tables.Count == 0)
-            foreach (var entry in all)
+        bool perNpc = tables.Count == 0;
+        var files = perNpc ? all : tables;
+        var read = new List<(int Id, Read Npc)>[files.Count];
+        Parallel.For(0, files.Count, i =>
+        {
+            string stem = files[i][(files[i].LastIndexOf('/') + 1)..^4];
+            int id = 0;
+            if (perNpc && !int.TryParse(stem, NumberStyles.None, CultureInfo.InvariantCulture, out id)) return;
+            TableXml x;
+            try { x = TableXml.Read(packs, "Xml", files[i]); } catch (Exception bad) when (TableXml.Unreadable(bad)) { return; }
+            using (x)
             {
-                string stem = entry[(entry.LastIndexOf('/') + 1)..^4];
-                if (!int.TryParse(stem, System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out int id)) continue;
-                XDocument x;
-                try { x = GameStrings.Parse(packs.Read("Xml", entry)); } catch { continue; }
-                if (x.Root != null) AddNpc(packs, id, x.Root, available);
+                var list = new List<(int, Read)>();
+                if (perNpc) { if (x.Root.Exists) list.Add((id, ReadNpc(packs, x.Root, available))); }
+                else
+                    foreach (var n in x.Root.Elements("npc"))
+                        if (int.TryParse(n["id"], out id)) list.Add((id, ReadNpc(packs, n, available)));
+                read[i] = list;
             }
+        });
+        foreach (var file in read)
+            if (file != null)
+                foreach (var (id, r) in file) AddNpc(id, r);
         // FUN_1408559b0 (talkscript.cpp:788-802): the load filter of the choices, with every file in. It walks s_npcTalks only, and
         // FUN_140856820 looks a goto up there too: so only the pages of the <script> elements are filtered, and only they are targets
         foreach (var npc in npcs.Values)
@@ -287,13 +253,8 @@ public sealed class NpcScriptTable
         // SCRIPTNPCFUNCTION_1205093910002285_NAME:[F]UnlimitedEnchant, the limit break npc's page) takes the next language's
         // real text, as GameStrings.Table does; a marker no language has a real text for is no text, never the raw key
         var load = new Dictionary<long, string>();
-        foreach (var prefix in new[] { "scriptnpc", "scriptquest" })
-            foreach (var k in text.Rows(prefix, "key", available: true))
-            {
-                if (!long.TryParse((string)k.Attribute("id"), out long sid)) continue;
-                string name = (string)k.Attribute("name");
-                if (!load.TryGetValue(sid, out string had) || (GameStrings.IsUntranslated(had) && !GameStrings.IsUntranslated(name))) load[sid] = name;
-            }
+        foreach (var (sid, name) in text.ScriptRows())
+            if (!load.TryGetValue(sid, out string had) || (GameStrings.IsUntranslated(had) && !GameStrings.IsUntranslated(name))) load[sid] = name;
         foreach (long sid in load.Where(kv => GameStrings.IsUntranslated(kv.Value)).Select(kv => kv.Key).ToList()) load.Remove(sid);
         strings = new ScriptStrings(load);
     }
@@ -363,31 +324,40 @@ public sealed class NpcScriptTable
     /// the kept one when its locale and feature win), and each available &lt;monologue&gt;. GMS2 writes a locale and a feature on every
     /// one of them, with up to 628 script ids repeated by locale or feature.
     /// </summary>
-    void AddNpc(PackSet packs, int id, XElement n, Func<XElement, bool> available)
+    static Read ReadNpc(PackSet packs, TableXml.Node n, Func<TableXml.Node, bool> available)
     {
-        if (!npcs.TryGetValue(id, out var npc)) npcs[id] = npc = new Npc { Id = id };
-        var kept = new HashSet<XElement>();
+        var kept = new HashSet<int>();
         foreach (var kind in new[] { "select", "script", "job" })
-            foreach (var e in FeatureElements.Collect(packs, n, kind, "id")) kept.Add(e);
-        List<Script> alt = new();
+            foreach (var e in FeatureElements.Collect(packs, n, kind, "id")) kept.Add(e.Index);
+        List<Script> all = new(), alt = new();
         foreach (var s in n.Elements())
         {
-            bool mono = s.Name.LocalName == "monologue";
-            if (mono ? available != null && !available(s) : s.Name.LocalName is "select" or "script" or "job" && !kept.Contains(s)) continue;
-            var sc = new Script { Kind = s.Name.LocalName, Id = Int(s, "id"), RandomPick = Int(s, "randomPick") != 0, Tag = (string)s.Attribute("tag") ?? "" };
-            if (s.Name.LocalName == "script") sc.GotoConditionTalkIds = Ints(s, "gotoConditionTalkID");
+            string kind = s.Name;
+            bool mono = kind == "monologue";
+            if (mono ? available != null && !available(s) : kind is "select" or "script" or "job" && !kept.Contains(s.Index)) continue;
+            var sc = new Script { Kind = kind, Id = Int(s, "id"), RandomPick = Int(s, "randomPick") != 0, Tag = s["tag"] ?? "" };
+            if (kind == "script") sc.GotoConditionTalkIds = Ints(s, "gotoConditionTalkID");
             if (mono)
             {
                 // FUN_140859320: QueryIntAttribute only when the attribute is there
-                if (int.TryParse((string)s.Attribute("popupProp"), out int prop)) sc.PopupProp = prop;
-                if (int.TryParse((string)s.Attribute("popupState"), out int state)) sc.PopupState = state;
+                if (int.TryParse(s["popupProp"], out int prop)) sc.PopupProp = prop;
+                if (int.TryParse(s["popupState"], out int state)) sc.PopupState = state;
                 alt.Add(sc);
             }
             foreach (var c in s.Elements("content")) sc.Contents.Add(Content.Parse(c));
-            npc.Scripts.Add(sc);
+            all.Add(sc);
         }
+        return new Read(all, alt);
+    }
+
+    readonly record struct Read(List<Script> Scripts, List<Script> Monologues);
+
+    void AddNpc(int id, Read read)
+    {
+        if (!npcs.TryGetValue(id, out var npc)) npcs[id] = npc = new Npc { Id = id };
+        npc.Scripts.AddRange(read.Scripts);
         // s_npcAlt.SetAt per <npc>, when it has any (talkscript.cpp:714): a later file's npc replaces the list
-        if (alt.Count > 0) monologues[id] = alt;
+        if (read.Monologues.Count > 0) monologues[id] = read.Monologues;
     }
 
     /// <summary>
@@ -396,12 +366,12 @@ public sealed class NpcScriptTable
     /// </summary>
     public static bool InNpcTalks(Script s) => s.Kind == "script" && !(s.RandomPick && s.Contents.Count == 0);
 
-    static int Int(XElement e, string a) => int.TryParse((string)e.Attribute(a), out int v) ? v : 0;
+    static int Int(TableXml.Node e, string a) => int.TryParse(e[a], out int v) ? v : 0;
 
     /// <summary>XmlGetBool: "1" or "true".</summary>
-    static bool Bool(XElement e, string a) => (string)e.Attribute(a) is { } v && (v == "1" || v.Equals("true", StringComparison.OrdinalIgnoreCase));
+    static bool Bool(TableXml.Node e, string a) => e[a] is { } v && (v == "1" || v.Equals("true", StringComparison.OrdinalIgnoreCase));
 
-    static int[] Ints(XElement e, string a) => ((string)e.Attribute(a) ?? "").Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
+    static int[] Ints(TableXml.Node e, string a) => (e[a] ?? "").Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
         .Select(x => int.TryParse(x, out int v) ? v : 0).Where(v => v != 0).ToArray();
 
     public Npc Find(int npcId) => npcs.GetValueOrDefault(npcId);

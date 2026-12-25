@@ -150,12 +150,6 @@ public sealed partial class OffscreenAnimation : Node
         Count = entries.Count;
     }
 
-    /// <summary>A registered player's clips now move no bone (its body moved to the baked route after it was registered).</summary>
-    public void SetPoseFree(AnimationPlayer player)
-    {
-        if (player != null && byPlayer.TryGetValue(player, out var e)) e.PoseFree = true;
-    }
-
     /// <summary>Makes a registered player's reach at least <paramref name="reach"/> for <paramref name="anim"/>, a sequence it
     /// now plays. A sequence with more than pose tracks takes the player out for good (it runs every frame again).</summary>
     public void Widen(AnimationPlayer player, float reach, Godot.Animation anim)

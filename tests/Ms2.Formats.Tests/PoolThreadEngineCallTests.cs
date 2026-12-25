@@ -85,14 +85,10 @@ public class PoolThreadEngineCallTests
             "the setup build: UiGenerator, crossgen2, src tables; the folders are read on the main thread first (UiCode.RootPath, " +
             "UiCode.ServerFolders, " +
             "Precompiled.AssemblyDirs) and its log lines go through EngineCalls (DataCache, UiCode, Precompiled.Compile too)"),
-        new("scripts/DataCache.cs", "BuildLanguage(packs, QuestConfig.Of(packs, language), s, built, null, failed, wanted)", null,
-            "PrepareLanguage, a chosen language's table files: src tables; the cache folder (UiCode.RootPath) is read on the main thread " +
-            "first and the log lines go through EngineCalls"),
         new("scripts/world/FieldContents.cs", "Npcs(packs); Regions(packs);", null,
             "src tables; the options (whose first load calls the engine) are read on the main thread first"),
-        new("scripts/DataCache.cs", "BuildTablesOnce(packs, tables)", null,
-            "TablesOnce, the table files when no setup step built them: src tables, as the setup's own build; the options and the cache folder " +
-            "(UiCode.RootPath) are read on the main thread first and the log lines go through EngineCalls"),
+        new("scripts/DataCache.cs", "GameTables.Shared(packs, language)", null,
+            "ReadTables, a language's game tables: src tables; the language is the caller's and the warning goes through EngineCalls"),
         new("scripts/Field.cs", "FieldMap.Load(packs, f, fieldName)", null,
             "staged field load off-thread parse: UiCode.RootPath is initialized on the main thread first; AssetIndex.For, FlatLibrary, and FieldMap.Load are pure Ms2.Formats reads over PackSet with no engine calls; awaited on the main thread while polling NextFrame"),
         new("scripts/Field.cs", "_ = DateTime.Now", null,
@@ -111,8 +107,8 @@ public class PoolThreadEngineCallTests
             "PackSet reads: no engine), published through Lazy entries; the string language (an options read) is taken on the " +
             "main thread first (Field), a failed build is dropped and built again at the window's open, and the warnings go " +
             "through EngineCalls"),
-        new("scripts/NavDebug.cs", "FieldNavigation.Load(", null,
-            "Ms2.Navigation (no engine); the folder is globalized on the main thread"),
+        new("scripts/NavDebug.cs", "FieldNavigation.Build(", null,
+            "Ms2.Navigation (no engine)"),
         new("ui/TooltipLayer.cs", "layerModel.Tables.WarmMovies", null,
             "GameTables.WarmMovies, the indexes of the movie and image archives before the first item tooltip that names a film or a " +
             "picture: PackSet lookups only (it takes calls from any thread), no engine; the one field it sets is the data's region, " +
@@ -156,22 +152,12 @@ public class PoolThreadEngineCallTests
             "loaded on a worker by the window tables too) and BalanceSet.Compared (Ms2.Formats, no engine); the lines go through EngineCalls"),
         new("net/LiveSession.cs", "ContinueWith(_ => active.Dispose()", null,
             "closes the socket (Ms2.Net, no engine)"),
-        new("scripts/NpcBakes.cs", "Parallel.ForEach(todo,", null,
-            "the setup's npc animation bakes: kf and nif reads (PackSet, KfmFile, NifFile, ModelData), AnimBake.Compute and " +
-            "Serialize (structs and arrays, no engine objects) and the cache write (CacheStore); the failures are counted"),
         new("scripts/LampHeads.cs", "Parallel.For(0, models.Count,", null,
             "the setup's lamp head reads (LampHeads.BuildAll): FieldBuilder.ReadLampModel reads the model as the field's prep " +
             "workers do (FieldBuilder.ReadAsset, its texture brightness through ModelBuilder.FindTexture's PackSet lookups, no " +
             "warning) and its head and sight (LampHead, GlowTexels, LampGrid: Ms2.Formats, arrays and Godot structs only); the " +
             "results go to the worker's own array slot, the failures are counted and their lines go through EngineCalls; the progress " +
-            "callback sets the setup screen's phase and share fields (read in _Process), as the npc bakes' does"),
-        new("scripts/NpcBakes.cs", "Cached(kfmEntry, md) ?? await Bake(", "EngineCalls.Gate",
-            "an npc model's bake at its first use: the cache read (CacheStore, AnimBake.Deserialize: no engine) or the bake " +
-            "below; AnimBake.Prepare builds the texture's Image and the meshes' arrays, under EngineCalls.Gate while the quit has " +
-            "not closed it; the texture and meshes are made on the main thread (AnimBake.Finish)"),
-        new("scripts/NpcBakes.cs", "tcs.SetResult(BakeNow(kfmEntry, md, kfm, seqs, idle, folder))", null,
-            "an npc model baked at its first use, one at a time: kf and nif reads (PackSet, KfAnimation, its FreeControllers), AnimBake.Compute and Serialize " +
-            "(structs and arrays, no engine objects) and the cache write (CacheStore); the lines go through EngineCalls"),
+            "callback sets the setup screen's phase and share fields (read in _Process)"),
         new("net/RemoteBakes.cs", "Cached(b.Gender, g, md) ?? BakeNow(", "EngineCalls.Gate",
             "an other player's body bake, one per body at a time: the cache read (CacheStore, AnimBake.Deserialize: no engine) or " +
             "the bake (PackSet reads, NifFile, KfAnimation, AnimBake.Compute and Serialize: structs and arrays, no engine objects; " +
@@ -268,11 +254,12 @@ public class PoolThreadEngineCallTests
             "and handoff via BannerDecodeGate under EngineCalls.Gate while quit has not closed it and the decode generation is " +
             "still current (_ExitTree and ReleaseAll advance the generation and dispose queued images under the gate); _Process " +
             "hands it to the main thread for rename and texture"),
-        new("net/NpcLayer.cs", "ReadClips(kfmEntry, folder, md, kfm, companion)", null,
+        new("net/NpcLayer.cs", "ReadClips(kfmEntry, folder, md, kfm, companion, live)", null,
             "the clips of an npc model read on the main thread (a row no prep had, spawned in play), from its spawn on: ReadClips, " +
             "the same read the prep's ReadModel makes (KfAnimation, NifFile and the companion keys from PackSet reads, " +
             "OffscreenAnimation.Reach over the model's bones and meshes, which nothing changes after the load; Ms2.Formats, no " +
-            "engine); its warnings are kept in the result and pushed by the main thread when it takes the clips (TakeClipRead)"),
+            "engine) and the clips' bytes into the pose module (AnimBake.AddClip: NativePoses.Model, plain memory of the module, no " +
+            "scene object, one worker per model); its warnings are kept in the result and pushed by the main thread when it takes the clips (TakeClipRead)"),
         new("net/EquipApplier.Prep.cs", "Task.Run(() => ReadGear(batch))", null,
             "entering players' worn models ahead of the dress, each model once for every prep that lists it: KfmFile, NifFile and " +
             "ModelData from PackSet reads (ModelBuilder.ReadModelOff, Ms2.Formats, no engine; the load warnings are kept in the " +
@@ -297,7 +284,7 @@ public class PoolThreadEngineCallTests
             "a field npc model's texture pixels ahead of its prep step or spawn: ModelBuilder.DecodeOffThread reads the entry, then " +
             "builds and loads the Image under EngineCalls.Gate while the quit has not closed it; a layer whose field left has the " +
             "worker dispose its images under the same gate; the textures are made on the main thread (ModelBuilder.Dds)"),
-        new("scripts/ModelBuilder.cs", "Task.Run(() => DecodeOffThread(archive, entry))", null,
+        new("scripts/ModelBuilder.cs", "Task.Run(() => DecodeOffThread(archive, entry, true))", null,
             "a texture entry an actor waits for (an npc face's emotion frames, TextureEntryLoaded): ModelBuilder.DecodeOffThread " +
             "reads the entry, then builds and loads the Image under EngineCalls.Gate while the quit has not closed it; the main " +
             "thread takes the done task, makes the texture (Stage, TextureEntry) or disposes a done one nobody asked for again " +
@@ -398,6 +385,12 @@ public class PoolThreadEngineCallTests
             "the field material list check: the worker only collects and waits for the finalizers, so that unused material copies are " +
             "destroyed off the main thread while the main thread goes through the list (the case it checks); the scene waits for the " +
             "task in every round"),
+        new("tests/NativePoseCheck.cs", "try { Model(packs, spec, e); }", null,
+            "the poses' check: one model per worker, its files from PackSet reads (KfmFile, NifFile, ModelData, KfAnimation) and the " +
+            "pose module's own model, clips and poses (plain memory of the module, no scene object); the main thread waits for all"),
+        new("tests/NativeMeshCheck.cs", "ModelData.Load(NifFile.Load(spec, packs.Read(archive, batch.Span[i])))", null,
+            "the mesh reader's check: 64 models at a time read by both readers (PackSet, NifFile, ModelData and the mesh module's " +
+            "own geometry, no scene object); the main thread waits for them and makes the meshes itself"),
         new("tests/UiAssetsShareCheck.cs", "new Ui.Native.NativeArt(new UiAssets(packs))).Symbol(movie", null,
             "the shared layout check: four readers on purpose at once, as NativeWindowArt's worker reads (UiAssets.ReadLayout under " +
             "its lock, LayoutSymbols; pack reads and JSON, no engine); the check waits for all four"),

@@ -134,7 +134,7 @@ public sealed class BlackMarketBook
     /// <summary>Client::Constants BlackMarketSellMinPrice / BlackMarketSellMaxPrice (<see cref="GameTables"/>), set by the
     /// HUD.</summary>
     public Func<long> SellMinPrice = () => 10, SellMaxPrice = () => 9900000000;
-    /// <summary>The data's locale (<see cref="GameTables.Locale"/>), set by the HUD: which cost rate the client Lua gives.</summary>
+    /// <summary>The server's locale (<see cref="GameTables.ServerLocale"/>), set by the HUD: which cost rate the client Lua gives.</summary>
     public string Locale = "KR";
     /// <summary>g_143ab2a90.FindItemByUid: the inventory item of a uid, or null.</summary>
     public Func<long, Item> FindItem = _ => null;

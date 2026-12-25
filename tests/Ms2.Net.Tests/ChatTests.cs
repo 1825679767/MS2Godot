@@ -81,14 +81,14 @@ public class ChatItemLinkTests {
         Assert.That(r.Available, Is.EqualTo(0));
     }
 
-    [Test]
-    public void StopsAtAnUnknownItem() {
+    [Test, NonParallelizable]
+    public void AnItemWithoutDataHidesNoLinkAfterIt() {
         var was = ItemReader.Known;
         try {
             ItemReader.Known = id => id != 20000002;
             var w = new ByteWriter(); w.WriteInt(3); Link(w, 1, 20000001, 1, 1); Link(w, 2, 20000002, 1, 1); Link(w, 3, 20000003, 1, 1);
             var links = ChatItemLinks.Read(new ByteReader(w.Buffer.AsSpan(0, w.Length).ToArray()));
-            Assert.That(links.Items.Select(i => i.Uid), Is.EqualTo(new long[] { 1 }));
+            Assert.That(links.Items.Select(i => i.Uid), Is.EqualTo(new long[] { 1, 2, 3 }));
         } finally { ItemReader.Known = was; }
     }
 }

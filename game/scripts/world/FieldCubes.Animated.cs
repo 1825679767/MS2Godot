@@ -104,7 +104,7 @@ public sealed partial class FieldCubes
         UpdateAnimatedProcess();
     }
 
-    void UpdateAnimatedProcess() => SetProcess((animTracker != null && animTracker.Count > 0) || turns.Count > 0);
+    void UpdateAnimatedProcess() => SetProcess((animTracker != null && animTracker.Count > 0) || turns.Count > 0 || Scales.Count > 0);
 
     /// <summary>
     /// The KFM a function cube's actor loads (cubemapinformationservice_3.cpp:2636-2642): with an install preset the entity
@@ -203,6 +203,11 @@ public sealed partial class FieldCubes
         {
             turns.Update((float)(delta * 1000.0), applyTurn ??= TurnAt);
             if (turns.Count == 0) UpdateAnimatedProcess();
+        }
+        if (Scales.Count > 0)
+        {
+            Scales.Update((float)(delta * 1000.0), applyScale ??= SizeAt);
+            if (Scales.Count == 0) UpdateAnimatedProcess();
         }
         if (animTracker == null || animTracker.Count == 0) return;
         animTracker.Tick((float)delta);

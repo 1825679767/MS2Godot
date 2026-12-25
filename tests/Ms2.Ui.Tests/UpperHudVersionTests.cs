@@ -23,6 +23,28 @@ public partial class HudTests
         Assert.That(v.visible, Is.False);
     }
 
+    /// <summary>SetPcBangState (uiupperhuddialog.cpp:972): KR has one PC bang button, the China region one for the grades 1 to 3 and one for
+    /// 0 and 4; each opens the bonus window (:267-269).</summary>
+    [Test]
+    [GameData("kms", "cms2")]
+    public void ThePcBangButtonOfTheRegionShowsAndClicks()
+    {
+        bool cn = DataSets.Name == "cms2";
+        var c = new UpperHudController();
+        int clicks = 0;
+        c.PcBangClick += () => clicks++;
+        var h = Load(c, Model());
+        string[] names = { "m_pcBangButton", "m_pcBangButtonCn1", "m_pcBangButtonCn2" };
+        foreach (var (grade, on) in new[] { (-1, -1), (0, cn ? 2 : 0), (1, cn ? 1 : 0), (3, cn ? 1 : 0), (4, cn ? 2 : 0) })
+        {
+            c.PcBangGrade = grade;
+            c.RefreshPcBang();
+            Assert.That(names.Select(n => ((AsDisplayObject)h.Child(n)).visible), Is.EqualTo(names.Select((_, i) => i == on)), $"grade {grade}");
+        }
+        foreach (string n in names) h.Player.Call(h.Child(n), "dispatchEvent", new object[] { h.RT.GetClass("flash.events.Event").Construct("buttonClick", false, false) });
+        Assert.That(clicks, Is.EqualTo(3));
+    }
+
     /// <summary>The watermark feature shows the field with s_upper_hud_version (uiupperhuddialog.cpp:306-315).</summary>
     [Test]
     [GameData]

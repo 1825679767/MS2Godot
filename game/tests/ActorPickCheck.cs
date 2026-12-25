@@ -71,13 +71,12 @@ public partial class ActorPickCheck : Node3D
     {
         dir = Path.Combine(OS.GetUserDataDir(), "checks", $"actor-pick-{System.Environment.ProcessId}");
         Directory.CreateDirectory(dir);
-        NpcBakes.StoreDir = dir;
-        NpcBakes.Blocking = true;
+        RemoteBakes.StoreDir = dir;
         // the checks compare full picks: no budget, no shared picks (SharedSame, BudgetBox and FrameBench set them)
         ActorPick.FrameBudgetMs = double.PositiveInfinity;
         ActorPick.Share = false;
         ActorPick.Plans = true;
-        Settings.BakedNpcAnimation = true;
+        Settings.NativeNpcPoses = true;
         Settings.BakedRemoteAnimation = true;
         packs = PackSet.Shared(Settings.DataDir);
         builder = new ModelBuilder(ModelBuilder.SharedSpec(Settings.NifXml), packs);
@@ -1066,8 +1065,7 @@ public partial class ActorPickCheck : Node3D
         GD.Print($"actor pick: {head}");
         GD.Print(fails.Count == 0 ? "actor pick: ok" : $"actor pick: {fails.Count} FAILED");
         foreach (var f in fails) GD.Print("  " + f);
-        NpcBakes.StoreDir = null;
-        NpcBakes.Blocking = false;
+        RemoteBakes.StoreDir = null;
         GetTree().Quit(fails.Count == 0 ? 0 : 1);
     }
 }

@@ -143,18 +143,21 @@ public sealed class TtsSpeaker
         return sb.ToString();
     }
 
-    /// <summary>Detects whether <paramref name="text"/> is Korean ("ko") or English/other ("en") by checking for Hangul
-    /// code points (syllables U+AC00..U+D7A3 and Jamo U+1100..U+11FF, U+3130..U+318F).</summary>
+    /// <summary>Detects whether <paramref name="text"/> is Korean ("ko"), Chinese ("zh") or English/other ("en"): Hangul code
+    /// points (syllables U+AC00..U+D7A3 and Jamo U+1100..U+11FF, U+3130..U+318F) make it Korean, else an ideograph
+    /// (U+3400..U+9FFF) makes it Chinese.</summary>
     public static string DetectLanguage(string text)
     {
         if (string.IsNullOrEmpty(text)) return "en";
+        bool ideograph = false;
         for (int i = 0; i < text.Length; i++)
         {
             char c = text[i];
+            if (c >= '\u3400' && c <= '\u9FFF') ideograph = true;
             if ((c >= '\uAC00' && c <= '\uD7A3') || (c >= '\u1100' && c <= '\u11FF') || (c >= '\u3130' && c <= '\u318F'))
                 return "ko";
         }
-        return "en";
+        return ideograph ? "zh" : "en";
     }
 
     static bool MatchesLanguage(string voiceLang, string targetLang)
@@ -168,7 +171,7 @@ public sealed class TtsSpeaker
 
     /// <summary>Picks a voice id for <paramref name="text"/>: respects <paramref name="preferredVoiceId"/> when it matches
     /// the text's language (or when no voice for that language exists), otherwise selects a voice matching the text's
-    /// language ("ko" or "en") when one exists, falling back to the first available voice.</summary>
+    /// language ("ko", "zh" or "en") when one exists, falling back to the first available voice.</summary>
     public static string PickVoice(IReadOnlyList<TtsVoice> voices, string preferredVoiceId, string text)
     {
         if (voices == null || voices.Count == 0) return "";

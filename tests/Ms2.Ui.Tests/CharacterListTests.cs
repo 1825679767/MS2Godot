@@ -901,4 +901,22 @@ public class CharacterListTests
         Assert.That(missing, Is.SubsetOf(new[] { "s_char_err_wedding" }));
         if (common("s_char_ask_delete") is { } ask && ask.Contains("{0}") == false) Assert.Fail("s_char_ask_delete has no name argument");
     }
+
+    [TestCase(true)]
+    [TestCase(false)]
+    [GameData]
+    public void TheHealthAdviceStandsWithTheChineseRegionOnly(bool advice)
+    {
+        // OnLoadComplete :712 calls attachHealthGameCN with region 3; the movie hides the advice in its configUI
+        var opened = new List<string>();
+        var (h, c) = Load(x => { x.HealthAdvice = advice; x.ConstantText = key => "https://example.org/" + key; }, Row("A", "11", "d.png"));
+        object shown = h.Get(h.Get(h.Entity, "m_healthGameCN"), "visible");
+        if (shown is bool on) Assert.That(on, Is.EqualTo(advice));
+        else Assert.That(DataSets.Name, Is.Not.EqualTo("cms2"), "the Chinese movie has the clip");   // the GMS2 movie has none
+        h.Model.OpenExternalWeb = opened.Add;
+        foreach (var name in new[] { "onClickUserConsultation", "onClickUserPrivacyPolicy", "onClickThirdPartyInfomationSharingList" })
+            Assert.That(c.OnCallback(name, Array.Empty<object>()), Is.True, name);
+        Assert.That(opened, Is.EqualTo(new[] { "https://example.org/TencentUserConsultationWebPage", "https://example.org/TencentPricavyGuideWebPage",
+            "https://example.org/TencentThirdPartyInformationSharingListWebPage" }));
+    }
 }

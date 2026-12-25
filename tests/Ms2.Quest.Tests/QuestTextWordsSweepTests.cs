@@ -101,7 +101,7 @@ public class QuestTextWordsSweepTests
 
     /// <summary>The two tracker lines a tester saw with the plural tables' marker and no English name (riyukuro/MS2Godot#248).</summary>
     [Test]
-    [GameData]
+    [GameData("kms", "gms2")]     // it looks for the English words
     [TestCase(92000540, "Hunt Jellybees")]
     [TestCase(91000032, "Gather Cornelian Cherries")]
     public void TheTrackerLinesReadThePluralNames(int id, string expected)
@@ -134,7 +134,7 @@ public class QuestTextWordsSweepTests
     public void NoShownQuestTextKeepsThePluralMarker()
     {
         using var packs = new PackSet(DataSets.Dir());
-        var languages = new[] { "en", "kr" };
+        var languages = DataSets.Name == "cms2" ? new Ms2.Formats.World.GameStrings(packs, "en").Languages : new[] { "en", "kr" };
         var t = QuestTable.Load(packs, languages, "KR", _ => true);
         var missions = FieldMissions.Load(packs, languages, "KR", _ => true);
         var bad = new List<string>();
@@ -145,7 +145,9 @@ public class QuestTextWordsSweepTests
             if (text != null && Regex.IsMatch(text, @":s(?![A-Za-z0-9])")) bad.Add($"{where}: {text}");
         }
         foreach (var (plural, singular, file) in new[] { (ReservedWords.NpcNamePlural, ReservedWords.NpcName, "npcnameplural"),
-                     (ReservedWords.ItemNamePlural, ReservedWords.ItemName, "itemnameplural"), (ReservedWords.MasteryRecipeNamePlural, ReservedWords.MasteryRecipeName, "stringmasteryreceipenameplural") })
+                     (ReservedWords.ItemNamePlural, ReservedWords.ItemName, "itemnameplural"), (ReservedWords.MasteryRecipeNamePlural, ReservedWords.MasteryRecipeName, "stringmasteryreceipenameplural") }
+                     // the client reads the plural recipe table in every language, and the Chinese rows end in the marker themselves
+                     .Where(r => DataSets.Name != "cms2" || r.Item3 != "stringmasteryreceipenameplural"))
             foreach (var id in PluralIds(packs, file, languages))
             {
                 rows++;

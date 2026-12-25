@@ -19,7 +19,7 @@ public class QuestTitleTests
         var ev = t.Quests.First(q => q.Type == 2 && Row(q).Length == 0 && t.QuestName(q.Id).Length != 0 && !q.Locking);
         string name = t.QuestName(ev.Id);
         Assert.That(t.QuestTitle(ev.Id, false), Is.EqualTo($"[{t.Common("s_quest_event_quest")}] {name}"));
-        Assert.That(t.QuestTitle(ev.Id, true), Is.EqualTo($"[{t.Common("s_quest_event_quest")}] {name} (Lv. {ev.Level})"), "s_quest_name_with_level");
+        Assert.That(t.QuestTitle(ev.Id, true), Is.EqualTo($"[{t.Common("s_quest_event_quest")}] " + string.Format(DataSets.Name == "cms2" ? "{0} \uff08{1}\u7ea7\uff09" : "{0} (Lv. {1})", name, ev.Level)), "s_quest_name_with_level");
         // a quest with a SpecialQuestType row (string table 0x50) takes that row (job rank quests)
         var special = t.Quests.First(q => Row(q).Length != 0);
         Assert.That(t.QuestTitle(special.Id, false), Is.EqualTo($"[{Row(special)}] {t.QuestName(special.Id)}"));

@@ -45,6 +45,9 @@ public sealed class MailTexts
     /// "SYSTEMMAILCONTENTKR_&lt;id&gt;_SENDER"-style markers; the kr folder holds the text. An empty field is filled the same
     /// way: the KMS2 data's pt folder holds systemMailContentKR.xml (359 rows) and systemMailContentCN.xml (31) with every
     /// sender, subject and content empty, the creation mail among them. A field empty in every language stays empty.
+    /// The Chinese client reads systemMailContentCN.xml, whose ids are those of its own servers. The servers its files are
+    /// played on here speak the Korean protocol and send the Korean ids; the same folder's systemMailContentKR.xml holds
+    /// those with Chinese text, so with these files it comes first and the CN file gives the ids it lacks.
     /// </summary>
     /// <summary>The system mail rows of the languages merged (before the object words), read once per pack set, languages
     /// and locale: the client loads the file once (LoadSystemMailContent at start), not per mail window. Read only: shared.</summary>
@@ -58,25 +61,36 @@ public sealed class MailTexts
     static Dictionary<int, SystemMail> ReadRows(PackSet packs, string[] languages, string locale)
     {
         var raw = new Dictionary<int, SystemMail>();
-        string localeFile = $"systemmailcontent{(locale ?? "").ToLowerInvariant()}.xml";
+        string own = (locale ?? "").ToLowerInvariant();
+        string[] localeFiles = own == "cn" ? new[] { "systemmailcontentkr.xml", "systemmailcontentcn.xml" } : new[] { $"systemmailcontent{own}.xml" };
         foreach (var lang in languages ?? Array.Empty<string>())
         {
-            var root = Root(packs, lang, localeFile, out bool found);
-            if (!found) root = Root(packs, lang, "systemmailcontent.xml", out _);
-            if (root == null) continue;
-            var rows = new Dictionary<int, SystemMail>();
-            foreach (var e in root.Elements("mail"))
+            bool any = false;
+            foreach (var file in localeFiles)
             {
-                int id = Ms2.Formats.World.ReservedWords.Atoi((string)e.Attribute("id") ?? "0");
-                rows[id] = new SystemMail(id, (string)e.Attribute("sender") ?? "", (string)e.Attribute("subject") ?? "",
-                    (string)e.Attribute("content") ?? "");
+                Merge(raw, Root(packs, lang, file, out bool found));
+                any |= found;
             }
-            foreach (var (id, row) in rows)
-                raw[id] = raw.TryGetValue(id, out var had)
-                    ? new SystemMail(id, Fill(had.Sender, row.Sender), Fill(had.Subject, row.Subject), Fill(had.Content, row.Content))
-                    : row;
+            if (!any) Merge(raw, Root(packs, lang, "systemmailcontent.xml", out _));
         }
         return raw;
+    }
+
+    /// <summary>Adds one file's rows: a new id as it is, an id already there only where a field has no real text yet.</summary>
+    static void Merge(Dictionary<int, SystemMail> raw, XElement root)
+    {
+        if (root == null) return;
+        var rows = new Dictionary<int, SystemMail>();
+        foreach (var e in root.Elements("mail"))
+        {
+            int id = Ms2.Formats.World.ReservedWords.Atoi((string)e.Attribute("id") ?? "0");
+            rows[id] = new SystemMail(id, (string)e.Attribute("sender") ?? "", (string)e.Attribute("subject") ?? "",
+                (string)e.Attribute("content") ?? "");
+        }
+        foreach (var (id, row) in rows)
+            raw[id] = raw.TryGetValue(id, out var had)
+                ? new SystemMail(id, Fill(had.Sender, row.Sender), Fill(had.Subject, row.Subject), Fill(had.Content, row.Content))
+                : row;
     }
 
     /// <summary>The templates of the languages, with <paramref name="objectWords"/> for the reserved words. The client replaces the

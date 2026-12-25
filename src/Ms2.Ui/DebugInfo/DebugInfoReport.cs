@@ -72,10 +72,11 @@ public static class DebugInfoText
     /// <summary>The data folder's marker the patch package's tool leaves: its first line is the package version.</summary>
     public const string PatchMarkerFile = "ms2patch.version";
 
-    /// <summary>The data set of a data folder: the locale the data is written for (KR: the KMS client, NA: GMS2), and for KR whether a patch package was applied.</summary>
+    /// <summary>The data set of a data folder: the locale the data is written for (KR: the KMS client, NA: GMS2, CN: CMS2), and for KR whether a patch package was applied.</summary>
     public static string DataSetName(string locale, bool patched) =>
         string.Equals(locale, "NA", StringComparison.OrdinalIgnoreCase) ? "GMS2"
         : string.Equals(locale, "KR", StringComparison.OrdinalIgnoreCase) ? (patched ? "KMS restore" : "KMS")
+        : string.Equals(locale, "CN", StringComparison.OrdinalIgnoreCase) ? "CMS2"
         : string.IsNullOrEmpty(locale) ? "" : locale;
 
     /// <summary>

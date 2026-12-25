@@ -69,7 +69,7 @@ public partial class HudScene
         book.FundEventRate = () => guildEvents?.FundRate ?? 0;                     // CGameEventValueGuildFund (gameevent.cpp:3325-3372)
         book.LevelByExp = t.GuildLevelByExp;
         book.Property = level => t.GuildProperties.TryGetValue(level, out var p) ? p : null;
-        book.LevelCapacity = LobbyFeatures.RegionOf(assets.Packs) != 2 || LobbyFeatures.IsEnabled(assets.Packs, "GuildSystem01");
+        (book.Global, book.OldLevels) = (LobbyFeatures.RegionOf(assets.Packs) == 2, t.OldGuilds);
         book.DonateMeso = () => t.GuildDonateMeso;
         var g = WindowTables.GuildTables(assets.Packs, GameOptions.StringLanguage);   // CGuildXmlData::Load's tables, one copy per pack set and language (the seasons' names): the session's book takes this scene's
         book.SkillTable = g.Skills;   // CGuildXmlData::LoadGuildBuff
@@ -120,11 +120,17 @@ public partial class HudScene
             if (Ms2Godot.Net.LiveSession.LiveCheck) GD.Print($"live: guild chat kind {kind}: {text}");
             ChatLog.AddSystemLine(text, kind);
         }
+        void NoticeLine(string text, string hidden, int kind)
+        {
+            if (Ms2Godot.Net.LiveSession.LiveCheck) GD.Print($"live: guild chat kind {kind}: {text}");
+            ChatLog.AddSystemLine(text, kind, hidden);
+        }
         void Box(string text) => MessageBoxQueue.ShowMessageBox(text, 0, null, "");
         void Sound(string key) => FieldAudio.Instance?.PlayUi(key);
         void CloseDialog() { if (GuildOpen) guild.Close(); }
         book.Notice += Notice;
         book.ChatLine += Chat;
+        book.NoticeLine += NoticeLine;
         book.Box += Box;
         book.Sound += Sound;
         void InviteBox(Ms2.Net.Packets.GuildInviteInfo invite)
@@ -151,7 +157,7 @@ public partial class HudScene
         book.ShowHeldLines();   // the login's expulsion lines
         unwatchGuild = () =>
         {
-            book.Notice -= Notice; book.ChatLine -= Chat; book.Box -= Box; book.Sound -= Sound; book.DialogClose -= CloseDialog;
+            book.Notice -= Notice; book.ChatLine -= Chat; book.NoticeLine -= NoticeLine; book.Box -= Box; book.Sound -= Sound; book.DialogClose -= CloseDialog;
             book.InviteBox -= InviteBox; book.ChampionGuildConfirmRequested -= ChampionConfirm; book.ArenaJoinBoxRequested -= ArenaJoinBox; book.VsGameBoxRequested -= ArenaJoinBox; book.GameMenuGuildRefresh -= MenuCount;
             if (guildEvents != null) guildEvents.ExpEventChanged -= ExpEvent;
             if (buffs != null) buffs.OwnEffectAdded -= OwnEffect;
@@ -173,7 +179,7 @@ public partial class HudScene
         if (GuildOpen) return;
         if (guildMovie != null) { guildMovie.Host.Unload(); guildMovie.QueueFree(); guildMovie = null; }
         var book = EnsureGuildDialog().Book;
-        guildMovie = new MovieDialog(assets, guild, hudModel, ScreenMode.PixelSize(GetWindow()));
+        guildMovie = NewGuildView(guild);
         GD.Print($"guild: load={guildMovie.Loaded} (in guild {book.InGuild})");
         uiRoot.AddChild(guildMovie);
         gameMenu?.OnDialogOpened(0x4e4f);
@@ -263,7 +269,7 @@ public partial class HudScene
             c.Unloaded += () => { guildHouseUpgradeMovie?.Host.Unload(); guildHouseUpgradeMovie?.QueueFree(); guildHouseUpgradeMovie = null; };
             guildHouseUpgrade = c;
         }
-        guildHouseUpgradeMovie = new MovieDialog(assets, guildHouseUpgrade, hudModel, ScreenMode.PixelSize(GetWindow()));
+        guildHouseUpgradeMovie = NewGuildHouseView(guildHouseUpgrade);
         GD.Print($"guild house upgrade: load={guildHouseUpgradeMovie.Loaded}, level {guildHouseUpgrade.Level} theme {guildHouseUpgrade.Theme}");
         uiRoot.AddChild(guildHouseUpgradeMovie);
     }
@@ -338,6 +344,7 @@ public partial class HudScene
     public bool ClickGuild(object at, params string[] path)
     {
         if (!GuildOpen || guildMovie is not { } m) return false;
+        if (guild.Native is GuildWindow native) return ClickGuildPart(native, path);
         if (at == null) at = m.Host.Entity;
         foreach (var step in path)
         {
@@ -350,6 +357,22 @@ public partial class HudScene
         if (at is not Ms2.Avm2.Flash.AsDisplayObject o) return false;
         var b = o.GetBounds(null);
         m.Player.Click(b.X + b.W * 0.5, b.Y + b.H * 0.5);
+        return true;
+    }
+
+    /// <summary>The same click in the window drawn by the engine, by the movie's name of the button.</summary>
+    static bool ClickGuildPart(GuildWindow w, string[] path)
+    {
+        int row = 0;
+        foreach (var step in path) if (step.StartsWith("row:") && int.TryParse(step.AsSpan(4), out int n)) row = n;
+        var spot = path[^1] switch
+        {
+            "m_createGuildButton" => GuildSpot.Create, "m_joinButton" => GuildSpot.Join, "m_accept" => GuildSpot.Accept, "m_attendButton" => GuildSpot.Attend,
+            "m_leaveGuild" or "m_breakGuild" => GuildSpot.Leave, _ => GuildSpot.None,
+        };
+        if (spot == GuildSpot.None || w.PartOf(new(spot, row)) is not { Enabled: true } part) return false;
+        w.MouseDown(part.X + part.Width / 2, part.Y + part.Height / 2);
+        w.MouseUp(part.X + part.Width / 2, part.Y + part.Height / 2, false);
         return true;
     }
 }
