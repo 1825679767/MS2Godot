@@ -103,6 +103,7 @@ public sealed partial class PhoneShopWindow
         Goods.List.View = default;
         Goods.List.Content = 0;
         Goods.List.Sized();
+        if (say == null) return;     // the goods are still coming
         Goods.Parts.Add(Kit.Text("empty", say, M.S(44), PhoneKit.Quiet, room.X + room.W / 2, room.Y + room.H / 2, PhoneAlign.Middle, room.W - 4 * M.Gap));
     }
 
@@ -139,7 +140,7 @@ public sealed partial class PhoneShopWindow
         var room = Tabs();
         if (BuildFoot()) room = room with { H = FootTop - M.Gap - room.Y };
         var rows = Shop.Rows;
-        if (rows.Count == 0) { Nothing(room, Own(Shop.SearchText.Length > 0 ? "none_found" : "empty")); return; }
+        if (rows.Count == 0) { Nothing(room, Group == 0 && controller.GoodsOnTheWay ? null : Own(Shop.SearchText.Length > 0 ? "none_found" : "empty")); return; }
         int g = M.Gap, columns = room.W >= 2 * M.S(700) + g ? 2 : 1, width = (room.W + g) / columns - g;
         int least = Math.Max(M.S(176), M.Tap), whole = Math.Max(1, (room.H + g) / (least + g)), pitch = (room.H + g) / whole, high = pitch - g;
         list.View = new PhoneRect(room.X, room.Y, room.W, whole * pitch - g);

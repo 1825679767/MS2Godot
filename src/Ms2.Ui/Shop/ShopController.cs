@@ -715,6 +715,9 @@ public sealed partial class ShopController : UiController, Hud.IMessageBoxListen
         }
     }
 
+    /// <summary>The header announced more goods than have come: the shop is not empty, it is still being filled.</summary>
+    public bool GoodsOnTheWay => info.ShopId != 0 && info.ProductCount > products[0].Count;
+
     /// <summary>Unk_SplitA(m_b0, ","): the non-empty parts.</summary>
     static string[] Split(string tag) => (tag ?? "").Split(',', StringSplitOptions.RemoveEmptyEntries);
 

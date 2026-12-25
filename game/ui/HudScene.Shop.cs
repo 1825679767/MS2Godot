@@ -22,6 +22,7 @@ public partial class HudScene
     bool shopWatched;
     readonly ShopOpenGate openGate = new();
     Action unwatchShop;
+    ShopPacketLine shopLine;
 
     bool ShopOpen => shop != null && !shop.IsClosed;
 
@@ -113,11 +114,12 @@ public partial class HudScene
         if (shopWatched || Ms2Godot.Net.LiveSession.Instance is not { } live) return;
         shopWatched = true;
         liveShop ??= CreateShopController(live);
-        void OnPacket(ShopPacket p)
+        void Take(ShopPacket p)
         {
             liveShop.OnShopPacket(p);
             if (p.Command == 0 && openGate.OnHeader(ShopOpen)) OpenLiveShop();       // the header only fills the shop (uishopdialog.cpp:1580)
         }
+        var line = shopLine = new ShopPacketLine(id => hudModel.Tables.Items.HasLoaded(id), ids => hudModel.Tables.PrefetchItems(ids), Take);
         void OnOpen(int id)
         {
             if (id == ShopController.UiId && openGate.OnAnswer(liveShop.Info.ShopId != 0, ShopOpen)) OpenLiveShop();
@@ -130,7 +132,7 @@ public partial class HudScene
         }
         void OnSystemShop(SystemShopPacket p) => SystemShopFlow.OnSystemShop(p, liveShop, key => hudModel.Tables.Common(key),
             () => { if (openGate.OnAnswer(liveShop.Info.ShopId != 0, ShopOpen)) OpenLiveShop(); }, MessageBoxQueue.Show);
-        live.ShopReceived += OnPacket;
+        live.ShopReceived += line.Add;
         live.MeretMarketReceived += liveShop.OnMeretMarket;
         live.SystemShopReceived += OnSystemShop;
         live.TalkUiOpen += OnOpen;
@@ -150,7 +152,8 @@ public partial class HudScene
         {
             held.BuyFailedRefresh -= buyFailedRefresh;
             liveShop.BuyFailed = null;
-            live.ShopReceived -= OnPacket;
+            live.ShopReceived -= line.Add;
+            line.Clear();
             live.MeretMarketReceived -= liveShop.OnMeretMarket;
             live.SystemShopReceived -= OnSystemShop;
             live.EventStates.Changed -= liveShop.GameEventChanged;
@@ -192,8 +195,12 @@ public partial class HudScene
         m.QueueFree();
     }
 
-    /// <summary>UIShopDialog::vfunc_72 each frame (timer rollover, zero allocations).</summary>
-    void ShopTick() { if (ShopOpen) shop.Process(); }
+    /// <summary>The packets whose items are read by now, then UIShopDialog::vfunc_72 each frame (timer rollover, zero allocations).</summary>
+    void ShopTick()
+    {
+        shopLine?.Step();
+        if (ShopOpen) shop.Process();
+    }
 
     /// <summary>UIShopDialog's keys: Enter searches when m_inputSearch is focused (vfunc_13).</summary>
     bool ShopKeys(InputEventKey k)

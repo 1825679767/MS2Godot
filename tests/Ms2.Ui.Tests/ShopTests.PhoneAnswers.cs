@@ -1,3 +1,4 @@
+using System.Xml.Linq;
 using Ms2.Net.Packets;
 using Ms2.Ui.Hud;
 using Ms2.Ui.Phone;
@@ -64,6 +65,19 @@ public partial class ShopTests
         Assert.That((s.Main.Why, s.W.Count), Is.EqualTo(((string)null, 2)));
         s.Tap(s.W.Details, "main");
         Assert.That(s.Sent(), Is.EqualTo("sell 3x2"));
+    }
+
+    [Test, GameData]
+    public void AShopWhoseGoodsAreStillComingIsNotCalledEmpty()
+    {
+        var goods = Cheap();
+        var s = new Stall([], head: h => h.ProductCount = (ushort)goods.Length);
+        Assert.That((s.C.GoodsOnTheWay, s.W.Goods.Find("empty")), Is.EqualTo((true, (PhonePart)null)));
+        s.C.ReadProducts(goods);
+        s.Run();
+        Assert.That((s.C.GoodsOnTheWay, s.W.Goods.Find("empty"), s.W.Goods.List.Parts.Count > 0), Is.EqualTo((false, (PhonePart)null, true)));
+        s = new Stall([]);
+        Assert.That(s.W.Goods.Find("empty"), Is.Not.Null, "a shop without goods");
     }
 
     [Test, GameData]
@@ -159,11 +173,16 @@ public partial class ShopTests
     {
         var s = new Stall();
         s.Choose(14);
-        string key = s.Main.Why, whole = "Diese Ware ist f\u00fcr heute ausverkauft und wird erst mit der n\u00e4chsten Lieferung f\u00fcr Versorgungsg\u00fcter wieder angeboten, "
+        string shown = s.Main.Why, whole = "Diese Ware ist f\u00fcr heute ausverkauft und wird erst mit der n\u00e4chsten Lieferung f\u00fcr Versorgungsg\u00fcter wieder angeboten, "
             + "also morgen fr\u00fch oder nach der sofortigen Auff\u00fcllung durch den H\u00e4ndler der Gilde. Bis dahin gibt es sie nur im Schwarzmarkt.";
         foreach (double text in new[] { 1, 1.5 })
         {
-            s = new Stall(text: text, words: k => k.TrimStart('$') == key ? whole : k.TrimStart('$'));
+            // the reason is one of the game's texts by number: the server's text update says it at length
+            var model = NewModel();
+            var keys = Enumerable.Range(1, 0x2000).Where(i => model.Tables.Common(i) == shown).Select(Ms2.Formats.Text.CommonStringIds.Key);
+            model.Tables.TakeStringUpdate(new XElement("ms2", new XElement("stringCommon",
+                keys.Select(k => new XElement("key", new XAttribute("id", k), new XAttribute("value", whole))))).ToString());
+            s = new Stall(text: text, model: model);
             s.Choose(14);
             Assert.That(s.Main.Why, Is.EqualTo(whole));
             var lines = s.W.Details.Parts.Where(p => p.Name.StartsWith("reason ", StringComparison.Ordinal)).SelectMany(p => p.Texts).Select(t => t.Text.Trim());
