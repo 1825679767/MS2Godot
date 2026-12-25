@@ -231,6 +231,8 @@ public sealed class MailListController : UiController
                 title = MessengerController.Escape(title);
                 content = MessengerController.Escape(content);
             }
+            // for the page only: a reply quotes the mail's own text
+            if (MailInfo.TemplateKind(m.Kind)) content = Ms2.Formats.World.TouchWords.Shown(content);
             if (m.Kind == 0x70) info.Add(("wedding", Host.Obj(ReadTicketMail(m).ToArray())));
             info.Add(("sender", sender));
             info.Add(("title", title));
