@@ -586,6 +586,7 @@ public partial class HudScene : Node, IUiStageHost
         unwatchEnchantTransform?.Invoke();
         unwatchEnchantTransform = null;
         UnloadEnchantSelect();
+        UnloadUpgradeWindows();
         UnloadItemOptionCreate();
         unwatchPrestige?.Invoke();
         unwatchPrestige = null;
@@ -712,10 +713,12 @@ public partial class HudScene : Node, IUiStageHost
         RelayoutPhoneMap();
         DropPhoneMenuLayout();
         RelayoutPhoneSkills();
+        RelayoutPhoneEnchant();
         RelayoutPhoneShop();
         RelayoutPhoneCommunity();
         RelayoutPhoneCommunityQuery();
         RelayoutPhoneMail();
+        RelayoutPhoneMarket();
         optionDialog?.RefreshScaleRange();      // an open Interface tab: the UI scale slider's range follows the window
         damageEffect?.Align(window);
         playerNameTag?.Resize(window);
@@ -2031,6 +2034,7 @@ public partial class HudScene : Node, IUiStageHost
                 t => hudModel.Tables.ServerText(hudModel.Tables.GameEventStrings, t, hudModel.ShownSelfName));
             Action<Ms2.Net.Packets.NoticeMessage> onNotice = Notices.OnNotice;
             live.Notice += onNotice;
+            live.ShowEntryNotices();
             unwatchNotices = () => { live.Notice -= onNotice; live.ShutdownNotices.Notice = null; };
             WireUserChat(live);
             liveHome = live;
@@ -3484,6 +3488,7 @@ public partial class HudScene : Node, IUiStageHost
     public override void _Input(InputEvent e)
     {
         var vp = GetViewport();   // taken before the dispatches, which can change the scene
+        PadFocusInput(e);
         if (TouchInputEvent(e, vp)) return;   // a finger on the touch controls (HudScene.Touch)
         bool padActive = e is InputEventJoypadButton { Pressed: true }
             || (e is InputEventJoypadMotion jm && (jm.Axis is JoyAxis.TriggerLeft or JoyAxis.TriggerRight
@@ -7062,8 +7067,10 @@ public partial class HudScene : Node, IUiStageHost
         if (characterArt == null && characterArtStarted == null) PrepareCharacterArt();
         if (skillArt == null && skillArtStarted == null) PrepareSkillArt();
         if (shopArt == null && shopArtStarted == null) PrepareShopArt();
+        if (enchantArt == null && enchantArtStarted == null) PrepareEnchantArt();
         PrepareStoreArt();
         PrepareMailArt();
+        PrepareMarketArt();
         PrepareGroupWindowArt();
         PreparePartyWindowArt();
         PrepareCommunityArt();
@@ -7108,12 +7115,15 @@ public partial class HudScene : Node, IUiStageHost
         var view = live != null ? live.Inventory : OfflineInventory();
         if (view == null) { GD.Print("inventory: the live session has no bag yet"); return; }
         var c = CreateInventoryController(live, view);
-        if (PhoneShop is { } goods) { ShowShopBag(c, goods); return; }     // it covers the screen and sells from the bag inside it
+        // they cover the screen and sell from the bag inside them
+        if (PhoneShop is { } goods) { ShowShopBag(c, goods); return; }
+        if (PhoneMarket is { } market) { ShowShopBag(c, market); return; }
         BindBoxAnswers();
         if (PhoneBagSet() is { } phone) { ShowPhoneBag(c, phone); return; }
         // the window the player chose, read at each open: the movie, or the same controller in the window drawn without one
         var art = BagArt();
         var native = art == null ? null : new Ms2.Ui.Hud.BagWindowHost(c);
+        if (native != null) PadQuickSlots(native, c);
         var m = new MovieDialog(assets, c, hudModel, ScreenMode.PixelSize(GetWindow()), native: native);
         if (native != null)
         {
@@ -7568,6 +7578,7 @@ public partial class HudScene : Node, IUiStageHost
     /// </summary>
     void RefreshOwnWorn()
     {
+        padFocus.Renew();   // a tooltip compares with what is worn, and what was taken off had none while it was
         var live = Ms2Godot.Net.LiveSession.Instance;
         if (live == null) return;
         long now = live.GameSession?.ServerTime ?? DateTimeOffset.UtcNow.ToUnixTimeSeconds();
@@ -8297,6 +8308,7 @@ public partial class HudScene : Node, IUiStageHost
         WatchPhoneBag();
         PhoneSkills?.Watch();
         PhoneShop?.Watch(delta);
+        PhoneMarket?.Watch(delta);
         WatchPhoneScreen(delta);
         if (ClosetOpen) closet.Process((long)Time.GetTicksMsec());                     // UIClosetDialog::vfunc_72
         if (myInfo != null && !myInfo.IsClosed) myInfo.Process((long)Time.GetTicksMsec());     // UIMyInfoDialog::vfunc_15

@@ -7,7 +7,7 @@ namespace Ms2.Ui.Tests;
 
 /// <summary>The friends window for the mouse over its controller: the note typed in a row, and what is under the mouse.</summary>
 [NonParallelizable]
-public class CommunityWindowTests
+public partial class CommunityWindowTests
 {
     sealed class Run
     {

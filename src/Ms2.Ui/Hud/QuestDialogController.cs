@@ -219,6 +219,12 @@ public sealed class QuestDialogController : UiController
         RefreshTab();
     }
 
+    // IsExpired: the record's own flag (an unknown end time reads as not expired)
+    static bool GiveUpAsks(QuestData d, QuestRecord q) => QuestCommon.IsTimeLimited(d) && !q.Expired;
+
+    /// <summary>Whether <see cref="GiveUpQuest"/> asks before it sends: only for a quest with a time limit.</summary>
+    public bool GiveUpAsks(int id) => Log?.State.Get(id) is { } q && Log.Table.Quest(id) is { } d && GiveUpAsks(d, q);
+
     /// <summary>
     /// GiveUpQuest @0x141aa1b50 (uiquestdialog.cpp:1792): a taken quest with data; a time-limited one (FUN_14074b090) not
     /// yet expired asks first (s_quest_giveup_warning, OnGiveUpConfirm @0x141aa1fa0 sends on button 0), else the packet goes
@@ -230,9 +236,7 @@ public sealed class QuestDialogController : UiController
         if (Log?.State.Get(id) is not { } q) return;
         if (Log.Table.Quest(id) is not { } d) return;
         if (q.State != 1) return;
-        // IsExpired: the record's own flag (an unknown end time reads as not expired)
-        bool confirm = QuestCommon.IsTimeLimited(d) && !q.Expired;
-        if (confirm)
+        if (GiveUpAsks(d, q))
         {
             if (giveUpBoxes.TryGetValue(id, out var asked) && BoxWaits(asked)) return;
             var box = MessageBoxQueue.CreateWithCallback(MessageBoxData.CommonByKey("s_quest_giveup_warning"), 1, (button, _) =>

@@ -40,7 +40,7 @@ public sealed class BagButton
 /// arguments as from the movie. It has no engine reference: the canvas reads it, <see cref="BagWindowHost"/> feeds it.
 /// Every change marks only the parts it touches (<see cref="TakeDirty"/>, <see cref="TakeSlots"/>), so an idle bag draws nothing.
 /// </summary>
-public sealed class BagWindow : IBagWindow, IDrawnWindow
+public sealed partial class BagWindow : IBagWindow, IDrawnWindow
 {
     public const double Width = 582, Height = 834;
     public const int Columns = 6, ShownRows = 8, ShownSlots = Columns * ShownRows;
@@ -661,18 +661,25 @@ public sealed class BagWindow : IBagWindow, IDrawnWindow
         // the button was let go on another part than it was pressed on: that part's tooltip was held back until now
         if (from.Part != BagPart.None && hover == held && hover != from && hover.Part != BagPart.None) Hovered?.Invoke(hover, hover);
         if (from.Part == BagPart.None || hover != from) return;
-        switch (from.Part)
+        if (from.Part != BagPart.Slot) Click(from);
+        else if (ItemAt(from.Index) == pressedItem)
+        {
+            if (Second(ref lastClick, ref lastClickItem, ref clickAt, from.Index, pressedItem)) Use(from.Index, 0);
+            else if (shift) Report?.Invoke("notifySlotShiftClick", new object[] { InventoryController.SlotName(from.Index) });
+        }
+    }
+
+    /// <summary>What a click does on a part that is no slot.</summary>
+    void Click(BagHit on)
+    {
+        switch (on.Part)
         {
             case BagPart.Close: CloseAsked?.Invoke(); break;
-            case BagPart.Tab: Select(from.Index); break;
-            case BagPart.Button when Buttons[from.Index].Enabled: Report?.Invoke(Buttons[from.Index].Callback, ButtonArgs(from.Index)); break;
-            case BagPart.Slot when ItemAt(from.Index) == pressedItem:
-                if (Second(ref lastClick, ref lastClickItem, ref clickAt, from.Index, pressedItem)) Use(from.Index, 0);
-                else if (shift) Report?.Invoke("notifySlotShiftClick", new object[] { InventoryController.SlotName(from.Index) });
-                break;
+            case BagPart.Tab: Select(on.Index); break;
+            case BagPart.Button when Buttons[on.Index].Enabled: Report?.Invoke(Buttons[on.Index].Callback, ButtonArgs(on.Index)); break;
             case BagPart.SearchGo: GoSearch(SearchText); break;
-            case BagPart.Candidate when from.Index < candidates.Length:
-                string name = candidates[from.Index];
+            case BagPart.Candidate when on.Index < candidates.Length:
+                string name = candidates[on.Index];
                 SearchChanged(name);
                 SearchTextSet?.Invoke(name);
                 SetCandidateList(Array.Empty<string>());

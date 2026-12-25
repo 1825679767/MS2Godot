@@ -91,6 +91,7 @@ public static class CrashReport
             GD.Print(CrashMarker.RunToken(markerPid, ticks));   // the next start finds this run's log by it
             GD.Print(BuildLine);
             LastRunCrashed = CrashMarker.Begin(dir, markerPid, ticks, CrashMarker.ProcessAlive, out crashedRuns);
+            if (LastRunCrashed && OperatingSystem.IsAndroidVersionAtLeast(30)) LastRunCrashed = CrashMarker.DropPlanned(crashedRuns, AndroidEnd);
             logFolder = System.IO.Path.GetDirectoryName(logPath);
             if (OS.HasFeature("template")) RuntimeStderr.Redirect(logFolder, markerPid);   // after the mark: a file without one is an old run's
             ListenForEnd();
@@ -108,6 +109,21 @@ public static class CrashReport
         if (LastRunCrashed) GD.Print($"crash report: the previous run ended without a clean quit; {(KeptLog == null ? "no log file of it was found" : "its log kept as " + KeptLog)}");
         if (KeptLog != null) AddDetails(KeptLog, source, run);
         return LastRunCrashed;
+    }
+
+    /// <summary>What Android wrote down of a run's end (ActivityManager.getHistoricalProcessExitReasons), null for nothing.</summary>
+    static (int Reason, int Status)? AndroidEnd(CrashMarker.CrashedRun run)
+    {
+        if (!Engine.HasSingleton("AndroidRuntime")) return null;
+        using var app = Engine.GetSingleton("AndroidRuntime").Call("getApplicationContext").AsGodotObject();
+        using var manager = app?.Call("getSystemService", "activity").AsGodotObject();
+        using var ends = manager?.Call("getHistoricalProcessExitReasons", app.Call("getPackageName"), run.Pid, 1).AsGodotObject();   // the newest of this id
+        if (ends == null || ends.Call("size").AsInt32() == 0) return null;
+        using var end = ends.Call("get", 0).AsGodotObject();
+        if (end == null || DateTime.UnixEpoch.AddMilliseconds(end.Call("getTimestamp").AsInt64()).Ticks < run.StartTicks) return null;   // an older run's that had the id
+        var how = (end.Call("getReason").AsInt32(), end.Call("getStatus").AsInt32());
+        GD.Print($"crash report: Android ended run {run.Pid} for reason {how.Item1}, status {how.Item2}");
+        return how;
     }
 
     /// <summary>The build of this run, for its log: a report names it even when the player has updated since.</summary>

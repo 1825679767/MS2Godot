@@ -42,9 +42,9 @@ The rows use the same format as the data's `korflash.xml`:
 For each key the client takes the first of:
 
 1. the folder's own string tables (`korflash.xml`, `usmsubtitletext.xml`, `stringmovie.xml`) from the data;
-2. this folder's `ms2godot.xml`; for `kr`, when its tables are in Korean, then our own Korean texts of the phone windows
+2. this folder's `ms2godot.xml`; for `kr`, when its tables are in Korean, then our own Korean texts of the phone windows and the gamepad
    (`src/Ms2.Formats/World/OwnKoreanText.cs`); for the other languages our own texts of the npc shop's phone page and of the
-   menu after a held finger (`src/Ms2.Formats/World/OwnPhoneText.cs`);
+   menu after a held finger and of the gamepad (`src/Ms2.Formats/World/OwnPhoneText.cs`);
 3. the `kr` folder's tables (rows in Korean are skipped outside the `kr` folder), or for `kr` the `en` folder's;
 4. the built-in English text below.
 
@@ -66,6 +66,27 @@ these keys (the KMS data has the Limit Break rows, for example) keeps its own te
 | `$s_ms2godot_language_next_scene` | Notice after a language change in the field: the new language applies from the next visit to character select |
 | `$s_ms2godot_language_preparing` | Line at the top of the window while the texts of a language chosen at login or character select are prepared |
 | `$s_ms2godot_options_next_map` | Notice on OK / Apply in the options when a changed setting takes effect on the next map |
+| `$s_ms2godot_pad_ok` | Windows used with a gamepad: "OK", confirm on a button or tab |
+| `$s_ms2godot_pad_restock` | Windows used with a gamepad: "Get new products now?", the question of the shop's restock button |
+| `$s_ms2godot_pad_no` | Windows used with a gamepad: "No", the answer of a question that changes nothing |
+| `$s_ms2godot_pad_close` | Windows used with a gamepad: "Close", closes the window |
+| `$s_ms2godot_pad_back` | Windows used with a gamepad: "Back", puts an item back, closes a list or a question |
+| `$s_ms2godot_pad_take` | Windows used with a gamepad: "Take out", confirm on an item of the bank or a storage |
+| `$s_ms2godot_pad_track` | Windows used with a gamepad: "Track", shows a quest in the tracker |
+| `$s_ms2godot_pad_untrack` | Windows used with a gamepad: "Stop tracking", takes a quest out of the tracker |
+| `$s_ms2godot_pad_boss` | Windows used with a gamepad: "Boss rewards", what the boss of a field on the world map leaves |
+| `$s_ms2godot_pad_portal` | Windows used with a gamepad: "Go through the portal", the way through the portal of a field on the world map |
+| `$s_ms2godot_pad_change` | Windows used with a gamepad: "Change", left and right on a number |
+| `$s_ms2godot_pad_type` | Windows used with a gamepad: "Type", confirm on a text field |
+| `$s_ms2godot_pad_choose` | Windows used with a gamepad: "Choose", confirm on a line of a list |
+| `$s_ms2godot_pad_more` | Windows used with a gamepad: "More", opens the list of what can be done with an item |
+| `$s_ms2godot_pad_move` | Windows used with a gamepad: "Pick up", picks an item up to put it on another slot |
+| `$s_ms2godot_pad_put` | Windows used with a gamepad: "Put here", puts the picked up item on the slot |
+| `$s_ms2godot_pad_tabs` | Windows used with a gamepad: "Tabs", the shoulder buttons go through the tabs |
+| `$s_ms2godot_pad_categories` | Windows used with a gamepad: "Categories", the triggers go through the categories |
+| `$s_ms2godot_pad_window` | Windows used with a gamepad: "Next window", the right stick's press goes to the next open window |
+| `$s_ms2godot_pad_mark` | Windows used with a gamepad: "Mark", marks a letter of the mailbox, or all of its page |
+| `$s_ms2godot_pad_unmark` | Windows used with a gamepad: "Remove the mark", takes that mark off |
 | `$s_ms2godot_guide_tap_menu` | The arrow of a guide at the folded menu's icon, on a phone: tap the menu (the client's own says click) |
 | `$s_ms2godot_touch_main` | The menu after a finger was held on an item in a window: does what a double click does |
 | `$s_ms2godot_touch_other` | The same menu: does what the right mouse button does |
@@ -297,6 +318,8 @@ these keys (the KMS data has the Limit Break rows, for example) keeps its own te
 | `$s_ms2godot_shop_time_days` | Shop on a phone: "New goods: {0} d {1} h", time to the restock: days and hours |
 | `$s_ms2godot_shop_time_hours` | Shop on a phone: "New goods: {0} h {1} min", time to the restock: hours and minutes |
 | `$s_ms2godot_shop_time_minutes` | Shop on a phone: "New goods: {0} min", time to the restock: minutes |
+| `$s_ms2godot_market_own` | Black market on a phone: "My listings", tab of what the player has on sale, beside the bag |
+| `$s_ms2godot_market_not_taken` | Black market on a phone: "This item cannot be sold on the Black Market.", after a tap on an item of the bag that cannot be |
 | `$s_ms2godot_server_connect` | The big button of the server page before the login: connect to the chosen server |
 | `$s_ms2godot_server_single` | Its button to play alone, without a server |
 | `$s_ms2godot_server_add` | Button: add a server to the list; also the button of the dialog that adds it |

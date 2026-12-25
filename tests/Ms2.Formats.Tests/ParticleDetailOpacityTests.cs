@@ -143,7 +143,8 @@ public class ParticleDetailOpacityTests
                 meshes++;
                 var name = Active(nif, nif.Blocks[m.Mesh.Block]);
                 if (m.Mesh.Material != name) bad.Add($"{entry} mesh {m.Mesh.Name}: material {m.Mesh.Material}, the block names {name}");
-                bool want = HoMaterialTests.Boosted(nif, m.Mesh.Block) || name != null && Array.IndexOf(standard, name) >= 0;
+                // a shimmer block draws with MS2ShimmerMaterial, and that and MS2GlassMaterial keep the standard detail stage
+                bool want = m.Mesh.Shimmer || name == "MS2GlassMaterial" || HoMaterialTests.Boosted(nif, m.Mesh.Block) || name != null && Array.IndexOf(standard, name) >= 0;
                 if (m.DetailOpacity != want) bad.Add($"{entry} mesh {m.Mesh.Name}: {name} DetailOpacity {m.DetailOpacity}");
                 if (m.DetailOpacity) meshOpacity++;
             }
@@ -153,7 +154,7 @@ public class ParticleDetailOpacityTests
                 var name = Active(nif, nif.Blocks[s.Material.Mesh.Block]);
                 byName[name ?? "(none)"] = byName.GetValueOrDefault(name ?? "(none)") + 1;
                 if (s.Material.Mesh.Material != name) bad.Add($"{entry} {s.Name}: material {s.Material.Mesh.Material}, the block names {name}");
-                bool want = HoMaterialTests.Boosted(nif, s.Material.Mesh.Block) || name != null && Array.IndexOf(standard, name) >= 0;
+                bool want = s.Material.Mesh.Shimmer || name == "MS2GlassMaterial" || HoMaterialTests.Boosted(nif, s.Material.Mesh.Block) || name != null && Array.IndexOf(standard, name) >= 0;
                 if (s.DetailOpacity != want) bad.Add($"{entry} {s.Name}: {name} DetailOpacity {s.DetailOpacity}");
                 if (s.DetailOpacity) { opacity++; if (s.Material.Mesh.Maps.TryGetValue("detail", out var dm) && dm.File != null) opacityDetail++; }
             }

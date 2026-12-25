@@ -201,7 +201,7 @@ public sealed partial class PipelineWarmup : Node
             }
             undrawnSince = 0;
             // the field shown at its load's end is drawn from the next frame on, and its compiles start there: the wait
-            // reads at least PipelineWait.IdleFrames frames before a frame without a compile can end it
+            // reads at least PipelineWait.QuietFrames frames before a frame without a compile can end it
             bool busy = PathTracer.PipelinesCompiling || tracing && !PathTracer.ShadersReady;
             ShowTime(true);
             if (wait.StepFromFirstDraw(busy, System.Diagnostics.Stopwatch.GetElapsedTime(settleSince).TotalMilliseconds)) return;

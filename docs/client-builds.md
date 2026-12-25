@@ -66,6 +66,12 @@ A run that the system ends while it still draws did not crash: on Linux the end 
 Ctrl+C removes the run's mark. A run that hung for 5 seconds before that is reported. On Windows the game is not told
 about the end of the session, so a game left open at the shutdown is reported at the next start.
 
+On Android a run in the background is not reported: Android may end it at any time. A run that Android ended while the game
+was still loading (closed from the list of apps, stopped in the settings, updated, or its window made anew for a new theme)
+can leave its mark, so the next start asks the system how that run ended and reports only what was not planned. The log
+has the answer: `crash report: Android ended run <process id> for reason <n>, status <n>` (the reasons of Android's
+`ApplicationExitInfo`). Before Android 11 the system does not tell, and such a run is reported.
+
 ## The What's new window
 
 `docs/whats-new.txt` holds what players read after an update. It is built into the client (`Ms2.Ui.dll`), so nothing is fetched. The

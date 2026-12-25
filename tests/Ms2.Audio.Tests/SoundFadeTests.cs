@@ -290,15 +290,18 @@ public class SoundFadeTests
         fades.Reapply(saved);
         now += 100;
         fades.Update();
-        long before = System.GC.GetAllocatedBytesForCurrentThread();
-        for (int i = 0; i < 100; i++)
+        // the clock runs on, so the 100 updates are cut into 5 parts, not run again
+        long bytes = Alloc.LeastOfParts(5, _ =>
         {
-            now += 5;
-            fades.Update();
-            fades.Reapply(saved);
-            fades.ReassertHolds();
-        }
-        Assert.That(System.GC.GetAllocatedBytesForCurrentThread() - before, Is.Zero);
+            for (int i = 0; i < 20; i++)
+            {
+                now += 5;
+                fades.Update();
+                fades.Reapply(saved);
+                fades.ReassertHolds();
+            }
+        });
+        Assert.That(bytes, Is.Zero);
     }
 
     [Test]

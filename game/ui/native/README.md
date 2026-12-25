@@ -45,6 +45,23 @@ also while playing. A part whose pictures are not in the player's files falls ba
   `tests/main_bar_look.tscn` puts both forms into the same state and compares the pictures (`--only a,b`, `--out DIR`, `--allow N`).
   `tests/main_bar_cost.tscn` counts what a change draws again, and the time and the memory of a frame.
 
+## A window and the gamepad
+
+A window drawn here is used with a pad alone: `PadFocus` (in `src/Ms2.Ui/Pad`) moves one mark over its places, `HudScene.PadFocus.cs`
+gives it the pad's buttons, `PadFocusView` draws the mark, the lists and the button labels. A new window needs two small files:
+
+- `XWindow.Pad.cs`: `PadPlaces` names the places as they stand now, with the parts and boxes its `HitTest` uses. `into.Begin()` begins
+  an area (a grid, a list, a row of tabs); `Begin(above, below)` one that scrolls. `Light` sets the hover as the mouse would, a second
+  method does what letting go of the mouse there does. No rule and no packet of its own.
+- `XWindowHost.Pad.cs`: `HasPadPlaces`, `PadFirst`, `PadLight`, `PadPress`, and as needed `PadWord` (the confirm label, null for
+  nothing), `PadLines` (the item's list), `PadTab`, `PadCategory`, `PadScroll`, `PadCancel` (what closes inside the window first).
+- What costs or loses something and has no question of the original's goes through `menu.Ask`, which begins on no.
+- `PadThing`: what lies on a place whose content can change (an item's uid, a letter's id). A press just after it changed does nothing.
+  `PadPlaceOf` finds it again in a list whose rows move, and the focus goes along.
+- `PlayerLines` puts the menu of a player into the pad's list; `PadLinks` finds the links of a text.
+- Slots are carried by the names `SlotAt` gives the mouse's drags. A frame with a resting focus allocates nothing.
+- Tests: `PadWalk.ReachesAll` and `PadWalk.CostsNothing`; `tests/pad_windows.tscn` uses all windows by pad events only.
+
 ## The pictures of a window
 
 The windows and HUD parts that replace a movie in the game (`*Canvas`) draw flattened pictures (`NativePictures`): rectangles of
@@ -72,3 +89,12 @@ the client's atlases and texts, made from the movie's layout. `NativeWindowArt` 
 Pictures are flattened from the typed layout (`LayoutSymbol`), not from its JSON form, which cost five times the managed bytes.
 `res://tests/native_art_cost.tscn` holds a cap in managed bytes for each art; a new one gets a row there and in
 `res://tests/native_picture_census.tscn`.
+
+## Enchanting and changing attributes
+
+Both windows are pages of one movie, so they share its pictures (`HudScene.EnchantArt`), its film and its phone page.
+
+- The rules stand once, in `EnchantWindowState` and `RemakeWindowState` (`src/Ms2.Ui/Hud`). `EnchantWindow` and `RemakeWindow` place them
+  for the desktop, `PhoneEnchantWindow` and `PhoneRemakeWindow` (both a `PhoneUpgradeWindow`) for the phone.
+- `PanelFilm` steps the clips of the result film from the movie's own layout; the desktop canvas and `PhoneUpgradeCanvas` draw the same one.
+- In `NativeArt.Find` a path part `*label` is the clip without a name that stands in the frame with that label.

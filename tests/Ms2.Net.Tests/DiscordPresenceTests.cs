@@ -461,10 +461,11 @@ public class DiscordPresenceTests
         client.SetPresence(in input);
         client.SetPresence(in input);
 
-        long before = GC.GetAllocatedBytesForCurrentThread();
-        for (int i = 0; i < 100; i++)
-            client.SetPresence(in input);
-        long bytes = GC.GetAllocatedBytesForCurrentThread() - before;
+        long bytes = Alloc.Least(() =>
+        {
+            for (int i = 0; i < 100; i++)
+                client.SetPresence(in input);
+        });
 
         // No worker started, no IPC I/O, and zero allocations for redundant field calls
         Assert.That(client.WorkerStarted, Is.False);

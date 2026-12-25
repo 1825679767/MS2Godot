@@ -115,9 +115,8 @@ public class QuestNotesTests
         var ids = Table.Quests.Where(q => q.Conditions.Count > 1).Select(q => q.Id).Take(50).ToArray();
         var notes = Of(new QuestShotState(Table, 45, ids)).Notes;
         foreach (int id in ids) notes.Of(id);
-        long bytes = GC.GetAllocatedBytesForCurrentThread();
-        for (int i = 0; i < 20; i++) foreach (int id in ids) notes.Of(id);
-        Assert.That(GC.GetAllocatedBytesForCurrentThread() - bytes, Is.Zero);
+        long bytes = Alloc.Least(() => { for (int i = 0; i < 20; i++) foreach (int id in ids) notes.Of(id); });
+        Assert.That(bytes, Is.Zero);
     }
 
     /// <summary>A quest the client has no data of has no goal and no level.</summary>

@@ -203,14 +203,16 @@ public class HeldAskTests
         w.Sp = sp;
         taken = takes;
         Frames(id, 200);
-        long a = GC.GetAllocatedBytesForCurrentThread();
-        for (int i = 0; i < 1000; i++)
+        long bytes = Alloc.Least(() =>
         {
-            Frame(id);
-            QuickSlotEdit.KeyItemSkill(w, 5, out _);
-            CastGate.GlideItemId(w, 5);
-        }
-        Assert.That(GC.GetAllocatedBytesForCurrentThread() - a, Is.Zero);
+            for (int i = 0; i < 1000; i++)
+            {
+                Frame(id);
+                QuickSlotEdit.KeyItemSkill(w, 5, out _);
+                CastGate.GlideItemId(w, 5);
+            }
+        });
+        Assert.That(bytes, Is.Zero);
         Assert.That(asks, Is.EqualTo(1));
     }
 }

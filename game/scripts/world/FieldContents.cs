@@ -1039,7 +1039,7 @@ public partial class FieldContents : Node3D
         // - the models of the npcs the field can spawn are in the npc layer's prep (NpcLayer.ModelsQueued): their bodies are
         //   built under the screen, so a spawn in play builds no model's meshes, materials or textures
         // - the pipelines the field's first frames need compile meanwhile: the field keeps drawing under the screen, and the
-        //   settle waits until no compile has been in flight for PipelineWait.IdleFrames frames (or its cap), so the frames
+        //   settle waits until no compile has been in flight for PipelineWait.QuietFrames frames (or its cap), so the frames
         //   that would pay them (a fresh install, a new driver) are covered; one read of the bit a frame, only while the
         //   screen is up, and a load that compiles nothing waits for nothing
         bool held = false, pipesHeld = false;
@@ -1107,7 +1107,7 @@ public partial class FieldContents : Node3D
         var (action, pressed) = actionKeyGate.Step(
             rawDown,
             Ms2.Ui.InputBlock.ActionKeys,
-            Ms2Godot.Ui.MessageBoxLayer.Instance?.Shown == true,
+            Ms2Godot.Ui.MessageBoxLayer.Instance?.Shown == true || rawDown && GetTree()?.CurrentScene is HudScene { GamePadMenuHasKeys: true },
             ref Ms2Godot.Ui.MessageBoxLayer.ConsumedInteract);
         if (!offline)
         {

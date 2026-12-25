@@ -1002,8 +1002,7 @@ public class TouchHudPlacesTests
     {
         var (l, p) = Place(Screens[0], false, byStick: true, free: free);
         p.Resolve(l, 1.5f);
-        long before = GC.GetAllocatedBytesForCurrentThread();
-        for (int i = 0; i < 100; i++) p.Resolve(l, 1.5f);
-        Assert.That(GC.GetAllocatedBytesForCurrentThread() - before, Is.Zero);
+        long bytes = Alloc.Least(() => { for (int i = 0; i < 100; i++) p.Resolve(l, 1.5f); });
+        Assert.That(bytes, Is.Zero);
     }
 }

@@ -1908,14 +1908,16 @@ public sealed partial class InventoryController : UiController, IInventoryBindin
         return false;
     }
 
+    /// <summary><see cref="CanRegisterToBlackMarket"/> without its notice and box.</summary>
+    public bool BlackMarketTakes(Item item) => item != null && Model != null && ItemTradeRules.NotLocked(item, Now, out _) && ItemTradeRules.CanRegisterToBlackMarket(item, GemData, Now, out _);
+
     /// <summary>The id of the first item on the shown tab that <see cref="CanRegisterToBlackMarket"/> takes (a scripted run's pick); 0 for none.
     /// The items it passes over raise no notice and no lock box: nobody clicked them.</summary>
     public int FirstRegisterableItemId()
     {
         if (View == null || Model == null) return 0;
         for (int i = 0; i < slotCount; i++)
-            if (ShownItemAt(i) is { } e && ToItem(e, Model.Tables.Items) is { } item && ItemTradeRules.NotLocked(item, Now, out _)
-                && ItemTradeRules.CanRegisterToBlackMarket(item, GemData, Now, out _)) return e.Id;
+            if (ShownItemAt(i) is { } e && ToItem(e, Model.Tables.Items) is { } item && BlackMarketTakes(item)) return e.Id;
         return 0;
     }
 
@@ -2142,6 +2144,11 @@ public sealed partial class InventoryController : UiController, IInventoryBindin
         if (uid == 0 || count <= 0 || FindItem(uid) is not { } item || !IsItemCountValid(uid, count)) return false;
         return Shop() is { } shop && shop.CanSellItem(item) && shop.RequestSellItem(item, count);
     }
+
+    /// <summary>The click sells this item without any question: one plain cheap piece, or an item with a time limit
+    /// (<see cref="TrySellItem"/>, <see cref="ShowSellDialog"/>).</summary>
+    public bool SellsUnasked(Item item) => item != null && Model != null
+        && (ShiftHeld() || ItemTradeRules.HasPeriod(item) || item.Count <= 1 && QuestLinks(item).Count == 0 && !AsksToSell(item, 1));
 
     /// <summary>FUN_141a002b0 (uimessagebox.cpp:2390; the sell, sell confirm and drop boxes' yes): uid 0 passes; otherwise
     /// 1 &lt;= count &lt;= item.Count, else notice 0xee formatted with (1, have) and returns false.</summary>

@@ -11,7 +11,7 @@ namespace Ms2.Ui.Tests;
 /// <summary>The mailbox and the window a letter is written in, drawn by the engine, in both layouts over their real controllers: every
 /// action is sent once, and a letter shows what the server said is in it.</summary>
 [DataFixture(Source = nameof(Layouts))]
-public class MailWindowTests
+public partial class MailWindowTests
 {
     readonly bool phone;
     public MailWindowTests(bool phone) => this.phone = phone;
@@ -39,6 +39,7 @@ public class MailWindowTests
         public readonly List<MessageBoxData> Boxes = new();
         public long Now = 1000, Ms;
         public UiHost Host;
+        public NativeWindowHost Native;
         public PhoneMailWindow Page;
         public MailWindowState W => (MailWindowState)C.Native;
         readonly GameTables tables;
@@ -55,7 +56,7 @@ public class MailWindowTests
         public void Open(bool phone)
         {
             C.Native = null;
-            NativeWindowHost host = phone ? new PhoneMailHost(C, Page = new PhoneMailWindow(Kit(PhoneMailWindow.LayoutWidth))) : new MailWindowHost(C);
+            var host = Native = phone ? new PhoneMailHost(C, Page = new PhoneMailWindow(Kit(PhoneMailWindow.LayoutWidth))) : new MailWindowHost(C);
             (host.Player.StageW, host.Player.StageH) = (1920, 1080);
             Host = new UiHost(host.Player, C, new UiModel(tables) { HasLocalPlayer = true });
             Assert.That(Host.Load(), Is.True);

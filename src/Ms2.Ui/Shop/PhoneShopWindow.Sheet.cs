@@ -9,9 +9,6 @@ namespace Ms2.Ui.Shop;
 // the chosen thing: what it is, what it costs, and the one button that buys, sells or buys back
 public sealed partial class PhoneShopWindow
 {
-    readonly PhoneSheet sheet = new();
-    ItemTooltip head;
-
     void BuildDetails()
     {
         var s = sheet;
@@ -23,41 +20,6 @@ public sealed partial class PhoneShopWindow
         string talk = Selling ? "" : PhoneMarkup.Text(Shop.Talk);
         s.Empty = talk.Length > 0 ? talk : Bags("choose");
         BuildSheet(Details, s);
-    }
-
-    Item worn;       // what the chosen thing is compared with, while its own tab is shown
-
-    /// <summary>What the slot of the worn thing's picture shows.</summary>
-    public bool WornMembers(List<(string, object)> into) => worn != null && controller.Model is { } m && ItemSlot.Build(into, worn, m.HasLocalPlayer, ItemPreviewController.EquipSlotFlags, m);
-
-    void FillSheet(IReadOnlyDictionary<string, object> data, Item item, Func<Item, Item> beside)
-    {
-        bool compared = false;
-        worn = null;
-        string how = data != null ? ItemTooltipLayout.Text(data.TryGetValue("tooltip", out object name) ? name : null) : null;
-        if (how == "export_common_tooltip_tooltipCompare")
-        {
-            compared = true;
-            data = ItemTooltipLayout.Map(data, sheetTab == 1 ? "lhsTooltip" : "rhsTooltip");
-        }
-        else if (how == ItemTooltip.CompareSkill) data = ItemTooltipLayout.Map(data, "lhsTooltip");      // a skill book: the sheet is the item's
-        head ??= new ItemTooltip(controller.Model, 0x200);
-        // of the worn item the head is what its tooltip says
-        if (data is { Count: > 0 }) ItemSheet.Fill(sheet, data, compared && sheetTab == 1 ? "" : head.HeadLine(item), Bags("only_equipped"));
-        if (sheet.Name.Length == 0) sheet.Name = head.Name(item) ?? "";
-        if (!compared) { sheetTab = 0; return; }
-        sheet.Tab = sheetTab;
-        if (sheetTab == 1 && (worn = beside(item)) != null) sheet.Binding = EquippedKey;
-        sheet.Tabs.Add(new("this one", Bags("this_one"), () => ShowTab(0)));
-        sheet.Tabs.Add(new("equipped", Word("s_word_equiped", Bags("equipped")), () => ShowTab(1)));
-    }
-
-    void ShowTab(int i)
-    {
-        if (i == sheetTab) return;
-        sheetTab = i;
-        Details.List.Scroll.Jump(0);
-        Mark(Details);
     }
 
     /// <summary>What is asked for the chosen thing: its amount, the largest one, a reason against it, the money.</summary>
@@ -141,13 +103,6 @@ public sealed partial class PhoneShopWindow
         }));
     }
 
-    string Named(Item item, long n)
-    {
-        head ??= new ItemTooltip(controller.Model, 0x200);
-        string name = item == null ? "" : PhoneMarkup.Text(head.Name(item) ?? "");
-        return n > 1 ? name + " \u00d7 " + Shown(n) : name;
-    }
-
     // ---- selling
 
     void SellSheet()
@@ -217,15 +172,7 @@ public sealed partial class PhoneShopWindow
         var a = Details;
         int g = M.Gap;
         var c = ContentOf(a);
-        a.List.Clear();
-        a.List.Bar = default;
-        SheetHead(a, sheet, new PhoneRect(c.X, c.Y, c.W, M.Foot));
-        int y = c.Y + M.Foot + g, bottom = FootTop - g;
-        if (sheet.Tabs.Count > 0)
-        {
-            Kit.TabRow(a.Parts, "sheet tabs", new PhoneRect(c.X, y, c.W, M.Button), sheet.Tabs, sheet.Tab, M.Big);
-            y += M.Button + g;
-        }
+        int y = LayHead(), bottom = FootTop - g;
         string wait = Shop.Enabled ? null : Wait;
         int small = sheet.Small.Count > 0 ? (c.W - g) * 3 / 10 : 0;
         if (given is { } d)
@@ -234,27 +181,9 @@ public sealed partial class PhoneShopWindow
             var main = Kit.Button("main", new PhoneRect(c.X, FootTop, c.W - (small > 0 ? small + g : 0), M.Foot), d.Label, act, PhoneLook.Yellow, why, M.Big, row: "sheet foot");
             main.Key = FormattableString.Invariant($"{Selling} {Group} {kind} {serial} {uid} {count} {d.Price}");
             a.Parts.Add(main);
-            // the money, on a ground of its own
-            int high = M.S(84);
-            bottom -= high;
-            var ground = new PhonePart { Name = "price", Kind = PhoneKind.Field, Look = PhoneLook.Field, Box = new PhoneRect(c.X, bottom, c.W, high) };
-            int middle = bottom + high / 2, from = PutMoney(ground, d.Purse, d.Price, M.S(50), d.Lacks ? PhoneKit.Bad : PhoneKit.White, c.Right - M.TextMargin, middle, c.W * 0.68);
-            Put(ground, d.Word, M.S(40), PhoneKit.InField, c.X + M.TextMargin, middle, from - g - c.X - M.TextMargin);
-            a.Parts.Add(ground);
-            bottom -= g;
-            if (d.Why is { } reason && wait == null)
-            {
-                // the whole reason: this is the place where it is read, a card can cut it
-                int fitted = M.S(38);
-                List<string> Lines() => Kit.Wrap(new[] { new PhoneRun(reason, PhoneKit.Bad) }, fitted, c.W - 2 * M.TextMargin).ConvertAll(l => string.Concat(l.Select(r => r.Text)));
-                var lines = Lines();
-                if (lines.Count > 2 && M.Least < fitted) { fitted = M.Least; lines = Lines(); }
-                int pitch = PhoneKit.LinePitch(fitted);
-                bottom -= lines.Count * pitch;
-                for (int i = 0; i < lines.Count; i++) a.Parts.Add(Kit.Text("reason " + i, lines[i], fitted, PhoneKit.Bad, c.X + M.TextMargin, bottom + i * pitch + pitch / 2));
-                bottom -= g;
-            }
-            if (d.Allowed > 1) { bottom -= M.Button; LayCount(new PhoneRect(c.X, bottom, c.W, M.Button), d); bottom -= g; }
+            bottom = LayPrice(bottom, "price", d.Word, d.Purse.Icon, d.Purse.Name, d.Price, d.Lacks);
+            if (wait == null) bottom = LayText(bottom, "reason", d.Why, PhoneKit.Bad);
+            if (d.Allowed > 1) bottom = LayAmount(bottom, count, d.Allowed, d.Most, PhoneMarkup.Text(sheet.Name), Word("s_word_ok", Own("take")), n => SetCount(n, d.Allowed));
         }
         if (small > 0)
         {
@@ -264,27 +193,5 @@ public sealed partial class PhoneShopWindow
             a.Parts.Add(p);
         }
         SheetLines(a, sheet, new PhoneRect(c.X, y, c.W, bottom - y));
-    }
-
-    /// <summary>Fewer, the amount (a tap asks for the number), more, and the most that goes through.</summary>
-    void LayCount(PhoneRect box, Deal d)
-    {
-        int g = M.Gap, step = M.Button, most = Math.Max(M.S(190), M.Button), allowed = d.Allowed, all = d.Most;
-        string row = "amount";
-        PhonePart Step(string name, string label, int x, int to)
-        {
-            var p = Kit.Button(name, new PhoneRect(x, box.Y, step, box.H), label, () => SetCount(to, allowed), size: M.Big, row: row);
-            p.Again = true;
-            return p;
-        }
-        Details.Parts.Add(Step("fewer", "\u2212", box.X, count - 1));
-        var value = new PhonePart
-        {
-            Name = "amount", Kind = PhoneKind.Field, Look = PhoneLook.Field, Box = new PhoneRect(box.X + step + g, box.Y, box.W - 2 * step - most - 3 * g, box.H), Row = row,
-            Tap = () => AskNumber(new PhoneNumberAsk(PhoneMarkup.Text(sheet.Name), 1, allowed, count, Word("s_word_ok", Own("take")), No, n => SetCount((int)n, allowed))),
-        };
-        Details.Parts.Add(Kit.Face(value, Shown(count), M.Big, PhoneKit.White));
-        Details.Parts.Add(Step("one more", "+", value.Box.Right + g, count + 1));
-        Details.Parts.Add(Kit.Button("most", new PhoneRect(box.Right - most, box.Y, most, box.H), MostLabel, () => SetCount(all, allowed), size: M.Big, row: row));
     }
 }

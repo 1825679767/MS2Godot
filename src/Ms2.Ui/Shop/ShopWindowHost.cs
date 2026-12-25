@@ -10,7 +10,7 @@ namespace Ms2.Ui.Shop;
 /// Puts <see cref="ShopWindow"/> on a dialog's stage in place of the shop's movie: the boxes the mouse meets, the search field, the
 /// tooltips and the calls of <see cref="ShopController"/>.
 /// </summary>
-public sealed class ShopWindowHost : NativeWindowHost
+public sealed partial class ShopWindowHost : NativeWindowHost
 {
     internal const double StageWidth = 1680, StageHeight = 1050;
     const double TextX = 7, TextY = 6;

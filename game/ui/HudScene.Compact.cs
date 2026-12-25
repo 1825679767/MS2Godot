@@ -100,7 +100,7 @@ public partial class HudScene
         compactShortKey ??= a => hudModel?.Keys is { HasShortKeys: true } k && k.IsShortKey(k.FindKeyByActionAndPriority(a, 0));
         var w = CompactWorld();
         compact.Update(false, true, compactActionDown, w.Jobs?.JobGroupId ?? 0, w, hudModel.Tables.SkillCompactControl);
-        if (OwnSkillStateRuns() || player == null || CubeModeHoldsPick()) return;   // mypc.cpp:1673: before the compact pick
+        if (OwnSkillStateRuns() || player == null || SkillPickHeld()) return;   // mypc.cpp:1673: before the compact pick
         if (player.State is not (Player.MoveState.Idle or Player.MoveState.Walk or Player.MoveState.Jump or Player.MoveState.Fall)) return;
         uint id = CompactPick(false, false);
         if (id == 0) { compactRefused = 0; return; }
@@ -134,7 +134,7 @@ public partial class HudScene
     CastRecord CompactPress(in SkillFollow.Window window, out bool picked)
     {
         picked = false;
-        if (CubeModeHoldsPick()) return null;                // mypc.cpp:1673: before the compact pick
+        if (SkillPickHeld()) return null;                // mypc.cpp:1673: before the compact pick
         uint id = CompactPick(false, true);
         if (id == 0) return null;
         picked = true;

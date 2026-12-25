@@ -90,5 +90,7 @@ public partial class HudScene
         ShowCommunityAsChosen();
         ShowMailWindows();
         ShowWorldMap();
+        ShowEnchantWindow();
+        ShowMarketWindow();
     }
 }

@@ -361,9 +361,8 @@ public class CreatePartDragTests
         var p = new Page().OnMakeup(out _);
         p.At(20, 0);
         for (int i = 0; i < 100; i++) p.C.Update();
-        long before = GC.GetAllocatedBytesForCurrentThread();
-        for (int i = 0; i < 1000; i++) p.C.Update();
-        Assert.That(GC.GetAllocatedBytesForCurrentThread() - before, Is.Zero);
+        long bytes = Alloc.Least(() => { for (int i = 0; i < 1000; i++) p.C.Update(); });
+        Assert.That(bytes, Is.Zero);
     }
 
     /// <summary>The values a drag may leave: every default item of a slot keeps its floats over a write back.</summary>

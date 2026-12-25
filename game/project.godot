@@ -150,6 +150,14 @@ ms2_fx_sun_ambient={
 "type": "vec3",
 "value": Vector3(0, 0, 0)
 }
+ms2_fx_sun_specular={
+"type": "vec3",
+"value": Vector3(0, 0, 0)
+}
+ms2_fx_lamp={
+"type": "float",
+"value": 1.0
+}
 ms2_hfog_color={
 "type": "vec3",
 "value": Vector3(0, 0, 0)

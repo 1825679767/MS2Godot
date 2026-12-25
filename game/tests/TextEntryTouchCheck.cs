@@ -21,7 +21,7 @@ namespace Ms2Godot.Tests;
 /// message box for a name and one for a number, the shop's search field and the name in one of our small windows. For each: a tap asks for the keyboard with the field's kind,
 /// length limit and text length; the field and its whole height stand over the keyboard; typed keys arrive and ask for nothing; a tap on
 /// the field whose keyboard the player closed asks again; a tap beside it puts the keyboard away and the picture back. Enter in the
-/// password sends one login. A field that has the focus from the start is quiet until it is tapped, except in a message box and a chat;
+/// password sends one login, in the id with no password yet it goes to the password. No drawn hand stands on the page at the start. A field that has the focus from the start is quiet until it is tapped, except in a message box and a chat;
 /// Tab and Enter take the keyboard from field to field, Enter in a line that stays puts it away, a real keyboard at the device leaves
 /// everything as it is, and no Godot control opens the keyboard itself. A steady frame with the keyboard up allocates nothing in the layer.
 /// The dialog for a new server: quiet when it opens, the address has the keyboard for addresses, back takes one step at a time.
@@ -49,6 +49,7 @@ public partial class TextEntryTouchCheck : Node
         if (!packs.Exists("Xml", "table/loginbgbgm.xml")) Flow.GameFlow.SelectLoginBackdrop(packs, null, _ => 0);   // as LoginTypingCheck
         MessageBoxLayer.Ensure(this);
         TooltipLayer.Ensure(this);
+        MouseCursorLayer.Ensure(this);
         var driver = new TextEntryTouchDriver { Part = Arg("--part"), ShotDir = Arg("--shot-dir") };
         GetTree().Root.CallDeferred(Node.MethodName.AddChild, driver);
         if (driver.Part == "off") Settings.TouchMode = Settings.TouchWindows = Ms2.Formats.Options.TouchOptions.Mode.Off;
@@ -201,6 +202,8 @@ public partial class TextEntryTouchDriver : Node
         var corner = new Vector2(20, 60);
         int Max(AsTextField f) => f.maxChars > 0 ? f.maxChars : -1;
         Quiet("the login page", 0);
+        await Until(() => MouseCursorLayer.Cursor != null, "the cursor's clip", 30);
+        Check(MouseCursorLayer.Instance.Movie is { Visible: false }, "the drawn hand stands on the page before a finger or a mouse was used");
         Check(ReferenceEquals(id.stage?.focus, id) || ReferenceEquals(password.stage?.focus, password), "the login page gave no field the focus");
         // the field with the focus and no keyboard, tapped: by the page, and by Tab. The keyboard moves the picture, and may not before the
         // movie has the press
@@ -242,6 +245,44 @@ public partial class TextEntryTouchDriver : Node
             await Seconds(0.2);
             Check(KeyboardUp && ReferenceEquals(id.stage?.focus, id), $"the id, tapped {wait} ms after the password's keyboard went, has {(KeyboardUp ? "a" : "no")} keyboard");
         }
+        // a phone's keyboard is slow: one that is sent away between two fields is not back in time and counts as closed by the player
+        SystemKeyboard.TestSlow = (100, 700);
+        foreach (var (to, how, act) in new (AsTextField, string, Func<Task>)[] {
+            (password, "a tap", () => Tap(Place(password)().GetCenter())), (id, "a tap", () => Tap(Place(id)().GetCenter())), (password, "Tab", () => { Press(Key.Tab, '\t'); return Task.CompletedTask; }),
+            (id, "a tap held until the window moved", () => HeldTap(id)), (password, "a tap held until the window moved", () => HeldTap(password)) })
+        {
+            int asked = SystemKeyboard.Calls.Count;
+            await act();
+            await Seconds(1.5);
+            Check(KeyboardUp && ReferenceEquals(to.stage?.focus, to), $"a slow keyboard: {how} on the way to the {(to == id ? "id" : "password")} left {(KeyboardUp ? "a" : "no")} keyboard, the focus is {(ReferenceEquals(to.stage?.focus, to) ? "there" : "not there")}");
+            Check(SystemKeyboard.Calls.Skip(asked).All(c => c.Show), $"a slow keyboard: {how} from one field to the next sent it away");
+        }
+        SystemKeyboard.TestSlow = default;
+
+        // the finger goes up in the frame after the field got the focus and the window went to its height
+        async Task HeldTap(AsTextField to)
+        {
+            float was = PhoneWindows.LiftNow;
+            var at = GetViewport().GetFinalTransform() * Place(to)().GetCenter();
+            Input.ParseInputEvent(new InputEventScreenTouch { Position = at, Pressed = true });
+            await Until(() => ReferenceEquals(to.stage?.focus, to) && PhoneWindows.LiftNow != was, "the window at the next field's height with the finger still down", 1);
+            Input.ParseInputEvent(new InputEventScreenTouch { Position = at, Pressed = false });
+            Input.FlushBufferedEvents();        // in this frame, before the keyboard's next field is looked at
+        }
+
+        // Enter in the id while the password is empty: on to the password, no login
+        string word = password.text;
+        await Tap(Place(password)().GetCenter());
+        Press(Key.End, '\0');
+        for (int i = 0; i < word.Length; i++) { Press(Key.Backspace, '\0'); await Frames(3); }
+        Check(password.text.Length == 0, $"{password.text.Length} characters are left of the password");
+        await Tap(Place(id)().GetCenter());
+        await TapOver();
+        Press(Key.Enter, '\r');
+        await Until(() => ReferenceEquals(password.stage?.focus, password) && KeyboardUp && SystemKeyboard.Calls[^1] is { Show: true, Kind: Kind.Password }, "Enter in the id: the password with its keyboard", 3);
+        await Frames(KeyboardAsk.EnterFrames + 6);
+        Check(logins == 0 && KeyboardUp, $"Enter in the id with no password sent {logins} logins, the keyboard is {(KeyboardUp ? "up" : "down")}");
+        await TypeText(word);
         // from field to field, as Tab goes
         await Tap(Place(id)().GetCenter());
         await TapOver();

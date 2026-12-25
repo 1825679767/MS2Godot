@@ -259,7 +259,7 @@ public partial class TouchHudDriver
         float unit = m.View.GetGlobalTransformWithCanvas().Scale.X;
         int Windows() => As3View.WindowsIn(hud.GetViewport());
         int lists = 0, windows = Windows();
-        foreach (var (name, _, button) in MenuEntries().ToList())
+        foreach (var (name, entry, button) in MenuEntries().ToList())
         {
             var at = MenuMiddle(button);
             var owner = OwnerAt(at);
@@ -287,6 +287,7 @@ public partial class TouchHudDriver
             float foot = p.Y + (float)Rt.ToNumber(m.Host.Get(list.Children.OfType<AsContainer>().First(c => c.InstanceName == "bg"), "height")) * unit;
             Check(foot <= at.Y - 10f * unit && foot > at.Y - 5f * layout.PxPerMm - 30f * unit, $"{when}: the list of {name} ends at {foot:0}, its icon's middle is at {at.Y:0}");
             Say($"{when}: the list of {name} from {p.X:0},{p.Y:0} to {p.X + 178f * unit:0},{foot:0}, its icon at {at.X:0},{at.Y:0}");
+            CheckRowArrows(when, name, m, entry, list);
             if (lists == 1) { Shot($"{when}-list"); yield return 1; }
             // a second tap closes it, or a finger that comes down for the controls; neither opens a window
             var next = lists % 2 == 0 ? at : FreePoint();
@@ -329,6 +330,22 @@ public partial class TouchHudDriver
             Check(!reader.StickHeld, $"{when}: the stick stays after a drag from {what}");
             Check(!MenuEntries().Any(e => m.Host.GetSlot(e.Button, "_dropdownRef") is AsContainer), $"{when}: a drag from {what} opens a list");
         }
+    }
+
+    /// <summary>A guide's arrow to a row of an open list is told the row's own place: from its corner a few units aside, as on a PC.</summary>
+    void CheckRowArrows(string when, string name, MovieDialog m, AsContainer entry, AsContainer list)
+    {
+        var clip = new Ms2.Ui.Guide.GuideObjectNode(m.Host, entry.Parent);
+        int rows = 0;
+        foreach (var row in list.Children.OfType<AsContainer>().First(c => c.InstanceName == "container").Children.OfType<AsContainer>())
+        {
+            if (Call("GameMenuChildPos", row.InstanceName, clip) is not Ms2.Ui.Guide.GuideMenuMoved { Fail: false } moved) continue;
+            rows++;
+            var (x, y) = entry.Parent.LocalToGlobal(moved.X, moved.Y);
+            var (rowX, rowY) = row.LocalToGlobal(0, 0);
+            Check(Math.Abs(x - rowX) < 10.0 && Math.Abs(y - rowY) < 10.0, $"{when}: the arrow to {row.InstanceName} in the list of {name} is {x - rowX:0.#},{y - rowY:0.#} units off the row");
+        }
+        Check(rows > 0, $"{when}: no row of the list of {name} answers a guide's arrow");
     }
 
     /// <summary>A menu made new, as after a quest or a level, is in its corner in the same frame.</summary>

@@ -34,15 +34,19 @@ public partial class HudScene
         else GD.Print("inventory: onclickitemremakeoption has no talk script");
     }
 
-    void OpenItemRemake()
+    void OpenItemRemake() => OpenItemRemakeWith(null, 0);
+
+    /// <summary>Opens the window; <paramref name="paid"/> and <paramref name="chosen"/> are what the one before it leaves when it is
+    /// opened once more in another look.</summary>
+    void OpenItemRemakeWith(ItemRemakeOptionDialogController.Paid paid, long chosen)
     {
         if (ItemRemakeOpen) return;
         if (Ms2Godot.Net.LiveSession.Instance is not { } live) { GD.Print("item remake: needs the live session"); return; }
-        if (itemRemakeMovie != null) { itemRemakeMovie.Host.Unload(); itemRemakeMovie.QueueFree(); itemRemakeMovie = null; }
         var table = hudModel.Tables.Items;
         var c = new ItemRemakeOptionDialogController
         {
-            FirstItem = TakeItemToChange(),
+            FirstItem = chosen != 0 ? chosen : TakeItemToChange(),
+            TakeOver = paid,
             Send = live.SendChangeAttributes,
             Gms2 = live.GameProfile.IsGms2,
             FindItem = uid => ItemEnchantDialogController.FindHeld(uid, live.Items.Get, live.Me.Equips, table),   // FUN_1419be700
@@ -55,6 +59,7 @@ public partial class HudScene
             Store = item => { if (StoreRemade(live, item)) RefreshOwnWorn(); },                                  // FUN_1411e7660 (:889)
             LowerCutGlobalY = () => World.NpcTalk.Current?.LowerCutGlobalY ?? -1,
             IllustGlobalX = () => World.NpcTalk.Current?.IllustGlobalX ?? -1,
+            Leave = live.EndTalkMode0,
             ClosePetWindow = () => { if (PetSystemOpen) petSystem.Close(); },
         };
         c.NoticeText += SystemNoticeText;
@@ -65,14 +70,36 @@ public partial class HudScene
         // change re-asks the picked item's cost (OnGameEventChanged :355-363)
         Action<int, string, int> gameEventChanged = (_, name, _) => { if (itemRemake == c) c.OnGameEventChanged(name); };
         live.EventStates.Changed += gameEventChanged;
-        c.Unloaded += () =>
-        {
-            live.EventStates.Changed -= gameEventChanged;
-            itemRemakeMovie?.Host.Unload(); itemRemakeMovie?.QueueFree(); itemRemakeMovie = null;
-        };
+        c.Gone += () => live.EventStates.Changed -= gameEventChanged;
+        c.Gone += WatchBag(c.BagChanged);
+        ShowItemRemake(c, OpenItemRemakeWith);
+    }
+
+    void DropItemRemakeMovie()
+    {
+        var m = itemRemakeMovie;
+        itemRemakeMovie = null;
+        m?.Host.Unload();
+        m?.QueueFree();
+    }
+
+    /// <summary>Shows the window of <paramref name="c"/>; <paramref name="again"/> opens it once more with what it leaves.</summary>
+    void ShowItemRemake(ItemRemakeOptionDialogController c, Action<ItemRemakeOptionDialogController.Paid, long> again)
+    {
+        DropItemRemakeMovie();   // one that still plays its closing
+        c.Unloaded += () => { if (itemRemake == c) DropItemRemakeMovie(); };
         itemRemake = c;
         BindBoxAnswers();
-        itemRemakeMovie = new MovieDialog(assets, c, hudModel, ScreenMode.PixelSize(GetWindow()));
+        itemRemakeMovie = NewRemakeView(c);
+        reopenItemRemake = () =>
+        {
+            if (itemRemake != c || c.IsClosed || itemRemakeMovie == null) return;
+            var paid = c.Unanswered;
+            long chosen = c.FirstItem != 0 ? c.FirstItem : c.Cur?.Uid ?? 0;
+            c.Close();
+            DropItemRemakeMovie();
+            again(paid, chosen);
+        };
         GD.Print($"item remake: load={itemRemakeMovie.Loaded}");
         uiRoot.AddChild(itemRemakeMovie);
     }
@@ -135,7 +162,8 @@ public partial class HudScene
     public bool ItemRemakeCallScripted(params object[] call)
     {
         if (!ItemRemakeOpenScripted()) return false;
-        itemRemakeMovie.Player.External?.Invoke(itemRemakeMovie.Host.Id, call);
+        if (itemRemake.Native != null) itemRemake.OnCallback(call[0] as string, call[1..]);
+        else itemRemakeMovie.Player.External?.Invoke(itemRemakeMovie.Host.Id, call);
         return true;
     }
 

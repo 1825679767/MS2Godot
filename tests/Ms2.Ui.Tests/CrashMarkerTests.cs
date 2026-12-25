@@ -44,6 +44,33 @@ public class CrashMarkerTests
         Assert.That(CrashMarker.Begin(dir, 300, 9900, None), Is.False, "reported once");
     }
 
+    /// <summary>Android's own word on a run that left its marker: closed from the list of apps, or its window destroyed, while it was loading.</summary>
+    [Test]
+    public void ARunThatAndroidEndedIsNotReportedButACrashIs()
+    {
+        bool Reported(int reason, int status)
+        {
+            CrashMarker.Begin(dir, 100, 5000, None);
+            Assert.That(CrashMarker.Begin(dir, 200, 9000, None, out var runs), Is.True);
+            CrashMarker.End(dir, 200);
+            bool left = CrashMarker.DropPlanned(runs, r => r == new CrashMarker.CrashedRun(100, 5000) ? (reason, status) : null);
+            Assert.That(runs, Has.Count.EqualTo(left ? 1 : 0));
+            return left;
+        }
+        foreach (int reason in new[] { 8, 10, 11, 15, 16 }) Assert.That(Reported(reason, 0), Is.False, $"reason {reason}: the player or the system ended it");
+        Assert.That(Reported(2, 9), Is.False, "the engine's own end with its window");
+        foreach (var (reason, status) in new[] { (4, 0), (5, 11), (5, 6), (6, 0), (2, 11), (1, 1), (3, 0), (0, 0) })
+            Assert.That(Reported(reason, status), Is.True, $"reason {reason}, status {status}: no plan");
+    }
+
+    [Test]
+    public void ARunAndroidKnowsNothingOfIsReported()
+    {
+        var runs = new System.Collections.Generic.List<CrashMarker.CrashedRun> { new(100, 5000), new(0, 0), new(300, 0) };
+        Assert.That(CrashMarker.DropPlanned(runs, r => r.Pid == 100 ? null : (10, 0)), Is.True, "nothing known, or no run to ask for");
+        Assert.That(runs, Has.Count.EqualTo(3));
+    }
+
     [Test]
     public void AnotherCopyStillRunningIsNotACrashButAReusedIdIs()
     {
