@@ -22,13 +22,15 @@ public partial class HudScene
     // the windows that can have the focus now, and those of the frame before
     readonly List<IPadWindow> padWindows = new(), padWindowsBefore = new();
     IPadWindow padFocusReturn;      // the window a question took the focus from
+    // the window that gave its mark up for a page of the original's, which takes only the pad's cursor, and whether that is open still
+    (IPadWindow Window, System.Func<bool> Open) padFocusAside;
     MovieDialog padFocusMovie;      // the dialog of the focused window
     bool padInUse, padFocusResting;
     Vector2I padFocusMouse;
     Func<string, Texture2D> padFocusImage;
 
     /// <summary>The device of the keys the pad's buttons send (<see cref="SendPadKey"/>): they are no use of the keyboard.</summary>
-    const int PadKeyDevice = 0x70616400;
+    internal const int PadKeyDevice = 0x70616400;
 
     /// <summary>The focus of the pad, for the checks.</summary>
     internal PadFocus PadWindowFocus => padFocus;
@@ -75,7 +77,7 @@ public partial class HudScene
         {
             if (padFocus.Shown) { HidePadFocus(); padFocusResting = true; }
             pad.WindowFocus = false;
-            if (!pad.Present) { padFocus.Leave(); padWindows.Clear(); }
+            if (!pad.Present) { padFocus.Leave(); padWindows.Clear(); padFocusAside = default; }
             return;
         }
         // the mouse over a box does not come through the scene
@@ -136,6 +138,13 @@ public partial class HudScene
             if (w.TakesAll) question = w;
             else if (w.EntersByItself && !padWindowsBefore.Contains(w)) opened = w;
         }
+        if (padFocusAside.Window != null && question == null && !padFocusAside.Open())
+        {
+            // the page is gone: back to where the mark was, unless the player or a new window has it elsewhere
+            var back = padFocusAside.Window;
+            padFocusAside = default;
+            if (padFocus.Window == null && opened == null && padWindows.Contains(back)) { padFocus.Enter(back, padInUse); return; }
+        }
         var now = padFocus.Window;
         if (question != null)
         {
@@ -153,6 +162,17 @@ public partial class HudScene
             padFocusReturn = null;
             padFocus.Enter(to, padFocus.Shown);
         }
+    }
+
+    /// <summary>A page without places for the pad opened from the focused window: that keeps neither the mark nor its tooltip over the
+    /// page, and has the mark back at its old place when the page closes.</summary>
+    internal void PadFocusAside(System.Func<bool> open)
+    {
+        if (padFocus.Window is not { TakesAll: false } window) return;
+        padFocusAside = (window, open);
+        padFocus.Leave();
+        PadInput.Shared.WindowFocus = false;
+        SyncPadFocusView();
     }
 
     IPadWindow LastPadWindow()
@@ -215,6 +235,7 @@ public partial class HudScene
         padFocus.Leave();
         padWindows.Clear();
         padFocusReturn = padFocusRound = null;
+        padFocusAside = default;
         padFocusResting = false;
         PadInput.Shared.WindowFocus = false;
         SyncPadFocusView();

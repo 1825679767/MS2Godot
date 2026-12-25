@@ -309,6 +309,30 @@ public partial class PadWindowsDriver : Node
         await Closed("the friends window");
     }
 
+    /// <summary>A page of the original's opened from the bag (the enchant button's choice, which needs a session): the mark and the tooltip are
+    /// gone while it is open and back at the same slot after it, but not when another window has the mark by then.</summary>
+    async Task Beside()
+    {
+        var at = Focus.At;
+        bool open = true;
+        hud.PadFocusAside(() => open);
+        await Seconds(0.5);
+        Check(Focus.Window == null && View is not { Visible: true }, "a page over the bag has no mark beside it: " + Where);
+        open = false;
+        await Seconds(0.5);
+        Check(In<BagWindowHost>() && Focus.At.Is(at.Kind, at.Index), $"the page closed, the mark is back at {at.Kind}.{at.Index}: {Where}");
+        open = true;
+        hud.PadFocusAside(() => open);
+        await Press(JoyButton.RightStick);
+        Check(In<BagWindowHost>(), "the player can have it back before that: " + Where);
+        await Press(Right);
+        var moved = Focus.At;
+        open = false;
+        await Seconds(0.3);
+        Check(In<BagWindowHost>() && Focus.At.Is(moved.Kind, moved.Index), "and it stays where the player went: " + Where);
+        await Press(Left);
+    }
+
     async Task Bag()
     {
         await Press(Right);
@@ -325,6 +349,7 @@ public partial class PadWindowsDriver : Node
         await Shot("bag-list");
         await Press(East);
         Check(!Focus.Menu.Open && In<BagWindowHost>(), "cancel closes the list only: " + Where);
+        await Beside();
         await Press(West, Down, Right);
         Check(Focus.Lifted != null, "an item is carried");
         await Shot("bag-carried");
