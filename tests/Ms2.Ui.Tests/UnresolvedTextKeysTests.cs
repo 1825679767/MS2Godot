@@ -117,7 +117,7 @@ public class UnresolvedTextKeysTests
                 string entry = $"string/{lang}/{file}.xml";
                 if (!packs.Exists("Xml", entry)) continue;
                 foreach (var r in Ms2.Formats.Text.XmlRows.Elements(packs.Read("Xml", entry), "key"))
-                    if (long.TryParse(r.GetAttribute("id"), out long id) && seen.Add(id))
+                    if (long.TryParse(r["id"], out long id) && seen.Add(id))
                     {
                         ids++;
                         if (GameStrings.IsUntranslated(table.Words.Get(t, id))) left.Add($"{file} {id}={table.Words.Get(t, id)}");

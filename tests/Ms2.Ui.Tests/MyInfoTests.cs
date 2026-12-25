@@ -443,51 +443,36 @@ public partial class MyInfoTests
     [GameData]
     public void TheAvatarIgnoresCoolDownKeepEffectsOfTheCachedBuffTable()
     {
-        // the table the game reads is the per-install cache: a keep effect with a cool down is not continuous
-        // (additionalcli_1.cpp:598-611), so it does not mark the avatar, and one without does; the cache has to hold the
-        // cool down for that
-        var dir = Path.Combine(Path.GetTempPath(), "ms2-myinfo-additional-" + Guid.NewGuid().ToString("N"));
-        var path = Path.Combine(dir, Ms2.Ui.Skills.AdditionalCache.FileName("test"));
-        var keep = GameTables.AdditionalCacheOf;
-        try
-        {
-            var ids = new GameTables(Packs(), "en").Additional.LoadAll().Select(a => a.Id).ToList();
-            Ms2.Ui.Skills.AdditionalCache.Build(Packs(), path);
-            GameTables.AdditionalCacheOf = _ => path;
-            var table = new GameTables(Packs(), "en").Additional;
-            Ms2.Ui.Skills.AdditionalLevelData cool = null, plain = null;
-            uint coolId = 0, plainId = 0;
-            foreach (var id in ids)
-                foreach (var l in table.GetAdditional(id)?.Levels ?? new())
-                {
-                    if (string.IsNullOrEmpty(l.KeepEffect) || l.DurationTick > 0) continue;
-                    if (l.CoolDownTime > 0f) { if (cool == null) { cool = l; coolId = id; } }
-                    else if (plain == null) { plain = l; plainId = id; }
-                }
-            Assert.That(cool, Is.Not.Null, "the cached table holds keep effects with a cool down");
-            Assert.That(plain, Is.Not.Null, "the cached table holds continuous keep effects");
+        // a keep effect with a cool down is not continuous (additionalcli_1.cpp:598-611), so it does not mark the avatar, and one
+        // without does
+        var table = new GameTables(Packs(), "en").Additional;
+        var ids = table.LoadAll().Select(a => a.Id).ToList();
+        Ms2.Ui.Skills.AdditionalLevelData cool = null, plain = null;
+        uint coolId = 0, plainId = 0;
+        foreach (var id in ids)
+            foreach (var l in table.GetAdditional(id)?.Levels ?? new())
+            {
+                if (string.IsNullOrEmpty(l.KeepEffect) || l.DurationTick > 0) continue;
+                if (l.CoolDownTime > 0f) { if (cool == null) { cool = l; coolId = id; } }
+                else if (plain == null) { plain = l; plainId = id; }
+            }
+        Assert.That(cool, Is.Not.Null, "the table holds keep effects with a cool down");
+        Assert.That(plain, Is.Not.Null, "the table holds continuous keep effects");
 
-            var (_, c, _, errors) = Load();
-            Assert.That(errors, Is.Empty);
-            int marks = 0;
-            c.AvatarBuffsDirty += () => marks++;
-            var buffs = new Ms2.Ui.Skills.AdditionalBuffList((id, lv) => table.GetLevel(id, lv));
-            BuffPacket Add(int key, uint id, ushort lv) => new(BuffPacket.Add, 5, key, 5, 0, new BuffState(0, 1000, id, lv, 1, 1), 0);
-            Assert.That(buffs.Add(Add(1, coolId, cool.Level)) && buffs.Add(Add(2, plainId, plain.Level)), Is.True);
+        var (_, c, _, errors) = Load();
+        Assert.That(errors, Is.Empty);
+        int marks = 0;
+        c.AvatarBuffsDirty += () => marks++;
+        var buffs = new Ms2.Ui.Skills.AdditionalBuffList((id, lv) => table.GetLevel(id, lv));
+        BuffPacket Add(int key, uint id, ushort lv) => new(BuffPacket.Add, 5, key, 5, 0, new BuffState(0, 1000, id, lv, 1, 1), 0);
+        Assert.That(buffs.Add(Add(1, coolId, cool.Level)) && buffs.Add(Add(2, plainId, plain.Level)), Is.True);
 
-            c.OnBuffChanged(buffs.Find(1));
-            c.MarkChanged(0); c.Process(0); c.Process(2000);
-            Assert.That(marks, Is.EqualTo(0), "a keep effect with a cool down");
-            c.OnBuffChanged(buffs.Find(2));
-            c.MarkChanged(3000); c.Process(3000); c.Process(5000);
-            Assert.That(marks, Is.EqualTo(1), "a continuous keep effect");
-        }
-        finally
-        {
-            GameTables.AdditionalCacheOf = keep;
-            if (File.Exists(path)) File.Delete(path);
-            if (Directory.Exists(dir)) Directory.Delete(dir);
-        }
+        c.OnBuffChanged(buffs.Find(1));
+        c.MarkChanged(0); c.Process(0); c.Process(2000);
+        Assert.That(marks, Is.EqualTo(0), "a keep effect with a cool down");
+        c.OnBuffChanged(buffs.Find(2));
+        c.MarkChanged(3000); c.Process(3000); c.Process(5000);
+        Assert.That(marks, Is.EqualTo(1), "a continuous keep effect");
     }
 
     [Test]

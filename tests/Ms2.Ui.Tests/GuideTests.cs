@@ -48,7 +48,7 @@ public class GuideTests
     {
         var root = XElement.Parse(xml);
         var table = new GuideTable();
-        table.Files.Add(new GuideTableFile("table/test.xml", root.Elements("event").ToList()));
+        table.Files.Add(new GuideTableFile("table/test.xml", root.Elements("event").Nodes()));
         var g = new GuideManager(world);
         g.Load(table);
         return g;
@@ -413,7 +413,7 @@ public class GuideTests
         Assert.That(CountIn(t, "guide_tutorial_100.xml"), Is.GreaterThan(0));
         Assert.That(t.Files.Any(f => f.Path.Contains("guide_sample", StringComparison.OrdinalIgnoreCase)), Is.False);
 
-        int Sections(string name) => t.Events.Count(e => e.Element(name) != null);
+        int Sections(string name) => t.Events.Count(e => e.Element(name).Exists);
         Assert.That(Sections("open"), Is.GreaterThan(0));
         Assert.That(Sections("close"), Is.GreaterThan(0));
         Assert.That(Sections("openAction"), Is.GreaterThan(0));
@@ -463,7 +463,7 @@ public class GuideTests
                 <openAction><action type="limit" limit="ItemPutOn" /></openAction>
               </event>
             </ms2>
-            """).Elements("event").ToList()));
+            """).Elements("event").Nodes()));
         g.Load(table);
         Assert.That(g.LoadErrors, Is.Empty);
         w.Time = 1300; g.Tick();
@@ -513,7 +513,7 @@ public class GuideTests
                 </close>
               </event>
             </ms2>
-            """).Elements("event").ToList()));
+            """).Elements("event").Nodes()));
         g.Load(table);
         Assert.That(g.LoadErrors, Is.Empty);
         w.Time = 1300; g.Tick();
@@ -610,7 +610,7 @@ public class GuideTests
                 </close>
               </event>
             </ms2>
-            """).Elements("event").ToList()));
+            """).Elements("event").Nodes()));
         g.Load(table);
         w.Time = 1300; g.Tick();
         g.AddTrigger(GuideTrigger.ShopOpen, 7);
@@ -707,7 +707,7 @@ public class GuideTests
                 <openAction><action type="ServerTriggerEvent" eventID="251" /></openAction>
               </event>
             </ms2>
-            """).Elements("event").ToList()));
+            """).Elements("event").Nodes()));
         g.Load(table);
         Assert.That(g.LoadErrors, Is.Empty);
         g.SetInitialState();

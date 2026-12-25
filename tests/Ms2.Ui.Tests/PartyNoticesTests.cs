@@ -336,9 +336,9 @@ public class PartyNoticesTests
             if (!packs.Exists("Xml", path)) continue;
             foreach (var r in Ms2.Formats.Text.XmlRows.Elements(packs.Read("Xml", path), "key"))
             {
-                if (r.GetAttribute("id") is not { } id || !wanted.Contains(id)) continue;
+                if (r["id"] is not { } id || !wanted.Contains(id)) continue;
                 seen.Add(id);
-                if (FeatureElements.IsAvailable(packs, r.GetAttribute("locale") ?? "", r.GetAttribute("feature") ?? "")) available.Add(id);
+                if (FeatureElements.IsAvailable(packs, r["locale"] ?? "", r["feature"] ?? "")) available.Add(id);
             }
         }
         seen.ExceptWith(available);

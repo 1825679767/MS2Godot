@@ -1,5 +1,5 @@
+using Ms2.Formats.Text;
 using System.Globalization;
-using System.Xml.Linq;
 
 namespace Ms2.Quest;
 
@@ -83,13 +83,13 @@ public sealed class QuestCondition
     /// tinyxmlhelper.cpp:57-63) when it reads a number, so a condition without a value, or with an empty one, has goal 1: one
     /// interact, talk or kill completes it (<see cref="FieldMissions.Goal"/>).
     /// </summary>
-    public static QuestCondition Load(XElement e)
+    public static QuestCondition Load(TableXml.Node e)
     {
-        int type = ConditionTypes.FromName((string)e.Attribute("type") ?? "");
+        int type = ConditionTypes.FromName(e["type"] ?? "");
         if (type == 0) return null;
         var c = new QuestCondition { Type = type };
-        c.Goal = FieldMissions.Goal((string)e.Attribute("value"));
-        string code = (string)e.Attribute("code") ?? "", target = (string)e.Attribute("target") ?? "";
+        c.Goal = FieldMissions.Goal(e["value"]);
+        string code = e["code"] ?? "", target = e["target"] ?? "";
         if (code.Length != 0 && code != "0") c.Code = ConditionParam.Parse(code);
         if (target.Length != 0 && target != "0") c.Target = ConditionParam.Parse(target);
         return c;
@@ -104,15 +104,15 @@ public sealed class QuestDescription
     public int[] Counts = Array.Empty<int>();
 
     /// <summary>FUN_1416e4590's read of one &lt;quest&gt; row.</summary>
-    public static QuestDescription Read(XElement q) => new()
+    public static QuestDescription Read(TableXml.Node q) => new()
     {
-        Name = (string)q.Attribute("name") ?? "",
-        Summary = (string)q.Attribute("name") ?? "",
-        Desc = ((string)q.Attribute("desc") ?? "").Replace("\\n", "\n"),
-        Complete = ((string)q.Attribute("complete") ?? "").Replace("\\n", "\n"),
-        DescFameUI = ((string)q.Attribute("descFameUI") ?? "").Replace("\\n", "\n"),
-        Manual = FieldMissions.Tokens((string)q.Attribute("manual"), "|").Select(s => s.TrimEnd()).ToArray(),
-        Counts = FieldMissions.Tokens((string)q.Attribute("count"), "|").Select(FieldMissions.Int).ToArray(),
+        Name = q["name"] ?? "",
+        Summary = q["name"] ?? "",
+        Desc = (q["desc"] ?? "").Replace("\\n", "\n"),
+        Complete = (q["complete"] ?? "").Replace("\\n", "\n"),
+        DescFameUI = (q["descFameUI"] ?? "").Replace("\\n", "\n"),
+        Manual = FieldMissions.Tokens(q["manual"], "|").Select(s => s.TrimEnd()).ToArray(),
+        Counts = FieldMissions.Tokens(q["count"], "|").Select(FieldMissions.Int).ToArray(),
     };
 
     /// <summary>The text fields an untranslated marker (GameStrings.IsUntranslated) can stand in for.</summary>

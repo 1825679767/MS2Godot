@@ -120,7 +120,7 @@ public class LobbyMapBirthdayFieldTests
         int id = FeatureElements.Constants(packs).Int("BirthdayFieldID", 19);
         var x = packs.Exists("Xml", "table/fielddata.xml") ? Ms2.Formats.Text.PackXml.Parse(packs.Read("Xml", "table/fielddata.xml")) : Ms2.Formats.World.FieldData.Document(packs);
         var fd = x?.Root.Elements("fieldData").FirstOrDefault(e => (int?)e.Attribute("id") == id);
-        string block = (string)Ms2.Formats.World.FieldData.SelectedEnvironment(packs, fd)?.Element("xblock")?.Attribute("name");
+        string block = (string)Ms2.Ui.FeatureElements.SelectEnvironment(packs, fd)?.Element("xblock")?.Attribute("name");
         TestContext.Out.WriteLine($"{variable}: BirthdayFieldID {id}, row {fd != null}, xblock {block ?? "(none)"}");
         Assert.That(fd, Is.Not.Null, $"no field row {id}");
         Assert.That(!string.IsNullOrEmpty(block), Is.EqualTo(hasBlock), $"field {id} block {block}");

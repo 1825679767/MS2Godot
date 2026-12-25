@@ -34,17 +34,24 @@ public static class XmlRows
     });
 
     /// <summary>
-    /// Each element named <paramref name="name"/> (no namespace) in document order: at any depth, as
-    /// Descendants(name), or with <paramref name="rootChildren"/> only the root's children, as Root.Elements(name). The
-    /// reader stands on the element's start tag; read its attributes with GetAttribute (null for a missing one, as the
-    /// string cast of a missing XAttribute). The reader must not be moved by the caller.
+    /// Each element named <paramref name="name"/> in document order: at any depth, as Descendants(name), or with
+    /// <paramref name="rootChildren"/> only the root's children, as Root.Elements(name). From the file's bytes
+    /// (<see cref="TableXml"/>); a node is good until the next one is asked for.
     /// </summary>
-    public static IEnumerable<XmlReader> Elements(byte[] data, string name, bool rootChildren = false)
+    public static IEnumerable<TableXml.Node> Elements(byte[] data, string name, bool rootChildren = false) => Elements(TableXml.Read(data), name, rootChildren);
+
+    /// <summary>The same of a pack's file.</summary>
+    public static IEnumerable<TableXml.Node> Elements(Pack.PackSet packs, string archive, string entry, string name, bool rootChildren = false) =>
+        Elements(TableXml.Read(packs, archive, entry), name, rootChildren);
+
+    static IEnumerable<TableXml.Node> Elements(TableXml x, string name, bool rootChildren)
     {
-        using var r = Open(data);
-        string atom = r.NameTable.Add(name);
-        while (r.Read())
-            if (r.NodeType == XmlNodeType.Element && (object)r.LocalName == atom && r.NamespaceURI.Length == 0 && (!rootChildren || r.Depth == 1))
-                yield return r;
+        using (x)
+        {
+            if (rootChildren) foreach (var e in x.Root.Elements(name)) yield return e;
+            else
+                for (int i = 0; i < x.ItemCount; i++)
+                    if (x.At(i) is { Exists: true } e && e.Is(name)) yield return e;
+        }
     }
 }

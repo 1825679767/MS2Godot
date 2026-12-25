@@ -1,5 +1,6 @@
 using System.Xml.Linq;
 using Ms2.Formats.Pack;
+using Ms2.Formats.Text;
 using Ms2.Ui.Skills;
 using NUnit.Framework;
 
@@ -10,7 +11,7 @@ namespace Ms2.Ui.Tests;
 [DataFixture]
 public class Gms2JobTableTests
 {
-    static List<XElement> All(XElement p, string c, string k) => p.Elements(c).ToList();
+    static List<TableXml.Node> All(TableXml.Node p, string c, string k) => p.Elements(c).ToList();
 
     const string Job = @"<ms2><job code=""010"" startField=""52000065"">
   <skills>
