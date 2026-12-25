@@ -1737,7 +1737,7 @@ public static class Settings
             var file = SettingsFile.Open();
             var cfg = file.Config;
             cfg.SetValue("render", "ui_scale", pct);
-            var err = file.Save();
+            var err = file.Save(quiet: true);
             if (err != Error.Ok) GD.PushWarning($"options: {UserConfig} first-run ui_scale not saved ({err})");
         }
         GD.Print($"options: first-run UI scale {pct}% for {displayWidth}x{displayHeight} (dpi {osScale:F2})");

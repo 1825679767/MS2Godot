@@ -28,7 +28,7 @@ public partial class HudScene
         ChatLog.OpenSuperChatDialog = () => OpenSelectSuperWorldChat(live);
         // FUN_141a12380's boxes: the account's confirm switches, SaveGameSettings, the box queue and the bag's selected item
         ChatLog.Community = () => GameOptions.AccountCommunity;
-        ChatLog.SaveCommunity = GameOptions.Save;
+        ChatLog.SaveCommunity = () => GameOptions.Save();
         ChatLog.RegionJp = () => GameOptions.RegionIndex == 1;
         ChatLog.ShowBox = MessageBoxQueue.Show;
         ChatLog.SuperChatBagItem = () => live.OwnSuperChatId is var id and not 0 && live.FirstItemUid(id) is var uid and not 0 ? OwnItemByUid(uid) : null;

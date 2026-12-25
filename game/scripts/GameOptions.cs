@@ -199,7 +199,7 @@ public static class GameOptions
             learningQuest.Value = GameOption.CharacterFlag.LearningQuestDefault(Ms2Godot.Flow.Session.Chosen?.User?.CreationTime ?? long.MaxValue,
                 Ms2.Net.MsTime.CalcZoneOffset);
             learningQuest.Save(characterDoc);
-            WriteCharacterFile();
+            WriteCharacterFile(quiet: true);
         }
     }
 
@@ -222,6 +222,7 @@ public static class GameOptions
 
     static void DeleteOutdated(string path)
     {
+        if (CheckProfile.Refuses(path, quiet: true)) return;
         try { if (System.IO.File.Exists(path)) System.IO.File.Delete(path); }
         catch (Exception ex) when (ex is System.IO.IOException or UnauthorizedAccessException) { GD.PushWarning("options: " + ex.Message); }
     }
@@ -251,15 +252,16 @@ public static class GameOptions
         WriteCharacterFile();
     }
 
-    static void WriteCharacterFile()
+    static void WriteCharacterFile(bool quiet = false)
     {
         GameOption.SetOptionVersion(characterDoc);
-        Write(characterPath, characterDoc);
+        Write(characterPath, characterDoc, quiet);
     }
 
-    static void Write(string path, XDocument d)
+    static void Write(string path, XDocument d, bool quiet = false)
     {
         if (path == null) { GD.Print("options: no character chosen or its file could not be read, so the file is not written"); return; }
+        if (CheckProfile.Refuses(path, quiet)) return;
         try { GameOption.WriteFile(path, d); }
         catch (Exception ex) when (ex is System.IO.IOException or UnauthorizedAccessException) { GD.PushWarning("options: " + ex.Message); }
     }
@@ -462,8 +464,9 @@ public static class GameOptions
 
     /// <summary>Adds a pick to the file. A file that is there but cannot be read is left alone: written over, it would keep
     /// this pick only.</summary>
-    static void RecordPick(int regionIndex, int lang)
+    static void RecordPick(int regionIndex, int lang, bool quiet = false)
     {
+        if (CheckProfile.Refuses(PickFile, quiet)) return;
         try
         {
             var picks = ReadPickFile();
@@ -602,8 +605,9 @@ public static class GameOptions
     };
 
     /// <summary>SaveGameSettings: the blocks into the kept documents (the community request switches into the account
-    /// one), the version, then both files (gameoption.cpp:1852-1875).</summary>
-    public static void Save()
+    /// one), the version, then both files (gameoption.cpp:1852-1875). <paramref name="quiet"/>: the game's own save at a start
+    /// (<see cref="CheckProfile"/>).</summary>
+    public static void Save(bool quiet = false)
     {
         var o = Current;
         EnsureCharacter();
@@ -615,11 +619,11 @@ public static class GameOptions
         finally { (g.ScreenMode, g.ResolutionIndex, g.Width, g.Height) = shown; }
         accountCommunity.Save(accountDoc);
         GameOption.SetOptionVersion(accountDoc);
-        WriteGameFile();
+        WriteGameFile(quiet);
         // the Language tab's change is this data set's pick from now on (not while the pick is still to be asked or --language rules)
         if (!askLanguage && !languageFromArgument && Array.IndexOf(offered, o.LanguageOption.LanguageIndex) >= 0)
-            RecordPick(region, o.LanguageOption.LanguageIndex);
-        Write(accountPath, accountDoc);
+            RecordPick(region, o.LanguageOption.LanguageIndex, quiet);
+        Write(accountPath, accountDoc, quiet);
         StartupDisplay.Write(g);
     }
 
@@ -697,7 +701,7 @@ public static class GameOptions
 
     static bool fileUnread;   // GameOption.xml is there but could not be read at the last load: it is not written over
 
-    static void WriteGameFile()
+    static void WriteGameFile(bool quiet = false)
     {
         if (fileUnread) { GD.PushWarning("options: GameOption.xml could not be read, so it is not written"); return; }
         try { GameOption.WriteFile(FilePath, doc); FromDefault = false; }
