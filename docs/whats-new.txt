@@ -15,6 +15,8 @@ en: On phones the red notices, the other short messages and the name of a map ar
 ko: \uD734\uB300\uD3F0\uC5D0\uC11C \uBE68\uAC04 \uC548\uB0B4 \uBB38\uAD6C\uC640 \uB2E4\uB978 \uC9E7\uC740 \uBA54\uC2DC\uC9C0, \uB9F5 \uC774\uB984\uC774 \uC77D\uAE30 \uC26C\uC6B4 \uD06C\uAE30\uB85C \uB098\uC624\uACE0 \uCC3D\uC774\uB098 \uD0A4\uBCF4\uB4DC\uC5D0 \uAC00\uB824\uC9C0\uC9C0 \uC54A\uC2B5\uB2C8\uB2E4.
 en: The last step of the first start on a phone shows how far it is, and the mail and map pages are now in all eight languages.
 ko: \uD734\uB300\uD3F0\uC5D0\uC11C \uCCAB \uC2E4\uD589\uC758 \uB9C8\uC9C0\uB9C9 \uB2E8\uACC4\uAC00 \uC9C4\uD589 \uC815\uB3C4\uB97C \uBCF4\uC5EC \uC8FC\uACE0, \uC6B0\uD3B8\uACFC \uC9C0\uB3C4 \uD654\uBA74\uC774 \uC5EC\uB35F \uAC1C \uC5B8\uC5B4\uB85C \uBAA8\uB450 \uB098\uC635\uB2C8\uB2E4.
+en: The short help for the controls on phones and the line about the interface size on the first start are in all eight languages.
+ko: \uD734\uB300\uD3F0 \uC870\uC791 \uB3C4\uC6C0\uB9D0\uACFC \uCCAB \uC2E4\uD589 \uB54C \uB098\uC624\uB294 UI \uD06C\uAE30 \uC548\uB0B4\uAC00 \uC5EC\uB35F \uAC1C \uC5B8\uC5B4\uB85C \uBAA8\uB450 \uB098\uC635\uB2C8\uB2E4.
 
 [2026-12-25.3]
 en: When a trade starts, an open shop, Meret Market or bank window closes.

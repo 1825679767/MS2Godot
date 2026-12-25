@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using System.Reflection;
 using Godot;
 using Ms2.Avm2;
@@ -375,6 +376,7 @@ public partial class MinimapAndScaleDriver : Node
         if (banner != null && curLayer != null && banner.Layer >= curLayer.Layer)
             Fail($"FirstRunScaleBanner layer ({banner.Layer}) must be below MouseCursorLayer ({curLayer.Layer})");
         Shot("p15_scale_after_150_banner");
+        if (banner != null) await CheckBannerTexts(banner);
 
         // LOW-3: ClickKeep dismisses banner, persists 150% in settings.cfg, and blocks re-suggestion
         banner?.ClickKeep();
@@ -403,6 +405,35 @@ public partial class MinimapAndScaleDriver : Node
         int second = Settings.ApplyFirstRunUiScale(3840, 2160, 1.0f, hasGameOptionFile: false, persist: true);
         if (second != 0 || Settings.UiScale != 100)
             Fail($"existing settings.cfg was overwritten on second run: {second}");
+    }
+
+    /// <summary>The banner's texts are the ones of the player's language, also of one chosen while it is up, and stay in the window.</summary>
+    async System.Threading.Tasks.Task CheckBannerTexts(FirstRunScaleBanner banner)
+    {
+        int was = GameOptions.Language;
+        var packs = Ms2.Formats.Pack.PackSet.Shared(Settings.DataDir);
+        var offered = typeof(GameOptions).GetField("offered", BindingFlags.Static | BindingFlags.NonPublic);
+        var ask = typeof(GameOptions).GetField("askLanguage", BindingFlags.Static | BindingFlags.NonPublic);
+        var before = (offered.GetValue(null), ask.GetValue(null));
+        ask.SetValue(null, false);
+        // the languages with texts in the data, not only the ones its region offers
+        offered.SetValue(null, Enumerable.Range(0, 8).Where(
+            l => packs.List("Xml").Any(e => e.StartsWith($"string/{Ms2.Formats.Options.GameOptionLocale.StringDirectory(l)}/korflash.xml", StringComparison.OrdinalIgnoreCase))).ToArray());
+        foreach (int language in (int[])offered.GetValue(null))
+        {
+            if (!GameOptions.SwitchLanguageNow(language)) { Fail($"the language {language} is not used"); continue; }
+            await Frames(3);
+            var words = UiAssets.Shared(packs);
+            string said = string.Join(" | ", banner.Texts);
+            GD.Print($"first-run banner language {language}: {banner.Box} {said}");
+            if (said.Contains('$') || said.Contains('{') || !said.Contains("150") || banner.Texts[1] != words.Str("$s_ms2godot_scale_keep")) Fail($"banner in language {language}: {said}");
+            if (!GetViewport().GetVisibleRect().Encloses(banner.Box)) Fail($"banner in language {language}: {banner.Box} is not whole in the window");
+            Shot($"p15_scale_banner_{language}");
+        }
+        GameOptions.SwitchLanguageNow(was);
+        offered.SetValue(null, before.Item1);
+        ask.SetValue(null, before.Item2);
+        await Frames(3);
     }
 
     static AsTextField FindLinkField(AsDisplayObject o)

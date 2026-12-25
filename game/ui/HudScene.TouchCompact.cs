@@ -30,12 +30,10 @@ public partial class HudScene
     /// <summary>Stage units: the help stands under the boss bar's place, or in it.</summary>
     const float TouchHelpTop = 145f;
 
-    static readonly string[] TouchHelpLines =
-    {
-        "Flick along the skills to turn the page.",
-        "Hold the potion button for the second item.",
-        "Tap the menu icon for everything else.",
-    };
+    /// <summary>The lines of the help, in the language of the HUD; one array, so that they are measured once.</summary>
+    string[] TouchHelpLines => touchHelpLines ??=
+        [assets.Str("$s_ms2godot_touch_help_page"), assets.Str("$s_ms2godot_touch_help_potion"), assets.Str("$s_ms2godot_touch_help_menu")];
+    string[] touchHelpLines;
 
     TouchOpen touchOpen;
     readonly CompactSpot[] touchSpots = new CompactSpot[TouchFingers];

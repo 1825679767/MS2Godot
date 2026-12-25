@@ -630,6 +630,14 @@ public sealed class GameStrings
         ["$s_ms2godot_guide_tap_menu"] = "Tap menu",
         ["$s_ms2godot_touch_main"] = "Main action",
         ["$s_ms2godot_touch_other"] = "Other action",
+        // the help shown once with the controls of a phone, a line each
+        ["$s_ms2godot_touch_help_page"] = "Flick along the skills to turn the page.",
+        ["$s_ms2godot_touch_help_potion"] = "Hold the potion button for the second item.",
+        ["$s_ms2godot_touch_help_menu"] = "Tap the menu icon for everything else.",
+        // the line on the first start on a large screen: {1} and {2} are the client's own names of the options and of their page
+        ["$s_ms2godot_scale_set"] = "UI scale set to {0}% for your display ({1} -> {2}).",
+        ["$s_ms2godot_scale_keep"] = "Keep",
+        ["$s_ms2godot_scale_classic"] = "Use 100%",
         ["$s_ms2godot_quest_track"] = "Track",
         ["$s_ms2godot_quest_tracked"] = "Tracked",
         ["$s_ms2godot_quest_always_tracked"] = "This quest is always tracked",
