@@ -104,6 +104,10 @@ public sealed class CubeCraftState
 
         /// <summary>FUN_1410aa590: m_tPulse.Start(200).</summary>
         public void StartPulse() => Pulses++;
+
+        /// <summary>m_fScale (1 in the ctor, cubecraft_2.cpp:283): the own scale of the cube the craft points at, which it gets
+        /// back when the craft moves on or ends (<see cref="MarkCube"/>).</summary>
+        internal float CubeScale = 1f;
     }
 
     /// <summary>The craft's owner as it reads the local pc. Null while there is no pc to read.</summary>
@@ -239,6 +243,7 @@ public sealed class CubeCraftState
     /// </summary>
     void SetCraft(int craftMode, CubeItemInfo item)
     {
+        if (Current != null) UnmarkCube(Current, Current.Cell);   // FUN_1410a8af0(false), :400-407
         Current = null;
         if (InCubeMode)
         {
@@ -254,7 +259,8 @@ public sealed class CubeCraftState
     /// (GetCellInFrontOfActor with the lift and 1, then GetCellPosition); in cube mode 1 it is the construction guide's cell
     /// (FUN_1410b7ba0 with -200, :355-359, <see cref="GuideCell"/>), unset without a guide. RebuildGuides (:398) then makes the guide through
     /// CreateGuide (:421-464): only for the local owner and craft modes 0, 1 and 2, with the yaw FUN_1410aa6f0 gives it
-    /// (:463). The second FUN_1410aa6f0 when a cube is in the cell (:375-381) gives the same yaw.
+    /// (:463). The second FUN_1410aa6f0 when a cube is in the cell (:375-381) gives the same yaw and marks the cube
+    /// (<see cref="MarkCube"/>).
     /// STILL-OPEN: CreateGuide's m_spItem-&gt;Clear() in craft mode 1 (:439).
     /// </summary>
     void Start(Craft c)
@@ -269,6 +275,7 @@ public sealed class CubeCraftState
             else if (Guide != null) c.Cell = GuideCell(Guide);
         }
         RebuildGuides(c);
+        MarkCube(c);   // :373-380
     }
 
     /// <summary>Unk_PCCubeCraft::RebuildGuides (@0x1410a9cc0, cubecraft_2.cpp:526-532), as far as it is state: the cell's
@@ -307,6 +314,34 @@ public sealed class CubeCraftState
     /// <summary>UISwfEntityManager::FUN_1410af770: the player hid the UI with the hide-UI key (<see cref="MovieLayers.HudHidden"/>);
     /// null for never. The client's own hide of the guide at the key itself is for region CN only.</summary>
     public Func<bool> UiHidden { get; set; }
+
+    /// <summary>CFeatureManager::IsRegionCN: the Chinese client's files. There the cube
+    /// the craft points at is drawn a little smaller (<see cref="MarkCube"/>).</summary>
+    public Func<bool> RegionCn = static () => false;
+
+    /// <summary>The field's cube scales (CCubeMotionManager's scale map); null (or no function) without a field.</summary>
+    public Func<CubeScales> Scales;
+
+    /// <summary>FUN_1410aa6f0's scale (@0x1410aa6f0, cubecraft_2.cpp:896-913) on the cube at the craft's cell once the craft points
+    /// at it, region CN with the guide shown: its scale is kept (the end of a blend in flight, :901-904) and it blends to 0.05
+    /// less.</summary>
+    void MarkCube(Craft c)
+    {
+        if (!RegionCn() || !c.HasGuide || Owner?.Cubes is not { } cubes || Scales?.Invoke() is not { } scales) return;
+        int key = CubeCell.Key(c.Cell);
+        if (!cubes.HasCubeAtKey(key)) return;
+        c.CubeScale = scales.TryTarget(key, out float to) ? to : scales.Of(key);
+        if (c.GuideVisible) scales.Add(key, c.CubeScale - 0.05f);
+    }
+
+    /// <summary>The cube at <paramref name="cell"/>, which the craft no longer points at, blends back to its own scale (:873-883,
+    /// and the craft's end :400-407).</summary>
+    void UnmarkCube(Craft c, Vector3 cell)
+    {
+        if (!RegionCn() || Owner?.Cubes is not { } cubes || Scales?.Invoke() is not { } scales) return;
+        int key = CubeCell.Key(cell);
+        if (cubes.HasCubeAtKey(key) && (scales.TryTarget(key, out _) || scales.Of(key) != c.CubeScale)) scales.Add(key, c.CubeScale);
+    }
 
     /// <summary>FUN_1410aa6f0's SetGuideVisible(true) (cubecraft_2.cpp:892-894, :917-919), on both of its paths only while the UI is
     /// not hidden: a guide a placement hid stays hidden on the next cell in a picture without the UI.</summary>
@@ -918,9 +953,11 @@ public sealed class CubeCraftState
         CheckCell(c);
         if (oldCheck != c.Check) CreateGuide(c);
         if (down == c.Cell) return;
+        if (c.HasGuide) UnmarkCube(c, c.Cell);
         c.Cell = down;                                  // the drawn guide slides there (m_ptLast, m_tSlide.Start(200), :1576-1580: CubeGuide.Slide)
         c.GuideYaw = GuideYawOf(o.TargetYaw);
         ShowGuideOnCell(c);                             // FUN_1410aa6f0 (:883-919) shows the guide on the new cell
+        MarkCube(c);
         if (c.Moved && !c.HoldsLift) UiSound.Play(MoveSound);
         c.Moved = true;
     }

@@ -279,6 +279,8 @@ public partial class LiveSession : Node
         Vibrates.Cells = FieldCubeCells;   // a cube vibrate object's Transparency goes with its cube
         CubeCraft.CurrentItemSelected += CubeSelection.CraftItemSelected;
         CubeCraft.CubeTurning = key => triggerField != null && IsInstanceValid(triggerField) && triggerField.PlacedCubes?.IsTurning(key) == true;   // CCubeMotionManager::FUN_14115b500 (cubecraft_2.cpp:1094-1096)
+        CubeCraft.RegionCn = GameOptions.RegionCn;
+        CubeCraft.Scales = () => triggerField != null && IsInstanceValid(triggerField) ? triggerField.PlacedCubes?.Scales : null;
         Party.BattleRecords = BattleRecords;
         Party.PreloadPlayer += PreloadPlayer;
         WireCashMarket();
