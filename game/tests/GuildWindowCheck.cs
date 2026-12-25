@@ -343,7 +343,7 @@ public partial class GuildWindowDriver : Node
         Check(Window != null, "and the native one after it");
     }
 
-    /// <summary>A pad has no places in this window: its cursor works the tabs, the rows and the buttons, and the question after them.</summary>
+    /// <summary>The pad's mouse cursor works the tabs, the rows and the buttons, and the question after them.</summary>
     async Task Pad()
     {
         await Open("master");
@@ -351,7 +351,9 @@ public partial class GuildWindowDriver : Node
         async Task Press(GuildSpot spot, int index, string what)
         {
             if (Window.PartOf(new(spot, index)) is not { } p) { Check(false, $"pad: {what} is not there"); return; }
-            Check(await PadHand.Click(this, GetWindow().GetFinalTransform() * At(p.X + p.Width / 2, p.Y + p.Height / 2)), $"pad: the cursor reaches {what}");
+            var screen = GetWindow().GetFinalTransform();
+            Vector2 from = screen * At(p.X, p.Y), to = screen * At(p.X + p.Width, p.Y + p.Height);
+            Check(await PadHand.Click(this, (from + to) / 2, (to - from) / 2), $"pad: the cursor reaches {what}");
         }
         int tab = Window.Tabs.TakeWhile(static t => t.Page != GuildPage.Manage).Count();
         await Press(GuildSpot.Tab, tab, "a tab");
