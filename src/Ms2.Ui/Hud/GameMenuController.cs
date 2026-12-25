@@ -1,5 +1,6 @@
 using Ms2.Avm2;
 using Ms2.Avm2.Flash;
+using Ms2.Formats.World;
 
 namespace Ms2.Ui.Hud;
 
@@ -307,6 +308,8 @@ public sealed class GameMenuController : UiController
     void AddEntries()
     {
         var added = new List<int>();
+        keyRows.Clear();
+        keysHidden = TouchWords.On;
         foreach (var item in Table.TopItems())
         {
             var obj = new List<(string, object)> { ("row", item.Row), ("col", item.Col) };
@@ -319,7 +322,9 @@ public sealed class GameMenuController : UiController
                 {
                     var co = new List<(string, object)>();
                     if (!IsVisible(child) || !Fields(child.Id, co)) continue;
-                    Host.Invoke(dp, "push", Host.Obj(co.ToArray()));
+                    var row = Host.Obj(co.ToArray());
+                    if (keyRows.Count > 0 && keyRows[^1].Row == (object)co) keyRows[^1] = keyRows[^1] with { Row = row };
+                    Host.Invoke(dp, "push", row);
                     added.Add(child.Id);
                 }
                 obj.Add(("child", dp));
@@ -400,7 +405,11 @@ public sealed class GameMenuController : UiController
         if (child && def.KeyBind != 0)
         {
             string key = Model.Keys.GetKeyName(Model.Keys.FindKeyByActionAndPriority(def.KeyBind, 0));
-            if (key.Length > 0) tip += " [" + key + "]";
+            if (key.Length > 0)
+            {
+                keyRows.Add((obj, tip, tip + " [" + key + "]"));
+                tip = RowCaption(keyRows[^1]);
+            }
         }
         string name = MenuName(id);
         obj.Add(("name", name));
@@ -411,6 +420,22 @@ public sealed class GameMenuController : UiController
         // button labels" option may force it either way (UiModel.MenuLabelsShown)
         obj.Add(("tooltipName", !Model.MenuLabelsShown() && !child ? "" : tip));
         return true;
+    }
+
+    /// <summary>The submenu rows with a key's name in their caption: their members, then their object in the movie.</summary>
+    readonly List<(object Row, string Name, string WithKey)> keyRows = new();
+    bool keysHidden;
+
+    static string RowCaption(in (object Row, string Name, string WithKey) r) => TouchWords.On ? r.Name : r.WithKey;
+
+    /// <summary>Ours: a finger presses no key, so after one the rows name none. They are changed in place, for the next time a submenu
+    /// opens: the press that switches may be on the menu itself.</summary>
+    void FollowFinger()
+    {
+        if (keysHidden == TouchWords.On) return;
+        keysHidden = TouchWords.On;
+        if (Host?.Entity == null) return;
+        foreach (var r in keyRows) Host.Set(r.Row, "tooltipName", RowCaption(r));
     }
 
     /// <summary>FUN_14193afc0: the entry's name, with "_event" while its m_hasNew says so.</summary>
@@ -602,6 +627,7 @@ public sealed class GameMenuController : UiController
     /// </summary>
     public bool Update()
     {
+        FollowFinger();
         if (!dirty) return false;
         dirty = false;
         RefreshMenu();
@@ -767,7 +793,7 @@ public sealed class GameMenuController : UiController
     /// entry (IsChildMenu).</summary>
     AsTooltip KeyTooltip(int id, string key, int action)
     {
-        string keyName = Model.Keys.GetKeyName(Model.Keys.FindKeyByActionAndPriority(action, 0));
+        string keyName = TouchWords.On ? "" : Model.Keys.GetKeyName(Model.Keys.FindKeyByActionAndPriority(action, 0));
         string bracket = keyName.Length > 0 ? "[" + keyName + "]" : "";
         var tip = AsTooltip.Text(Common(key, bracket));
         if (tip != null && Table.IsChild(id)) tip.SetTooltipAlign(3);
