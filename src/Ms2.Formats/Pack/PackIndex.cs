@@ -2,6 +2,7 @@ using System.Buffers.Binary;
 using System.Globalization;
 using System.Text;
 using Maple2.File.IO;
+using Maple2.File.IO.Crypto;
 using Maple2.File.IO.Crypto.Common;
 using Maple2.File.IO.Crypto.Stream;
 using Ms2.Formats.Cache;
@@ -30,18 +31,18 @@ public static class PackIndex
         public uint EncodedFileSize { get; set; }
         public ulong CompressedFileSize { get; set; }
         public ulong FileSize { get; set; }
-        /// <summary>The part file of a split archive the entry lies in (CMS2FileString m_archive), "" for the archive's own file.</summary>
-        public string Part { get; init; } = "";
+        /// <summary>The name of the part file the entry lies in (<see cref="IsSplit"/>), "" for the archive's own file.</summary>
+        public string Part { get; internal set; } = "";
         public void Encode(BinaryWriter pWriter) => throw new NotSupportedException("an index entry is read only");
 
         public override string ToString() =>
-            $"{Ordinal} {Name} {Version} {(uint)BufferFlag:x8} {FileIndex} {Offset} {EncodedFileSize} {CompressedFileSize} {FileSize}";
+            $"{Ordinal} {Name} {Version} {(uint)BufferFlag:x8} {FileIndex} {Offset} {EncodedFileSize} {CompressedFileSize} {FileSize}{(Part == "" ? "" : " " + Part)}";
     }
 
     /// <summary>The entries the package's reader lists, in its order.</summary>
-    public static Entry[] FromReader(M2dReader r) => FromFiles(r.Files);
+    public static Entry[] FromReader(M2dReader r) => FromFiles(r.Files, split: false);
 
-    static Entry[] FromFiles(IReadOnlyList<PackFileEntry> files)
+    static Entry[] FromFiles(IReadOnlyList<PackFileEntry> files, bool split)
     {
         var list = new Entry[files.Count];
         for (int i = 0; i < list.Length; i++)
@@ -51,7 +52,8 @@ public static class PackIndex
             list[i] = new Entry
             {
                 Name = e.Name.Replace('\\', '/'), Ordinal = i, Version = h.Version, BufferFlag = h.BufferFlag, FileIndex = h.FileIndex,
-                Offset = h.Offset, EncodedFileSize = h.EncodedFileSize, CompressedFileSize = h.CompressedFileSize, FileSize = h.FileSize, Part = e.Hash ?? "",
+                Offset = h.Offset, EncodedFileSize = h.EncodedFileSize, CompressedFileSize = h.CompressedFileSize, FileSize = h.FileSize,
+                Part = split ? e.Hash ?? "" : "",
             };
         }
         return list;
@@ -82,17 +84,23 @@ public static class PackIndex
     /// </summary>
     internal readonly record struct Head
     {
-        public PackVersion Version { get; init; }
+        // two of the version's four bytes say all of it (the four magics differ in the last letter): with the part's number they
+        // take the place the version had alone, so the table is no larger for the archives of one file
+        readonly ushort version;
+        const uint MagicEnd = MagicV1 & 0xffff0000;
+        public PackVersion Version { get => (PackVersion)(MagicEnd | version); init => version = (ushort)(uint)value; }
+        /// <summary>The place of the entry's part file in the open archive's list of them (0 where the archive is one file).</summary>
+        public ushort Part { get; init; }
         public Encryption BufferFlag { get; init; }
         public uint EncodedFileSize { get; init; }
         public int Ordinal { get; init; }
-        public short Part { get; init; }
         public ulong Offset { get; init; }
         public ulong CompressedFileSize { get; init; }
         public ulong FileSize { get; init; }
 
-        public Head(Entry e)
+        public Head(Entry e, int part = 0)
         {
+            Part = checked((ushort)part);
             Version = e.Version; BufferFlag = e.BufferFlag; EncodedFileSize = e.EncodedFileSize; Ordinal = e.Ordinal;
             Offset = e.Offset; CompressedFileSize = e.CompressedFileSize; FileSize = e.FileSize;
         }
@@ -182,50 +190,70 @@ public static class PackIndex
         }
     }
 
-    /// <summary>The version 3 and 4 archives name a part file per entry (CMS2FileString::Open @0x1406bd250); 1 and 2 are one file.</summary>
+    /// <summary>
+    /// The archive's entries lie in part files, "&lt;archive&gt;_&lt;name&gt;.m2d" for the name each entry carries in the index
+    /// (CMS2FileString::Open @0x1406bd250: versions 3 and 4; 1 and 2 are the one "&lt;archive&gt;.m2d", OpenSingle @0x1406bd810).
+    /// </summary>
     internal static bool IsSplit(string m2h)
     {
         Span<byte> head = stackalloc byte[4];
-        using var fs = File.OpenRead(m2h);
-        return fs.ReadAtLeast(head, 4, false) == 4 && BinaryPrimitives.ReadUInt32LittleEndian(head) is MagicV3 or MagicV4;
+        try
+        {
+            using var fs = new FileStream(m2h, FileMode.Open, FileAccess.Read, FileShare.ReadWrite, 1);
+            return fs.ReadAtLeast(head, 4, throwOnEndOfStream: false) == 4 && BinaryPrimitives.ReadUInt32LittleEndian(head) is MagicV3 or MagicV4;
+        }
+        catch (FileNotFoundException) { return false; }
+        catch (DirectoryNotFoundException) { return false; }
     }
 
-    internal static Entry[] FromIndex(string m2d, string m2h)   // a split archive: no cache in this trial
+    /// <summary>The path of the part <paramref name="name"/> of the split archive with the index <paramref name="m2h"/> (an entry without
+    /// a part name lies in the archive's own .m2d, as in the client), null when the file is not there.</summary>
+    internal static string PartPath(string m2h, string name) =>
+        PackSet.ResolveFile(Path.GetDirectoryName(m2h), PartName(m2h, name));
+
+    internal static string PartName(string m2h, string name) =>
+        Path.GetFileNameWithoutExtension(m2h) + (name == "" ? "" : "_" + name) + ".m2d";
+
+    /// <summary>The entries of a split archive, from its index file alone. The package's reader has the versions' keys, but opens one
+    /// data file and takes the header's list sizes for the table's: the six sizes stand in CPackStreamVer3Data's order
+    /// (ms2filestring.h) as table compressed, table encoded, list size, list compressed, list encoded, table size.</summary>
+    static Entry[] FromSplitIndex(string m2h)
     {
-        using var br = new BinaryReader(File.OpenRead(m2h));
+        using var br = new BinaryReader(new FileStream(m2h, FileMode.Open, FileAccess.Read, FileShare.ReadWrite));
         var s = IPackStream.CreateStream(br);
-        // CPackStreamVer3Data (ms2filestring.h): table compressed, encoded; list size, compressed, encoded; table size. The package takes
-        // the list's three for "compressed, encoded, table size".
         (s.CompressedHeaderSize, s.EncodedHeaderSize, s.DataSize, s.HeaderSize) = (s.EncodedHeaderSize, s.DataSize, s.HeaderSize, s.CompressedHeaderSize);
-        var text = Encoding.UTF8.GetString(Maple2.File.IO.Crypto.CryptoManager.DecryptFileString(s, br.BaseStream));
-        s.FileList.AddRange(PackFileEntry.CreateFileList(text));
+        s.FileList.AddRange(PackFileEntry.CreateFileList(Encoding.UTF8.GetString(CryptoManager.DecryptFileString(s, br.BaseStream))));
         s.FileList.Sort();
-        using var tr = new BinaryReader(new MemoryStream(Maple2.File.IO.Crypto.CryptoManager.DecryptFileTable(s, br.BaseStream)));
-        s.InitFileList(tr);
-        return FromFiles(s.FileList);
+        using var table = new BinaryReader(new MemoryStream(CryptoManager.DecryptFileTable(s, br.BaseStream)));
+        s.InitFileList(table);
+        return FromFiles(s.FileList, split: true);
     }
 
     static Entry[] Parse(string m2d)
     {
         var m2h = CompanionPath(m2d, ".m2h");
         if (m2h == null || !Opens(m2h)) return Array.Empty<Entry>();
+        if (IsSplit(m2h)) return FromSplitIndex(m2h);
         using var r = OpenReader(m2d, m2h);
         return FromReader(r);
     }
 
-    /// <summary>The entries of the archive at <paramref name="m2d"/> (archive-relative name <paramref name="archive"/>).</summary>
+    /// <summary>The entries of the archive at <paramref name="m2d"/> (archive-relative name <paramref name="archive"/>). A split archive
+    /// has no such file: its index is the .m2h beside that name.</summary>
     public static Entry[] Load(PackSet packs, string archive, string m2d)
     {
         // The package's reader sets the opening thread's culture to en-US; the cached open does the same, so the threads
         // that open archives format and parse numbers as they do with the reader.
         CultureInfo.CurrentCulture = new CultureInfo("en-US");
         var store = CacheStore.Of?.Invoke(packs);
-        string m2hHash = null;
-        if (store != null && CacheStore.HashOf != null && CompanionPath(m2d, ".m2h") is { } m2h)
+        string m2hHash = null, m2h = null;
+        if (store != null && CacheStore.HashOf != null && (m2h = CompanionPath(m2d, ".m2h")) != null)
             try { m2hHash = CacheStore.HashOf(m2h); }
             catch (IOException) { }
         if (m2hHash == null) return Parse(m2d);
-        var t = store.Get(Piece(archive), m2hHash, Build, () => Parse(m2d), Write, Read, Diff, out var outcome, onlyConfig: true);
+        bool split = IsSplit(m2h);
+        var t = store.Get(Piece(archive), m2hHash, split ? SplitBuild : Build, () => Parse(m2d), split ? WriteSplit : Write, split ? ReadSplit : Read, Diff,
+            out var outcome, onlyConfig: true);
         CacheStore.Logged?.Invoke(outcome);
         return t;
     }
@@ -236,10 +264,11 @@ public static class PackIndex
         var m2h = CompanionPath(m2d, ".m2h");
         var m2hHash = m2h == null ? null : CacheStore.HashOf?.Invoke(m2h);
         if (m2hHash == null) return false;
-        return store.Ensure(Piece(archive), m2hHash, Build, () => Parse(m2d), Write, onlyConfig: true);
+        bool split = IsSplit(m2h);
+        return store.Ensure(Piece(archive), m2hHash, split ? SplitBuild : Build, () => Parse(m2d), split ? WriteSplit : Write, onlyConfig: true);
     }
 
-    /// <summary>The archives of a data folder: each .m2d with its .m2h, as the folder-relative name without extension. A folder
+    /// <summary>The archives of a data folder: each .m2h with its .m2d or of a split archive, as the folder-relative name without extension. A folder
     /// whose name starts with "!" (the GMS2 data's "!backup" holds an older Xml.m2d) is skipped by our pack naming (PackSet names
     /// its archives by their own path, "Xml", "Resource/Exported"; no KMS data has a "!" folder); it is not a rule of the client.</summary>
     public static IEnumerable<string> Archives(string dataDir)
@@ -249,8 +278,9 @@ public static class PackIndex
         foreach (var d in Directory.EnumerateFiles(dataDir, "*.m2d", opts))
             m2ds.Add(Path.GetRelativePath(dataDir, Path.ChangeExtension(d, null)).Replace('\\', '/'));
         var m2hs = Directory.EnumerateFiles(dataDir, "*.m2h", opts)
-            .Select(h => Path.GetRelativePath(dataDir, Path.ChangeExtension(h, null)).Replace('\\', '/'))
-            .Where(n => !n.Split('/').Any(part => part.StartsWith('!')) && m2ds.Contains(n))
+            .Select(h => (Name: Path.GetRelativePath(dataDir, Path.ChangeExtension(h, null)).Replace('\\', '/'), File: h))
+            .Where(n => !n.Name.Split('/').Any(part => part.StartsWith('!')) && (m2ds.Contains(n.Name) || IsSplit(n.File)))
+            .Select(n => n.Name)
             .OrderBy(n => n, StringComparer.Ordinal);
         var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         var list = new List<string>();
@@ -266,8 +296,70 @@ public static class PackIndex
     /// package's build, not Ms2.Formats' own: a game update that leaves this file as it was reads every index as before.</summary>
     internal const int FormVersion = 1;
 
-    internal static string Build =>
-        "form" + FormVersion + "," + typeof(M2dReader).Assembly.ManifestModule.ModuleVersionId.ToString("N")[..12];
+    internal static string Build => "form" + FormVersion + "," + PackageBuild;
+
+    /// <summary>The same for a split archive's index: the entries' part files, then the body of the other archives.</summary>
+    internal const int SplitFormVersion = 1;
+
+    internal static string SplitBuild => "split" + SplitFormVersion + "form" + FormVersion + "," + PackageBuild;
+
+    static string PackageBuild => typeof(M2dReader).Assembly.ManifestModule.ModuleVersionId.ToString("N")[..12];
+
+    // The parts' names (count, then each as BinaryWriter writes a string), then two bytes per entry, the place of its part
+    // among them, then the entries as Write puts them.
+    static byte[] WriteSplit(Entry[] list)
+    {
+        using var ms = new MemoryStream();
+        using var w = new BinaryWriter(ms, Encoding.UTF8);
+        var parts = PartNames(list, out var at);
+        w.Write((ushort)parts.Length);
+        foreach (var p in parts) w.Write(p);
+        w.Write(list.Length);
+        foreach (var i in at) w.Write((ushort)i);
+        w.Write(Write(list));
+        w.Flush();
+        return ms.ToArray();
+    }
+
+    static Entry[] ReadSplit(byte[] body)
+    {
+        using var r = new BinaryReader(new MemoryStream(body, false), Encoding.UTF8);
+        try
+        {
+            var parts = new string[r.ReadUInt16()];
+            for (int i = 0; i < parts.Length; i++) parts[i] = r.ReadString();
+            int count = r.ReadInt32();
+            if (count < 0 || count > body.Length / 48) throw new InvalidDataException("index: bad entry count");
+            int at = (int)r.BaseStream.Position;
+            var list = Read(body[(at + count * 2)..]);
+            if (list.Length != count) throw new InvalidDataException("index: two entry counts");
+            for (int i = 0; i < count; i++) list[i].Part = parts[BinaryPrimitives.ReadUInt16LittleEndian(body.AsSpan(at + i * 2))];
+            return list;
+        }
+        catch (Exception e) when (e is EndOfStreamException or IndexOutOfRangeException or ArgumentException or FormatException)
+        {
+            throw new InvalidDataException("index: bad part list", e);
+        }
+    }
+
+    /// <summary>The part files the entries name, each once in the entries' order, and each entry's place among them.</summary>
+    internal static string[] PartNames(Entry[] list, out int[] at)
+    {
+        var names = new List<string>();
+        var known = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
+        at = new int[list.Length];
+        for (int i = 0; i < list.Length; i++)
+        {
+            if (!known.TryGetValue(list[i].Part, out int n))
+            {
+                known[list[i].Part] = n = names.Count;
+                names.Add(list[i].Part);
+            }
+            at[i] = n;
+        }
+        if (names.Count > ushort.MaxValue) throw new InvalidDataException("index: more part files than an archive has");
+        return names.ToArray();
+    }
 
     // The body: the entry count, then per entry the header fields and the name, stored as the length of the prefix it
     // shares with the previous name plus the rest (UTF-8): names are listed folder by folder, so most of each is shared.

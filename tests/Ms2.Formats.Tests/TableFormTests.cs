@@ -116,7 +116,7 @@ public class TableFormTests
 
     // ---- pack indexes: PackIndex.cs and the archive reader package (its build id is in the key), keyed by PackIndex.FormVersion ----
     const int IndexRecordedVersion = 1;
-    const string IndexRecordedHash = "1ac63e62a4730305";
+    const string IndexRecordedHash = "38920bca15b4a0ae";
     const string PackIndexFile = "src/Ms2.Formats/Pack/PackIndex.cs";
 
     [Test]

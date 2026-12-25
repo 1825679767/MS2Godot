@@ -6,6 +6,7 @@ using System.Security.Cryptography;
 using System.Reflection;
 using Microsoft.Win32.SafeHandles;
 using Maple2.File.IO;
+using Maple2.File.IO.Crypto;
 using Maple2.File.IO.Crypto.Common;
 using Maple2.File.IO.Crypto.Keys;
 using Maple2.File.IO.Crypto.Stream;
@@ -34,10 +35,10 @@ public sealed class PackSet : IDisposable
         public Dictionary<string, PackIndex.Head> ByName;
         public HashSet<string> ByBaseName;                // the entry names, keyed by file name ignoring case (first wins)
         public SafeFileHandle Handle;                     // the archive file, opened on the first read of its own
-        public string[] Parts;                            // a split archive's files (CMS2FileString::Open @0x1406bd250); null: one file
-        public SafeFileHandle[] Handles;
-        public M2dReader[] Readers;
-        public string Index;
+        // a split archive (PackIndex.IsSplit) has these in place of the reader, the path and the handle
+        public string Index;                              // its .m2h
+        public string[] Parts;                            // its part files' names; null: the archive is one file
+        public SafeFileHandle[] PartHandles;              // each opened on the first read from it
     }
 
     static PackSet session;
@@ -185,31 +186,26 @@ public sealed class PackSet : IDisposable
             lock (gate) if (open.TryGetValue(archive, out var done)) return done;
             var rel = archive.Replace('\\', '/') + ".m2d";
             var path = ResolveFile(DataDir, rel);
-            string index = ResolveFile(DataDir, archive.Replace('\\', '/') + ".m2h");
-            string own = path;
-            if (path == null && index != null)
-                path = Directory.EnumerateFiles(Path.GetDirectoryName(index), Path.GetFileNameWithoutExtension(index) + "_*.m2d").OrderBy(f => f, StringComparer.Ordinal).FirstOrDefault();
-            if (path == null) throw new FileNotFoundException("archive not found", Path.Combine(DataDir, rel));
-            bool split = index != null && PackIndex.IsSplit(index);
-            var entries = split ? PackIndex.FromIndex(path, index) : PackIndex.Load(this, archive, path);
-            string[] codes = split ? entries.Select(e => e.Part).Distinct().ToArray() : null;
+            var index = path != null ? PackIndex.CompanionPath(path, ".m2h") : SplitIndex(archive);
+            if (path == null && index == null) throw new FileNotFoundException("archive not found", Path.Combine(DataDir, rel));
+            var entries = PackIndex.Load(this, archive, path ?? Path.ChangeExtension(index, ".m2d"));
             var a = new Archive
             {
                 Path = path,
                 ByName = new Dictionary<string, PackIndex.Head>(entries.Length, StringComparer.OrdinalIgnoreCase),
                 ByBaseName = new HashSet<string>(entries.Length, FileNameComparer.Instance),
             };
-            if (codes != null)
+            int[] at = null;
+            if (index != null && PackIndex.IsSplit(index))
             {
                 a.Index = index;
-                a.Parts = codes.Select(c => PartFile(index, c)).ToArray();
-                a.Handles = new SafeFileHandle[codes.Length];
-                a.Readers = new M2dReader[codes.Length];
+                a.Parts = PackIndex.PartNames(entries, out at);
+                a.PartHandles = new SafeFileHandle[a.Parts.Length];
             }
-            var at = codes?.Select((c, i) => (c, i)).ToDictionary(t => t.c, t => (short)t.i);
-            foreach (var e in entries)
+            for (int i = 0; i < entries.Length; i++)
             {
-                a.ByName[e.Name] = new PackIndex.Head(e) with { Part = at?[e.Part] ?? 0 };
+                var e = entries[i];
+                a.ByName[e.Name] = new PackIndex.Head(e, at == null ? 0 : at[i]);
                 a.ByBaseName.Add(e.Name);
             }
             lock (gate) open[archive] = a;
@@ -217,12 +213,39 @@ public sealed class PackSet : IDisposable
         }
     }
 
-    static string PartFile(string index, string code)
+    /// <summary>The archive's index file when the archive is split over part files, else null.</summary>
+    string SplitIndex(string archive) =>
+        ResolveFile(DataDir, archive.Replace('\\', '/') + ".m2h") is { } index && PackIndex.IsSplit(index) ? index : null;
+
+    /// <summary>
+    /// The files the archive's bytes lie in, its index last: what a cache built from the archive is keyed by. The one .m2d and its
+    /// .m2h, named and not opened, or a split archive's parts (<see cref="PackIndex.IsSplit"/>) in the order its index first names them.
+    /// A file that is not there is named all the same, for the caller's read to report.
+    /// </summary>
+    public string[] FilesOf(string archive)
     {
-        if (index == null) return null;
-        var f = Path.ChangeExtension(index, null) + (code == "" ? "" : "_" + code) + ".m2d";
-        return File.Exists(f) ? f : null;
+        var own = Path.Combine(DataDir, archive.Replace('\\', '/').Replace('/', Path.DirectorySeparatorChar));
+        if (SplitIndex(archive) == null) return new[] { own + ".m2d", own + ".m2h" };
+        var a = Get(archive);
+        return a.Parts.Select(p => PackIndex.PartPath(a.Index, p) ?? MissingPath(a, p)).Append(a.Index).ToArray();
     }
+
+    /// <summary>The first part file that a split archive's index names and the folder lacks, relative to the folder; null when all are
+    /// there. The client opens no archive that lacks one (CMS2FileString::Open @0x1406bd250 says so in a message box). Here the archive
+    /// opens and the reads of the missing part's entries fail; the check of a picked folder asks this first.</summary>
+    public string MissingPart()
+    {
+        foreach (var archive in PackIndex.Archives(DataDir))
+        {
+            if (SplitIndex(archive) == null) continue;
+            var a = Get(archive);
+            foreach (var p in a.Parts ?? Array.Empty<string>())
+                if (PackIndex.PartPath(a.Index, p) == null) return Path.GetRelativePath(DataDir, MissingPath(a, p)).Replace('\\', '/');
+        }
+        return null;
+    }
+
+    static string MissingPath(Archive a, string part) => Path.Combine(Path.GetDirectoryName(a.Index)!, PackIndex.PartName(a.Index, part));
 
     readonly Dictionary<string, object> opening = new(StringComparer.OrdinalIgnoreCase);
 
@@ -240,7 +263,11 @@ public sealed class PackSet : IDisposable
     internal PackIndex.Entry EntryOf(string archive, string entry)
     {
         var name = entry.Replace('\\', '/');
-        return Get(archive).ByName.TryGetValue(name, out var h) ? h.ToEntry(name) : null;
+        var a = Get(archive);
+        if (!a.ByName.TryGetValue(name, out var h)) return null;
+        var e = h.ToEntry(name);
+        if (a.Parts != null) e.Part = a.Parts[h.Part];
+        return e;
     }
 
     /// <summary>Sets the stored encryption flag of <paramref name="entry"/> (a test's way to send a read down another route).</summary>
@@ -581,28 +608,41 @@ public sealed class PackSet : IDisposable
     // entry (tens of milliseconds on a busy disk) would otherwise hold up every lookup and read the main thread makes
     SafeFileHandle HandleOf(Archive a, in PackIndex.Head h)
     {
-        int part = h.Part;
-        if (a.Parts != null)
-            lock (gate) return a.Handles[part] ??= File.OpenHandle(PathOf(a, h), FileMode.Open, FileAccess.Read, FileShare.ReadWrite);
-        lock (gate) return a.Handle ??= File.OpenHandle(a.Path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite);
+        if (a.Parts == null)
+            lock (gate) return a.Handle ??= OpenData(a.Path);
+        lock (gate) return a.PartHandles[h.Part] ??= OpenData(PathOf(a, h));
     }
 
-    static string PathOf(Archive a, in PackIndex.Head h) =>
-        a.Parts == null ? a.Path : a.Parts[h.Part] ?? throw new FileNotFoundException("a part of the archive is missing", a.Index);
+    static SafeFileHandle OpenData(string path) => File.OpenHandle(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite);
+
+    /// <summary>The file the entry lies in.</summary>
+    static string PathOf(Archive a, in PackIndex.Head h)
+    {
+        if (a.Parts == null) return a.Path;
+        var part = a.Parts[h.Part];
+        return PackIndex.PartPath(a.Index, part) ?? throw new FileNotFoundException("a part of the game data is missing", MissingPath(a, part));
+    }
 
     byte[] Fallback(Archive a, PackIndex.Head e)
     {
         Interlocked.Increment(ref Fallbacks);
+        if (a.Parts != null) return PartFallback(a, e);
         lock (gate)
         {
-            if (a.Parts != null)
-            {
-                using var m = System.IO.MemoryMappedFiles.MemoryMappedFile.CreateFromFile(PathOf(a, e), FileMode.Open);
-                return Maple2.File.IO.Crypto.CryptoManager.DecryptData(e.ToEntry(""), m);
-            }
             a.Reader ??= PackIndex.OpenReader(a.Path);
             return a.Reader.GetBytes(PackIndex.PackageEntry(a.Reader, e));
         }
+    }
+
+    /// <summary>The package's read of an entry of a split archive: its reader opens no part file, so it is handed the entry's encoded
+    /// bytes alone, as a map that starts with them.</summary>
+    byte[] PartFallback(Archive a, PackIndex.Head e)
+    {
+        var encoded = new byte[e.EncodedFileSize];
+        if (!ReadEncoded(a, e, encoded)) throw new EndOfStreamException("the archive ends inside the entry");
+        using var map = System.IO.MemoryMappedFiles.MemoryMappedFile.CreateNew(null, Math.Max(1, encoded.Length));
+        using (var view = map.CreateViewStream()) view.Write(encoded);
+        return CryptoManager.DecryptData((e with { Offset = 0 }).ToEntry(""), map);
     }
 
     // Encryption.Xor (0xff000000) contains the Aes bits (0xee000000), so the reader's decrypt takes such entries for
@@ -681,7 +721,12 @@ public sealed class PackSet : IDisposable
     {
         lock (gate)
         {
-            foreach (var a in open.Values) { a.Reader?.Dispose(); a.Handle?.Dispose(); }
+            foreach (var a in open.Values)
+            {
+                a.Reader?.Dispose();
+                a.Handle?.Dispose();
+                foreach (var h in a.PartHandles ?? Array.Empty<SafeFileHandle>()) h?.Dispose();
+            }
             open.Clear();
         }
     }
