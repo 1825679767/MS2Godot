@@ -223,9 +223,7 @@ public sealed partial class StartupBackdrop : Control
         }
         BottomBand.Visible = true;
         PhaseLabel.Text = phaseText ?? "";
-        ProgressBar.Indeterminate = indeterminate;
-        ProgressBar.ShowPercentage = !indeterminate;
-        if (!indeterminate) ProgressBar.Value = 0;
+        SetProgress(indeterminate ? -1 : 0);
     }
 
     public void SetPhase(string text) => PhaseLabel.Text = text ?? "";

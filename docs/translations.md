@@ -43,9 +43,10 @@ For each key the client takes the first of:
 
 1. the folder's own string tables (`korflash.xml`, `usmsubtitletext.xml`, `stringmovie.xml`) from the data;
 2. this folder's `ms2godot.xml`; for `kr`, when its tables are in Korean, then our own Korean texts of the phone windows and the gamepad
-   (`src/Ms2.Formats/World/OwnKoreanText.cs`); for the other languages our own texts of the npc shop's phone page and of the
-   menu after a held finger and of the gamepad (`src/Ms2.Formats/World/OwnPhoneText.cs`), and for `cn` all our own texts
-   (`src/Ms2.Formats/World/OwnChineseText.cs`). These are machine written: corrections are welcome;
+   (`src/Ms2.Formats/World/OwnKoreanText.cs`); for the other languages our own texts of the phone pages
+   of the npc shop, the black market, the mail and the world map, of the menu after a held finger, of the gamepad and of the first start
+   (`src/Ms2.Formats/World/OwnPhoneText.cs`), and for `cn` all our own texts (`src/Ms2.Formats/World/OwnChineseText.cs` has the rest).
+   These are machine written: corrections are welcome;
 3. the `kr` folder's tables (rows in Korean are skipped outside the `kr` folder), or for `kr` the `en` folder's;
 4. the built-in English text below.
 
@@ -77,7 +78,8 @@ these keys (the KMS data has the Limit Break rows, for example) keeps its own te
 | `$s_ms2godot_setup_lamps` | Start screen, status line: the street lamps' lights are read |
 | `$s_ms2godot_setup_done` | Start screen, status line: the UI code is ready |
 | `$s_ms2godot_setup_graphics` | Cover over the first field after an install, first line: the graphics are prepared (the seconds so far follow it) |
-| `$s_ms2godot_setup_field` | The same cover, second line: the field loads |
+| `$s_ms2godot_setup_opening` | The same cover, second line at first: the game's windows are opened |
+| `$s_ms2godot_setup_field` | The same cover, second line after that: the field loads |
 | `$s_ms2godot_setup_frames` | The same cover, second line after that: `{0}` = the frames drawn while the graphics compile |
 | `$s_ms2godot_language_preparing` | Line at the top of the window while the texts of a language chosen at login or character select are prepared |
 | `$s_ms2godot_options_next_map` | Notice on OK / Apply in the options when a changed setting takes effect on the next map |
@@ -105,6 +107,12 @@ these keys (the KMS data has the Limit Break rows, for example) keeps its own te
 | `$s_ms2godot_guide_tap_menu` | The arrow of a guide at the folded menu's icon, on a phone: tap the menu (the client's own says click) |
 | `$s_ms2godot_touch_main` | The menu after a finger was held on an item in a window: does what a double click does |
 | `$s_ms2godot_touch_other` | The same menu: does what the right mouse button does |
+| `$s_ms2godot_touch_help_page` | The help shown once with the controls of a phone: a flick along the skills turns their page |
+| `$s_ms2godot_touch_help_potion` | The same help: the potion button held down gives the second item |
+| `$s_ms2godot_touch_help_menu` | The same help: everything else is behind the menu icon |
+| `$s_ms2godot_scale_set` | The line at the top on the first start on a large screen: {0} is the size in percent, {1} and {2} are the game's own names of the options and of their interface page |
+| `$s_ms2godot_scale_keep` | Button of that line: keep the size |
+| `$s_ms2godot_scale_classic` | Button of that line: go back to the size of 100 percent |
 | `$s_ms2godot_community_more` | Friends page for touch: the button that opens the chosen player's menu |
 | `$s_ms2godot_community_choose` | Friends page for touch: in the place of the player's buttons while nobody is chosen |
 | `$s_ms2godot_quest_track` | The button beside a quest in the quest journal for touch: track the quest |

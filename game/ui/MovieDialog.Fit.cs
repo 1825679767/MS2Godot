@@ -18,6 +18,9 @@ public partial class MovieDialog
     /// <summary><see cref="PhoneWindows"/>' own data of this movie.</summary>
     internal PhoneWindows.Info Phone;
 
+    /// <summary>The scene that made the movie fits it: <see cref="PhoneWindows"/> leaves its place alone.</summary>
+    internal bool PlacedByOwner;
+
     FitPlace? fit;
     float pcScale, stageScale;
     (float X, float Width) clientPart;

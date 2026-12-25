@@ -393,7 +393,7 @@ public partial class HudScene
         }
         // the large windows give the engine's mouse from touch back when they go
         TakeTouchMouse();
-        int windows = As3View.WindowsIn(vp);
+        int windows = As3View.WindowsIn(vp) + FoldedWindows();
         // with the last buff gone nothing is open any more: the next tap is the world's
         if (windows > touchWindows || touchOpen == TouchOpen.Buffs && !TouchHasBuffs) SetTouchOpen(TouchOpen.None);
         RefreshTouchLayout(vp, delta);
