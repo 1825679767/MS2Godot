@@ -1583,6 +1583,19 @@ public partial class Player : CharacterBody3D
         return r <= 0.5f ? la + (lb - la) * (r * 2f) : lb + (lc - lb) * ((r - 0.5f) * 2f);
     }
 
+    float endedT;   // how long the playing sequence has been over
+
+    /// <summary>EndOfSequence reaching the state: two of the original's frames after our player has stopped, one for the sequence that
+    /// started a frame after it was asked for and one for the end that is seen in the frame after it (<see cref="MoveConfig.LadderCycleGap"/>).
+    /// Asked on every frame of a state that waits for its sequence.</summary>
+    bool SequenceEnded(float dt)
+    {
+        if (Anim.IsPlaying()) { endedT = 0; return false; }
+        bool ended = endedT >= MoveConfig.LadderCycleGap - 1e-4f;
+        endedT = ended ? 0 : endedT + dt;
+        return ended;
+    }
+
     /// <summary>
     /// StateLadder::UpdateClimb (@0x1417d8c00, stateladder.cpp:370-386), read on every update whatever the sub state: the
     /// ladder's Climbable flag (0x4df0c0de), which a rope / ladder trigger event can clear mid-climb (world/FieldTriggers).
@@ -1624,7 +1637,7 @@ public partial class Player : CharacterBody3D
                 return;
             }
             case Ladder.DownLand:
-                if (!Anim.IsPlaying()) Enter(MoveState.Idle);
+                if (SequenceEnded(dt)) Enter(MoveState.Idle);
                 return;
         }
 
