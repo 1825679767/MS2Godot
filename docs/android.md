@@ -28,9 +28,13 @@ finger (a tap is a mouse click there).
 
    ```sh
    export ANDROID_HOME=<sdk> JAVA_HOME=<jdk 17> GODOT_VERSION_STATUS=stable
-   scons platform=android arch=arm64 target=template_debug production=yes module_mono_enabled=yes
+   scons platform=android arch=arm64 target=template_debug production=yes module_mono_enabled=yes \
+         etcpak_export_templates=yes
    cd platform/android/java && ./gradlew generateGodotMonoTemplates
    ```
+
+   `etcpak_export_templates=yes` puts the texture converter into the templates. Without it a phone whose GPU cannot read
+   desktop textures has no way to convert them.
 4. **The engine folder** for the export: the editor (`godot.linuxbsd.editor.x86_64.mono`), its `GodotSharp/`, the two
    templates from `<work>/godot/bin` (`android_monoDebug.apk` as `android_debug.apk`, `android_monoRelease.apk` as
    `android_release.apk`), and an empty file `._sc_` (it keeps the editor's settings in this folder). In
