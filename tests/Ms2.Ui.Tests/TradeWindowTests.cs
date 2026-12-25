@@ -59,6 +59,7 @@ public partial class TradeWindowTests
             Assert.That(Host.Load(), Is.True);
         }
 
+        public NativeWindowHost Stage => stage;
         NativeWindowHost stage;
         /// <summary>A frame of a window that moves.</summary>
         public void Pass(double seconds) { if (stage is { Running: true }) stage.Advance(seconds); }

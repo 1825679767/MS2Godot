@@ -32,6 +32,7 @@ public partial class PartySearchWindowTests
         public PartyRegisterState Made => (PartyRegisterState)R.Native;
         public PartyRegisterWindow PcMade => (PartyRegisterWindow)R.Native;
         public UiHost Host, RegisterHost;
+        public NativeWindowHost Stage, RegisterStage;
         public string Refused = "bad";
         readonly PackSet packs = TestData.Packs(DataSets.Dir());
         readonly UiModel model;
@@ -62,8 +63,8 @@ public partial class PartySearchWindowTests
             return host;
         }
 
-        public Finder Open(bool movie = false) { C.Native = null; Host = Load(C, movie, () => new PartySearchWindowHost(C)); return this; }
-        public Finder OpenRegister(bool movie = false) { R.Native = null; RegisterHost = Load(R, movie, () => new PartyRegisterWindowHost(R)); return this; }
+        public Finder Open(bool movie = false) { C.Native = null; Host = Load(C, movie, () => Stage = new PartySearchWindowHost(C)); return this; }
+        public Finder OpenRegister(bool movie = false) { R.Native = null; RegisterHost = Load(R, movie, () => RegisterStage = new PartyRegisterWindowHost(R)); return this; }
 
         /// <summary>The queued search goes out and is answered.</summary>
         public void Answer(int count, int from = 0)

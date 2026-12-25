@@ -61,8 +61,10 @@ public sealed class TradeWindowHost : NativeWindowHost
             TradeSpot.None or TradeSpot.Body or TradeSpot.DragBar => new(FingerHit.None, FingerSpot.Plain),
             // the right button takes my item back; a double click does nothing here
             TradeSpot.Slot => new(FingerHit.Target, FingerSpot.Slot, Right: TradeState.IsMine(h.Index) && Window.Editable && Window.ItemIn(h.Index) != 0),
-            TradeSpot.Confirm => new(Window.Enabled(h) ? FingerHit.Risky : FingerHit.None, FingerSpot.Plain),
-            _ => new(Window.Enabled(h) ? FingerHit.Target : FingerHit.None, FingerSpot.Plain),
+            // a number, not a button: while it is locked nothing is there for a finger, as in the original
+            TradeSpot.Meso => new(Window.Enabled(h) ? FingerHit.Target : FingerHit.None, FingerSpot.Plain),
+            TradeSpot.Lock or TradeSpot.Confirm => new(Window.Enabled(h) ? FingerHit.Risky : FingerHit.None, FingerSpot.Plain, Off: !Window.Enabled(h)),
+            _ => new(Window.Enabled(h) ? FingerHit.Target : FingerHit.None, FingerSpot.Plain, Off: !Window.Enabled(h)),
         };
     }
 

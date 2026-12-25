@@ -50,7 +50,8 @@ public sealed class PartySearchWindowHost : NativeWindowHost
         {
             PartySpot.None or PartySpot.Body or PartySpot.DragBar or PartySpot.Row => new(FingerHit.None, FingerSpot.Plain),
             PartySpot.Leader => new(FingerHit.None, FingerSpot.Plain, Right: true),
-            _ => new(Window.Enabled(h) ? FingerHit.Target : FingerHit.None, FingerSpot.Plain),
+            PartySpot.Register => new(FingerHit.Risky, FingerSpot.Plain),
+            _ => new(Window.Enabled(h) ? FingerHit.Target : FingerHit.None, FingerSpot.Plain, Off: !Window.Enabled(h)),
         };
     }
 
@@ -106,7 +107,7 @@ public sealed class PartyRegisterWindowHost : NativeWindowHost
     {
         var h = Window.HitTest(x, y);
         return h.Part is RegisterSpot.None or RegisterSpot.Body or RegisterSpot.DragBar ? new(FingerHit.None, FingerSpot.Plain)
-            : new(Window.Enabled(h) ? FingerHit.Target : FingerHit.None, FingerSpot.Plain);
+            : new(!Window.Enabled(h) ? FingerHit.None : h.Part == RegisterSpot.Do ? FingerHit.Risky : FingerHit.Target, FingerSpot.Plain, Off: !Window.Enabled(h));
     }
 
     public override void Release()
