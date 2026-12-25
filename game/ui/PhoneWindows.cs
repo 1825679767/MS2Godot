@@ -219,6 +219,7 @@ public partial class PhoneWindows : Node
         i.Canvas = CanvasOf(d);
         if (i.Form == WindowForm.Pc)
         {
+            if (d.PlacedByOwner) return;
             // another box in a movie that was large until the option went off
             LetGo(d, i);
             d.SetStageScale(0f);

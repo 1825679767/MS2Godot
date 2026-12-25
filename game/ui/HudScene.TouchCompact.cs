@@ -244,8 +244,9 @@ public partial class HudScene
         bool danger = touchFade.Hit(hudModel.Player.HpCur) | damageEffect is { Low: true };
         touchView.Strength = touchFade.Tick(delta, compact && Settings.TouchFade, fight || danger || touchReader.OnSkills || touchAssigning);
         if (touchCorner == null) return;
-        // an open window is drawn over the help and gets its taps; the open chat has the place to itself
-        touchHelpBox = compact && !fight && !phoneChatOpen && touchOpen == TouchOpen.None && touchPlaced && !Settings.TouchHelpRead
+        // an open window is drawn over the help and gets its taps; the open chat has the place to itself, and a notice or the field's
+        // name crosses it: the help comes when that is over
+        touchHelpBox = compact && !phoneNotices.Showing && !fight && !phoneChatOpen && touchOpen == TouchOpen.None && touchPlaced && !Settings.TouchHelpRead
             ? TouchHelpPlace(touchCorner.HelpSize(touchLayout.PxPerMm, TouchHelpLines)) : default;
         if (touchHelpBox.Size.X <= 0f) touchCorner.HideHelp();
         else touchCorner.ShowHelp(touchHelpBox.Position);
