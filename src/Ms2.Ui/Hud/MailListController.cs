@@ -341,7 +341,8 @@ public sealed class MailListController : UiController
         var members = MailInfoMembers(id);
         string Text(string name) => members.Find(p => p.Item1 == name).Item2 as string ?? "";
         var tokens = new List<string>();
-        for (int i = 1; Text("token" + i) is { Length: > 0 } token; i++) tokens.Add(token);
+        foreach (var (name, value) in members)      // a kind without a sign has an empty text, others can follow it
+            if (name.StartsWith("token", StringComparison.Ordinal) && value is string { Length: > 0 } token) tokens.Add(token);
         MailWedding wedding = null;
         if (m.Kind == 0x70)
         {

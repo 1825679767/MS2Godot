@@ -72,6 +72,17 @@ public class MailWindowTests
 
     static readonly string[] Nothing = Array.Empty<string>();
 
+    /// <summary>A kind of currency without a sign has no text (as in the original); the ones after it are shown.</summary>
+    [Test, GameData]
+    public void AnAmountWithoutATextHidesNoOther()
+    {
+        var m = M(101, 1, 5);
+        foreach (byte type in new byte[] { 3, 7, 4 }) m.Benefits.Add(new MailBenefit { Type = type, Sub = 0, Amount = 40 });
+        var b = new Box(phone, m);
+        b.Pick(1);
+        Assert.That(b.W.Amounts.Select(a => a.Text), Is.EqualTo(new[] { b.C.PriceText(3, 40), b.C.PriceText(4, 40) }));
+    }
+
     [Test, GameData]
     public void TakingAsksOnceAndShowsNothingAsTakenBeforeTheAnswer()
     {

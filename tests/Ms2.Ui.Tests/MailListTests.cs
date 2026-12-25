@@ -139,7 +139,7 @@ public class MailListTests
     public void APhoneHasTheSignOfEachCurrencyALetterCanBring()
     {
         var (_, c, _) = Load(Book(M(101, 7, 5)));
-        foreach (int type in new[] { 3, 4, 5, 6, 7, 9, 10, 11, 12, 13 })
+        foreach (int type in new[] { 3, 4, 5, 6, 9, 10, 11, 12, 13 })
         {
             var line = PhoneMarkup.Plain(c.PriceText(type, 40), PhoneKit.White)[0];
             string sign = line.Icon ?? line.Runs.FirstOrDefault(r => r.Icon != null).Icon;
