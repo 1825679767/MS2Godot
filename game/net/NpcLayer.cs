@@ -23,7 +23,7 @@ public sealed partial class NpcLayer
         public string KfmEntry;                   // the kfm's pack entry (its companion xml's name, KfCompanionKeys)
         public readonly Dictionary<int, Godot.Animation> Anims = new();
         /// <summary>The engine's route's copies of <see cref="Anims"/> with no bone track (<see cref="Clip"/>): the player stays
-        /// the clock, its alpha and other tracks run, the bake draws the pose.</summary>
+        /// the clock, its alpha and other tracks run, the engine poses the body.</summary>
         public readonly Dictionary<int, Godot.Animation> PoseFree = new();
         public readonly Dictionary<int, float> Reach = new();   // the off-screen gate's reach under each sequence (OffscreenAnimation.Reach)
         /// <summary>The meshes the model's bodies draw, built by the first (<see cref="BuildBody"/>).</summary>
@@ -47,7 +47,7 @@ public sealed partial class NpcLayer
         /// <summary>The kfm's Damg_C sequence id (the hit state's get-up), -1 for none, -2 until looked up.</summary>
         public int GetUpId = -2;
         /// <summary>The clips a worker read for the model (<see cref="ClipData"/>, null for a sequence whose kf is not in the
-        /// pack), kept for the model's life: a clip made for one route (baked or not) still has its read for the other;
+        /// pack), kept for the model's life: a clip made for one route (the engine's or the skeleton's) still has its read for the other;
         /// null when the model was read on the main thread.</summary>
         public Dictionary<int, ClipData> Clips;   // the clips the model prep's workers read (null for a kf it lacks)
         /// <summary>For a model read on the main thread (a row no prep had, spawned in play): its clips read by a worker from
@@ -474,7 +474,7 @@ public sealed partial class NpcLayer
     /// <summary>The model's clip of <paramref name="seqId"/>, built once from its kf with the sequence's end, keys, loop keys
     /// and reach; null when the model lacks it. <paramref name="baked"/>: for a body the engine poses, the clip with no bone
     /// track (<see cref="PoseFree"/>); while the model has no full clip of it, only that one is built and no bone is sampled
-    /// (the bake draws the pose).</summary>
+    /// (the engine poses the body).</summary>
     Godot.Animation Anim(Model m, int seqId, bool baked = false)
     {
         if (m.Anims.TryGetValue(seqId, out var a)) return baked && a != null ? PoseFree(m, seqId, a) : a;
@@ -484,7 +484,7 @@ public sealed partial class NpcLayer
         return m.PoseFree[seqId] = a;
     }
 
-    /// <summary>Clips built with their bone tracks (for checks: a baked body builds none).</summary>
+    /// <summary>Clips built with their bone tracks (for checks: a body the engine poses builds none).</summary>
     public static int BoneClipsBuilt;
     /// <summary>Clips made (for checks: a clip made in a covered frame is not made again at its first play).</summary>
     public static int ClipsMade;
@@ -1802,7 +1802,7 @@ public sealed partial class NpcLayer
         {
             if (i.Dead || i.Placeholder || i.Visual == null || !GodotObject.IsInstanceValid(i.Visual)) continue;
             // a body without a hold node has no distance (float.MaxValue): it is passed before its owed time is paid
-            // (Settle advances a player the off-screen gate stopped) and before its bake is posed
+            // (Settle advances a player the off-screen gate stopped) and before its skeleton is given the drawn pose
             var sk = i.Visual.GetNodeOrNull<Skeleton3D>(HoldSkeletonPath);
             if (!RemoteLayer.HasHoldPoints(sk)) continue;
             HoldSettles++;
@@ -3939,7 +3939,7 @@ public sealed partial class NpcLayer
             {
                 i.Baked.Update(AnimClock.Now);
                 if (i.Baked.Live) i.Baked.Place(i.Root.Position, i.ScaleAc * i.BuffRatio);
-                // something hung on a bone (an effect, a held node) follows the pose: the bake's, each frame while it is there
+                // something hung on a bone (an effect, a held node) follows the drawn pose, each frame while it is there
                 if (i.Baked.Bake.PosesSkeleton || Hung(i)) BakedPlayer.Pose(i.Skel);
             }
             StepNpcKeys(i, nowMs);                            // PCBase::TextKeyEvent (pcbase.cpp:997-1041): effect_ / ani_eff_ / emo_ keys

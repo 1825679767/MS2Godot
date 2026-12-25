@@ -310,7 +310,7 @@ public static class CharacterAlphaSort
             if ((uint)bone >= (uint)Pose.Length) return Transform3D.Identity;
             if (Read[bone] != frame)
             {
-                // a baked npc's skeleton is not posed each frame: the bone comes from its bake at the clock (the drawn pose),
+                // the skeleton of a body drawn without one is not posed each frame: the bone comes from the drawn pose at the clock,
                 // falling back to the skeleton's pose before the baked player has started a clip (BakedPlayer.Pose skips cur == null too)
                 if (bakedRead != frame) { baked = BakedPlayer.Of(Skel); bakedRead = frame; }
                 Pose[bone] = baked != null && baked.CanPoseBone(bone)

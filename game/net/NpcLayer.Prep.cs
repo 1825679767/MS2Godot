@@ -12,8 +12,8 @@ namespace Ms2Godot.Net;
 /// and decode the textures the texture cache lacks (no engine call but the decoded pixels, under
 /// <see cref="EngineCalls.Gate"/>); while the loading screen covers the field the main thread then takes the model as the
 /// row's (<see cref="ModelFor(NpcRow)"/>), builds one body of it (its meshes, materials and textures stay with the model,
-/// <see cref="Model.Meshes"/>, which every later body of the row draws) and frees that body, and asks for its bake. The
-/// loading screen waits for them as for the npcs' bakes (one hold, one cap). A row spawned before its turn takes its prep
+/// <see cref="Model.Meshes"/>, which every later body of the row draws) and frees that body. The
+/// loading screen waits for them (one hold, one cap). A row spawned before its turn takes its prep
 /// as it is (the spawn waits for a worker still on it) and builds its body itself; after the loading screen no model is
 /// built ahead. In a live session (<see cref="BodiesOnWorkers"/>) an npc arriving in play whose row has no model yet (one
 /// the list does not name, or whose workers still run) gets a prep of its own and waits hidden for it
@@ -318,7 +318,7 @@ public sealed partial class NpcLayer
 
     /// <summary>Under the loading screen: a clip a worker read is made, as <see cref="Anim"/> makes it for the route the
     /// model's bodies take (for a body the engine poses with no bone track), so the sequence's first play in the field makes none.
-    /// The read stays on the model for the other route's clip (a body that is not baked yet).</summary>
+    /// The read stays on the model for the other route's clip (a body on its skeleton).</summary>
     void WarmClip(Model m, int seqId, bool baked)
     {
         if ((baked ? m.PoseFree : m.Anims).ContainsKey(seqId) || m.Clips == null || !m.Clips.TryGetValue(seqId, out var c)) return;

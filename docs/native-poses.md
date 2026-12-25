@@ -54,6 +54,10 @@ meshes and materials draw it unchanged.
 * **No limit from the bake.** Fades blend the bones' own poses as the client does, not the finished skinning; a model with a
   billboard part draws that part on the skeleton and the rest here.
 
+* **A damaged file is no model, never a crash.** Both modules check every length, count and offset a file gives before it is used: a
+  clip or mesh that does not hold together is refused with one line in the log, a key beyond what a float holds makes its bone a
+  point, and a body with no clip that can be read stands in its rest pose (`tests/native_fault_check.tscn`).
+
 Checked against the C# reader for every npc clip of two data sets (30,618 and 30,221 clips, 111 million channel samples):
 none refused, none different; largest error 0.002 units in position (at 738 units), 3.6e-6 in rotation, 9.4e-7 in scale. A
 clip is read in about 80 microseconds (C#: 320), a pose of all its bones takes about 5.
