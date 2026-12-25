@@ -30,6 +30,8 @@ public partial class RemoteEntryCostCheck : Node3D
     static readonly int[] Groups = { 1, 5, 15, 30 };
     /// <summary>The rules of the entry instead of its cost (res://tests/remote_entry.tscn, <see cref="Rules"/>).</summary>
     [Export] public bool Watch;
+    /// <summary>What a standing crowd costs per frame instead of its entry (res://tests/pose_cost_players.tscn, <see cref="Crowds"/>).</summary>
+    [Export] public bool Crowd;
     const int Self = 1, Settle = 90;
     readonly List<string> fails = new();
     void Check(bool ok, string what) { if (!ok) fails.Add(what); }
@@ -53,7 +55,7 @@ public partial class RemoteEntryCostCheck : Node3D
 
     async System.Threading.Tasks.Task Guarded()
     {
-        try { SetUp(); if (Watch) await Rules(); else await Run(); }
+        try { SetUp(); if (Watch) await Rules(); else if (Crowd) await Crowds(); else await Run(); }
         catch (Exception ex) { fails.Add($"run: {ex.GetType().Name}: {ex.Message}\n{ex.StackTrace}"); }
         foreach (var f in fails) GD.PrintErr("FAIL " + f);
         string what = Watch ? "remote entry" : "remote entry cost";
