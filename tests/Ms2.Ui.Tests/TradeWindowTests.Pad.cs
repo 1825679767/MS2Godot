@@ -147,6 +147,32 @@ public partial class TradeWindowTests
         Assert.That((TradeSpot)f.At.Kind, Is.Not.EqualTo(TradeSpot.Meso));
     }
 
+    /// <summary>The answer to an earlier number, come late, does not undo the one the player is stepping to; a lock shows what is locked.</summary>
+    [Test, GameData]
+    public void ALateAnswerLeavesTheSteppedMesos()
+    {
+        var t = new Table();
+        var f = PadWalk.On(t.Stage);
+        f.StandOn((int)TradeSpot.Meso, 0);
+        f.Move(1, 0);
+        long first = long.Parse(t.W.MesoText.Replace(",", ""));
+        f.StandOn((int)TradeSpot.Cancel, 0);
+        f.StandOn((int)TradeSpot.Meso, 0);
+        f.Move(1, 0);
+        string shown = t.W.MesoText;
+        t.Take();
+        t.C.SetSideMeso(1, first);
+        Assert.That(t.W.MesoText, Is.EqualTo(shown));
+        f.StandOn((int)TradeSpot.Cancel, 0);
+        Assert.That(t.Take(), Is.EqualTo(new IOutPacket[] { TradeRequest.SetMeso(int.Parse(shown.Replace(",", ""))) }));
+        f.StandOn((int)TradeSpot.Meso, 0);
+        f.Move(1, 0);
+        t.C.SetLatch(true, true);
+        Assert.That(long.Parse(t.W.MesoText.Replace(",", "")), Is.EqualTo(first), "what the server has");
+        f.StandOn((int)TradeSpot.Cancel, 0);
+        Assert.That(t.Take(), Is.EqualTo(Nothing));
+    }
+
     [Test, GameData]
     public void MesosTypedWithThePadGoOutOnce([Values(PadAct.Confirm, PadAct.Cancel)] PadAct by)
     {

@@ -78,8 +78,8 @@ public abstract class TradeState : ITradeWindow
     {
         if (mine)
         {
-            // what the player is typing just now is sent when it is done
-            if (Meso is not { Focused: true }) MesoText = text;
+            // what the player is typing just now, or stepping to with the pad, is sent when it is done
+            if (Meso is not { Focused: true } && !stepped) MesoText = text;
             return;
         }
         if (PartnerMeso != (text ?? "0")) PartnerOffer++;
@@ -96,6 +96,7 @@ public abstract class TradeState : ITradeWindow
         if (mine && on)
         {
             if (Meso is { Focused: true } f) { f.Release(); f.Focus(false); }
+            stepped = false;        // the server takes no other number now
             ClearChanged();
         }
         Mark(TradeDirty.Latches | TradeDirty.Buttons | TradeDirty.Mesos);
