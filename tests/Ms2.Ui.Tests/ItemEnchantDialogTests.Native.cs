@@ -175,6 +175,41 @@ public partial class ItemEnchantDialogTests
         Assert.That(r.N.Window.Catalysts, Is.Empty);
     }
 
+    /// <summary>An item at the last level: nothing is asked for it but the smith's line, so nothing is waited for either. The window is
+    /// at rest and empty, by a click in the list and by the retry after the enchant that got it there.</summary>
+    [GameData]
+    [Test]
+    public void AnItemAtTheLastLevelLeavesTheWindowAtRest([Values(Look.Native, Look.Phone)] Look look, [Values] bool retry)
+    {
+        var r = Drawn(look, before: x => x.Add(5, retry ? 14 : 15));
+        r.Book.CanEnchantItem = i => i.EnchantLevel < 15;
+        var s = StateOf(r);
+        if (retry)
+        {
+            r.Book.Select(5);
+            r.Book.Apply(r.Info(5));
+            Play(r, 60);
+            s.Press();
+            var after = new EquipItem { Id = r.Inv[5].ItemId, Uid = 5 };
+            after.Enchant.Level = 15; after.Enchant.Version = 1; after.Options.Stat[0][1] = 200;
+            r.Book.StoreItem = _ => r.Inv[5].EnchantLevel = 15;
+            r.Book.Apply(new ItemEnchantMessage.Success(5, after, new Dictionary<int, int> { [1] = 100 }));
+            Play(r, 400);
+            Assert.That((s.Phase, r.Inv[5].EnchantLevel), Is.EqualTo((EnchantPhase.Done, 15)));
+            r.Sent.Clear();
+            s.Press();
+        }
+        else s.ChooseItem(5);
+        Assert.That(r.Sent.OfType<ItemEnchantTalkRequest>().Count(), Is.EqualTo(1), "the smith tells why");
+        Assert.That(r.Sent.OfType<ItemEnchantSelectRequest>(), Is.Empty);
+        Assert.That((r.Book.Waits, s.Phase, s.ButtonOn, s.Marked, s.CanChoose), Is.EqualTo((EnchantWait.None, EnchantPhase.Empty, false, 0L, true)));
+        Play(r, 60);
+        Assert.That(r.N?.Window.Counting ?? r.P.Window.Counting, Is.False, "nothing runs");
+        r.Sent.Clear();
+        s.Press();
+        Assert.That(r.Sent, Is.Empty);
+    }
+
     public enum Look { Movie, Native, Phone }
 
     static Rig Drawn(Look look, Rig after = null, Action<Rig> before = null) =>
