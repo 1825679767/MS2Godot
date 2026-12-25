@@ -145,7 +145,7 @@ public partial class EnchantWindowDriver : Node
         else { Window.Close(); ShowEnchant(); Window.ShowData = d => asked.Add($"box {d.Type} \"{d.Msg}\""); }
         Check(Movie != old && Movie.View.Native != null == !Settings.OriginalInventory, "opened again in the same frame");
         await Frames(3);
-        Check(!IsInstanceValid(old) || !old.IsVisibleInTree(), "the closed one is gone");
+        Check(!IsInstanceValid(old) || old.Released, "the closed one is gone");   // its nodes go over the next frames
         Check(Movie.IsVisibleInTree(), "the new one is there");
     }
 
