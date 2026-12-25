@@ -122,6 +122,30 @@ public partial class HudTests
         Assert.That(sent, Has.Count.EqualTo(1), "the slot is taken");
     }
 
+    /// <summary>A channel change sends the whole bag again before the field comes in, where the client has no main bar: a slot the
+    /// player left empty stays empty, and the server is told nothing. A find in the field still goes on.</summary>
+    [Test, GameData]
+    public void TheBagAServerSendsBeforeItsFieldPutsNothingOnTheBar([Values] bool survival)
+    {
+        var (c, m, _, sent) = SlotRig(survival);
+        if (survival)
+        {
+            m.SkillSets.Add(5, SkillSetTable.Load(XDocument.Parse(
+                """<ms2><skillSet id="5" version="5" slotLock="1" skillIDs="10500010" skillLevels="1" itemIDs="" /></ms2>"""), _ => true));
+            c.ApplySkillSet();
+        }
+        bool inField = false;
+        c.InField = () => inField;
+        c.QuestRewarded = _ => true;
+        var item = new EquipItem { Id = survival ? Grenade : BladerItem, Uid = 74 };
+        int slot = survival ? 5 : 8;
+        c.OnItemAdded(item);
+        Assert.That((c.ShownEntry(slot).IsEmpty, sent.Count), Is.EqualTo((true, 0)), "the bag of a server just entered");
+        inField = true;
+        c.OnItemAdded(item);
+        Assert.That(c.ShownEntry(slot).ItemId, Is.EqualTo(item.Id), "an item found in the field");
+    }
+
     /// <summary>The uid a slot keeps: the global client asks the item's subtype 2 and its skill's useItem, the Korean one the item's
     /// type and its skill's kind.</summary>
     [Test]

@@ -5591,6 +5591,7 @@ public partial class HudScene : Node, IUiStageHost
             SlotWorld = RefreshSlotWorld,
             OnSurvivalField = OnGlobalSurvivalField,
             QuestRewarded = static id => Ms2Godot.Net.LiveSession.Instance?.Quests.Get(id)?.State == 2,
+            InField = static () => Ms2Godot.Net.LiveSession.Instance is not { SelfObjectId: < 0 },
             SlotExpand = GameOptions.GamePad.Use,
             PadKind = () => Ms2.Ui.PadPrompts.Effective(Settings.PadPromptStyle, optionHost?.GetPadKind() ?? 0, Ms2Godot.Movement.PadPoll.Model),
             ShowSkillName = () => GameOptions.GamePad.ShowSkillName,

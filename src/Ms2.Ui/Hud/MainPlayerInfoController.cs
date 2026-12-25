@@ -1481,16 +1481,21 @@ public sealed class MainPlayerInfoController : UiController, Skills.IBuffStrip, 
     /// <summary>CQuestManagerCommon::IsQuestRewarded.</summary>
     public Func<int, bool> QuestRewarded = _ => false;
 
+    /// <summary>The own player stands in a field (WorldService::GetLocalPlayer).</summary>
+    public Func<bool> InField = () => true;
+
     /// <summary>
     /// UIMainPlayerInfo::vfunc_2 @0x1419f09e0 (uimainplayerinfo.cpp:946), an item that came into the bag:
     /// CKeyTable::FUN_14142f1c0 puts a job item (<see cref="Skills.QuickSlotEdit.JobItemSlot"/>) on its own slot when that is
     /// empty, no shown slot has the item and the job's quests are rewarded, and sends it. On a survival field of the global client
     /// only a survival item (the item file's survival mark) goes on by itself, by FUN_14142ef50: with a skill set on
     /// (m_nLocked 1) and no shown slot with the item, the first free slot takes it, and nothing is sent.
+    /// The bag a server sends before its field comes in puts nothing on: there the client has no own player and no main bar yet
+    /// (WorldService::FUN_141bbc580 ended the old field's), so a slot the player left empty stays empty over a channel change.
     /// </summary>
     public void OnItemAdded(Ms2.Net.Packets.EquipItem item)
     {
-        if (Host?.Entity == null || Model.ServerKeys is not { } t) return;
+        if (Host?.Entity == null || Model.ServerKeys is not { } t || !InField()) return;
         bool survival = OnSurvivalField?.Invoke() == true;
         int slot = Skills.QuickSlotEdit.JobItemSlot(item.Id);
         if (survival ? !t.Locked : slot == -1 || !Shown(slot).IsEmpty) return;
