@@ -110,9 +110,11 @@ public sealed partial class PartySearchWindowHost
         menu.Title = row.Title;
         // the listing can be on another row by the time a line is chosen
         if (PartySearchState.CanJoin(row)) menu.Add(Localize("$s_partysearch_btn_join_party"), () => Window.PickJoin(Window.IndexOf(id)));
-        if (!row.Mine) menu.Add(Localize("$s_partysearch_btn_whisper"), () => Window.PickWhisper(Window.IndexOf(id)));
         var (x, y) = Window.OnStage(p.MiddleX, p.MiddleY);
+        int before = menu.Lines.Count;
         PlayerLines(menu, () => Window.PickLeader(Window.IndexOf(id), x, y));
+        // the leader's own menu has a whisper too
+        if (!row.Mine && menu.Lines.Count == before) menu.Add(Localize("$s_partysearch_btn_whisper"), () => Window.PickWhisper(Window.IndexOf(id)));
     }
 
     protected override string PadItemSlot(in PadPart p) => null;
