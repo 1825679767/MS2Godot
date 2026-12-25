@@ -21,7 +21,7 @@ namespace Ms2Godot.Tests;
 /// message box for a name and one for a number, the shop's search field and the name in one of our small windows. For each: a tap asks for the keyboard with the field's kind,
 /// length limit and text length; the field and its whole height stand over the keyboard; typed keys arrive and ask for nothing; a tap on
 /// the field whose keyboard the player closed asks again; a tap beside it puts the keyboard away and the picture back. Enter in the
-/// password sends one login. No drawn hand stands on the page at the start. A field that has the focus from the start is quiet until it is tapped, except in a message box and a chat;
+/// password sends one login, in the id with no password yet it goes to the password. No drawn hand stands on the page at the start. A field that has the focus from the start is quiet until it is tapped, except in a message box and a chat;
 /// Tab and Enter take the keyboard from field to field, Enter in a line that stays puts it away, a real keyboard at the device leaves
 /// everything as it is, and no Godot control opens the keyboard itself. A steady frame with the keyboard up allocates nothing in the layer.
 /// The dialog for a new server: quiet when it opens, the address has the keyboard for addresses, back takes one step at a time.
@@ -243,6 +243,18 @@ public partial class TextEntryTouchDriver : Node
             await Seconds(0.2);
             Check(KeyboardUp && ReferenceEquals(id.stage?.focus, id), $"the id, tapped {wait} ms after the password's keyboard went, has {(KeyboardUp ? "a" : "no")} keyboard");
         }
+        // Enter in the id while the password is empty: on to the password, no login
+        string word = password.text;
+        await Tap(Place(password)().GetCenter());
+        Press(Key.End, '\0');
+        for (int i = 0; i < word.Length; i++) { Press(Key.Backspace, '\0'); await Frames(3); }
+        Check(password.text.Length == 0, $"{password.text.Length} characters are left of the password");
+        await Tap(Place(id)().GetCenter());
+        Press(Key.Enter, '\r');
+        await Until(() => ReferenceEquals(password.stage?.focus, password) && KeyboardUp && SystemKeyboard.Calls[^1] is { Show: true, Kind: Kind.Password }, "Enter in the id: the password with its keyboard", 3);
+        await Frames(KeyboardAsk.EnterFrames + 6);
+        Check(logins == 0 && KeyboardUp, $"Enter in the id with no password sent {logins} logins, the keyboard is {(KeyboardUp ? "up" : "down")}");
+        await TypeText(word);
         // from field to field, as Tab goes
         await Tap(Place(id)().GetCenter());
         Press(Key.Tab, '\t');

@@ -381,10 +381,15 @@ public partial class LoginScene : Control, ILanguageScene
         if (!MovieDialog.IsViewShown(dialog)) return;
         if (e is InputEventKey { Pressed: true, Echo: false } k)
         {
-            if (k.Keycode == Key.Enter) { Controller.EnterKey(); if (IsInstanceValid(vp)) vp.SetInputAsHandled(); }
+            if (k.Keycode == Key.Enter) { if (PasswordNext) Controller.TabKey(); else Controller.EnterKey(); if (IsInstanceValid(vp)) vp.SetInputAsHandled(); }
             else if (k.Keycode == Key.Tab) { Controller.TabKey(); if (IsInstanceValid(vp)) vp.SetInputAsHandled(); }
         }
     }
+
+    /// <summary>Enter of the screen's own keyboard in the id while there is no password yet goes on to the password, which that
+    /// keyboard covers: a login would only be refused.</summary>
+    bool PasswordNext => SystemKeyboard.Height > 0f && Controller.Password.Length == 0 && Controller.Id.Length > 0
+        && As3View.FocusedInputField(out _) is { displayAsPassword: false };
 
     public override void _Process(double delta)
     {
