@@ -1300,7 +1300,7 @@ public sealed class UiAssets
     public string Str(string key)
     {
         if (string.IsNullOrEmpty(key)) return key;
-        if (strings == null || stringsLanguage != Language) { strings = StringTable(Language); stringsLanguage = Language; }
+        if (strings == null || stringsLanguage != Language) { strings = StringTable(Packs, Language); stringsLanguage = Language; }
         return strings.TryGetValue(key, out var v) ? Ms2.Formats.World.TouchWords.Shown(key, genderWords.ReplaceGenderForms(v), Language) : key;
     }
 
@@ -1313,15 +1313,15 @@ public sealed class UiAssets
     Dictionary<string, string> strings;
     string stringsLanguage;
 
-    Dictionary<string, string> StringTable(string language)
+    /// <summary>The flash string table of <paramref name="language"/>, read at the first ask; on any thread.</summary>
+    public static Dictionary<string, string> StringTable(Ms2.Formats.Pack.PackSet packs, string language)
     {
-        var packs = Packs;
         return stringTables.GetOrCreateValue(packs).GetOrAdd(language ?? "", _ => new Lazy<Dictionary<string, string>>(() =>
         {
             Dictionary<string, string> table = null;
             // korFlash, usmSubtitleText and stringMovie (NiGFxLocalizeManager::LoadStringTables)
             try { table = GameStrings.FlashTable(packs, language, LobbyFeatures.LocaleOf(packs)); }
-            catch (Exception e) { GD.PushWarning($"UI string table: {e.Message}"); }
+            catch (Exception e) { EngineCalls.Warn($"UI string table: {e.Message}"); }
             table ??= new Dictionary<string, string>();
             table.TryAdd("$", "");
             return table;

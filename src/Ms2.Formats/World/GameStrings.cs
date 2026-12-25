@@ -676,6 +676,22 @@ public sealed class GameStrings
         // the Language tab in the field: the HUD is built once per session, so the language waits for character select
         ["$s_ms2godot_language_next_scene"] = "The new language is used from the next time you go to character select.",
         // login and character select, while the chosen language's tables are written (the first time only)
+        // the setup's and the start's status lines (SetupTexts: the code names its step by these English lines)
+        ["$s_ms2godot_setup_checking"] = "Checking the UI code",
+        ["$s_ms2godot_setup_ui"] = "Building the UI from your client's movies (first launch with this client)...",
+        ["$s_ms2godot_setup_movies"] = "Reading the UI movies",
+        ["$s_ms2godot_setup_translating"] = "Translating the UI code",
+        ["$s_ms2godot_setup_compiling"] = "Compiling the UI code",
+        ["$s_ms2godot_setup_machine"] = "Compiling the UI code for this machine",
+        ["$s_ms2godot_setup_layouts"] = "Reading the client's UI layouts",
+        ["$s_ms2godot_setup_images"] = "Reading the client's UI images",
+        ["$s_ms2godot_setup_npcs"] = "Baking the npc animations",
+        ["$s_ms2godot_setup_players"] = "Baking the player animations",
+        ["$s_ms2godot_setup_lamps"] = "Reading the lamps",
+        ["$s_ms2godot_setup_done"] = "Done",
+        ["$s_ms2godot_setup_graphics"] = "Preparing the graphics for this computer (once)...",
+        ["$s_ms2godot_setup_field"] = "Loading the field",
+        ["$s_ms2godot_setup_frames"] = "Compiling the field's graphics: {0} frames so far",
         ["$s_ms2godot_language_preparing"] = "Preparing the new language. It is used as soon as it is ready.",
         ["$s_ms2godot_options_next_map"] = "Some changes take effect on the next map.",
         ["$s_ms2godot_settings_not_ours"] = "This is not a settings archive of this client. Only an archive or folder made with Export settings can be imported.",
