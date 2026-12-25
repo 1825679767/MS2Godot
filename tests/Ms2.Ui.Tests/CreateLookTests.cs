@@ -49,6 +49,65 @@ public class CreateLookTests
         Assert.That(plain, Is.GreaterThan(0));
     }
 
+    /// <summary>CDecalExtraData::vfunc_4 (itemextradata.cpp:471): a new makeup has a value of its model's size list and a place of
+    /// its decal list, also when the model has no &lt;customize&gt; (10400001 and 10400010, which were sent and drawn with size 0
+    /// and refused by the server).</summary>
+    [Test, GameData]
+    public void EveryMakeupStartsWithASizeAndAPlaceOfItsModel()
+    {
+        int plain = 0;
+        var seen = new HashSet<int>();
+        foreach (int gender in new[] { 0, 1 })
+        {
+            var look = Made(gender, out _);
+            for (int job = 0; job < 200; job++)
+            {
+                look.JobCode = job;
+                foreach (int id in look.SlotRows(EquipSlot.FD).Select(r => r.Id))
+                {
+                    if (!seen.Add(id)) continue;
+                    var model = look.DragModel(id);
+                    float[] sent = look.ValuesOf(id).Appearance(EquipSlot.FD);
+                    if (model.EditFlags == 0) plain++;
+                    var sizes = model.RangeAt(0).Values is { Count: > 0 } v ? v : new[] { 1f };
+                    Assert.That(sizes, Does.Contain(sent[2]), $"{id}: the size");
+                    if (model.Positions.Count > 0)
+                        Assert.That(model.Positions.Select(p => (p.Position.X, p.Position.Y, p.Rotation.Z)), Does.Contain((sent[0], sent[1], sent[3])), $"{id}: the place");
+                    Assert.That(look.Customize(id).EditFlags, Is.EqualTo(model.EditFlags), $"{id}: what the player may change");
+                }
+            }
+        }
+        Assert.That(plain, Is.GreaterThan(0), "a makeup the player may not change");
+    }
+
+    /// <summary>A model without &lt;customize&gt;, of every kind: nothing the player may change (ItemModelHead::FUN_1405471d0), and
+    /// its lists are still read, as CHairExtraData::vfunc_4 (itemextradata.cpp:588-621), CDecalExtraData::vfunc_4 (:471) and
+    /// CCapExtraData::vfunc_4 (:735-762) read them. The dressing table's reader says the same.</summary>
+    [TestCase("HR", ItemCustomize.Kind.Hair)]
+    [TestCase("FD", ItemCustomize.Kind.Decal)]
+    [TestCase("CP", ItemCustomize.Kind.Cap)]
+    [TestCase("CL", ItemCustomize.Kind.None)]
+    public void AModelWithoutACustomizeElementKeepsItsListsAndOffersNothing(string slot, ItemCustomize.Kind kind)
+    {
+        Assert.That(Ms2.Ui.Items.ItemCustomizeModel.Flags(null, Ms2.Ui.Items.ItemCustomizeModel.KindOf(slot)), Is.EqualTo((false, false, false)));
+        var xml = System.Xml.Linq.XElement.Parse($"""
+            <ItemModel><slots><slot name="{slot}">
+              <scale min="0.5" max="1.5" value="0.75" />
+              <asset name="a" pony="1"><custom icon="i0" position="1,2,3" rotation="4,5,6" /></asset>
+              <asset name="b" pony="1"><custom icon="i1" position="1,2,3" rotation="4,5,6" /></asset>
+              <decal><custom icon="d" position="1,2,3" rotation="4,5,6" /></decal>
+            </slot></slots></ItemModel>
+            """);
+        var made = ItemCustomize.Read(xml, "m");
+        var shop = Ms2.Ui.Items.ItemCustomizeModel.Read(xml);
+        Assert.That(made.Type, Is.EqualTo(kind));
+        Assert.That((made.EditFlags, made.Editable, shop.EditFlags), Is.EqualTo((0, false, 0)));
+        Assert.That(made.RangeAt(0).Values, Is.EqualTo(new[] { 0.75f }));
+        Assert.That(made.Positions, Has.Count.EqualTo(1));
+        Assert.That(made.PonyCustoms, Has.Count.EqualTo(kind == ItemCustomize.Kind.Hair ? 2 : 0));
+        Assert.That((shop.Ranges.Count, shop.Positions.Count, shop.PonyCustoms.Count), Is.EqualTo((made.Ranges.Count, made.Positions.Count, made.PonyCustoms.Count)));
+    }
+
     [Test, GameData]
     public void ThePreviewItemsCarryTheRequestsAppearanceFloats()
     {
