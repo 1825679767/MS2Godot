@@ -62,7 +62,8 @@ public sealed class PhonePart
     public string Why;
     /// <summary>A long press.</summary>
     public Action Hold;
-    /// <summary>The finger lies or moves on it: where, 0 at its left end to 1 at its right one.</summary>
+    /// <summary>The finger lies or moves on it: where, 0 at its left end to 1 at its right one. In a list it follows a finger that goes
+    /// sideways, or a tap; one that goes up or down moves the list.</summary>
     public Action<double> Slide;
     /// <summary>The number of the slot the owner draws the content of, -1 for none.</summary>
     public int Slot = -1;
@@ -107,6 +108,12 @@ public sealed class PhoneList
     public int Rim;
     /// <summary>Where its scroll bar stands; no width = none.</summary>
     public PhoneRect Bar;
+
+    public PhonePart Find(string name)
+    {
+        for (int i = 0; i < Parts.Count; i++) if (Parts[i].Name == name) return Parts[i];
+        return null;
+    }
 
     public void Clear() { Parts.Clear(); Rim = 0; }
     public void Sized() => Scroll.Size(Content, View.H, Row);
@@ -158,7 +165,7 @@ public sealed class PhoneArea
     }
 
     // asked for with every move of the finger: no closure
-    public PhonePart Find(string name) => Named(Parts, name) ?? (List == null ? null : Named(List.Parts, name));
+    public PhonePart Find(string name) => Named(Parts, name) ?? List?.Find(name);
 
     static PhonePart Named(List<PhonePart> parts, string name)
     {

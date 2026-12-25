@@ -326,6 +326,10 @@ public abstract partial class PhoneWindow : IDrawnWindow
     PhoneRect pressedBox;
     double downX, downY, downAt, tapAt = double.NegativeInfinity;
     bool down, swiped, stopped, acted, shown, dragging;
+    /// <summary>A slider in a list was pressed: the finger's way tells whether it is meant or the list.</summary>
+    bool slideWaits;
+    /// <summary>A slider in a list shows its press by its knob, not by a light over the whole row's end.</summary>
+    bool inSlide;
 
     /// <summary>The part under the finger that a tap would act on, for the canvas to show; null for none.</summary>
     public (PhoneArea Area, PhonePart Part) Pressed => shown && pressedArea != null && pressedArea.Find(pressedName) is { } p ? (pressedArea, p) : default;
@@ -349,7 +353,7 @@ public abstract partial class PhoneWindow : IDrawnWindow
     {
         Settle();
         if (down) Lose();
-        (down, swiped, stopped, acted, shown) = (true, false, false, false, false);
+        (down, swiped, stopped, acted, shown, slideWaits, inSlide) = (true, false, false, false, false, false, false);
         (downX, downY, downAt) = (x, y, Clock());
         pressedArea = AreaAt(x, y);
         (pressedName, pressedPopup) = (null, popups);
@@ -361,8 +365,13 @@ public abstract partial class PhoneWindow : IDrawnWindow
         if (p is not { Again: true } && Second(x, y, downAt)) { acted = true; return; }
         if (p == null || stopped) return;
         (pressedName, pressedBox, pressedKey, pressedOff) = (p.Name, p.Box, p.Key, p.Off);
-        if (p.Slide != null) { p.Slide(Along(p.Box, x)); return; }
-        if (!inList) Show(true);
+        if (p.Slide != null)
+        {
+            slideWaits = inSlide = inList;
+            if (inList) pressedBox = p.Box.Moved(list.View.X, 0); else p.Slide(Along(p.Box, x));
+            return;
+        }
+        if (!inList) Show(true); else Wake();      // a finger that stays shows its press, and may be meant to stay
     }
 
     /// <summary>The window opened by a tap on something else: a quick second one there is not for the window.</summary>
@@ -385,8 +394,14 @@ public abstract partial class PhoneWindow : IDrawnWindow
     public void MouseMove(double x, double y)
     {
         if (!down || pressedArea == null) return;
-        if (pressedName != null && pressedArea.Find(pressedName) is { Slide: { } slide }) { slide(Along(pressedBox, x)); return; }
         var list = pressedArea.List;
+        if (slideWaits && !Near(x, y, downX, downY, M.Swipe))
+        {
+            slideWaits = false;
+            if (Math.Abs(x - downX) > Math.Abs(y - downY)) list.Scroll.Cancel();
+            else pressedName = null;
+        }
+        if (!slideWaits && !swiped && pressedName != null && pressedArea.Find(pressedName) is { Slide: { } slide }) { slide(Along(pressedBox, x)); return; }
         if (!swiped)
         {
             if (Near(x, y, downX, downY, M.Swipe)) return;
@@ -431,7 +446,7 @@ public abstract partial class PhoneWindow : IDrawnWindow
         if (name != null && (p == null || p.Name != name || p.Key != pressedKey || pressedOff && !p.Off)) return;
         if (placing != null && !area.Popup && p is not { Keeps: true, Off: false }) { Placed(area, p); return; }
         if (p == null) { Tapped(area, x, y); return; }
-        if (p.Slide != null) return;
+        if (p.Slide != null) { if (slideWaits) p.Slide(Along(pressedBox, x)); return; }
         if (p.Why is { Length: > 0 } why) { Say(why); return; }
         if (p.Tap != null && (p.Clicks || p.Kind is not (PhoneKind.Slot or PhoneKind.Field))) Click?.Invoke();
         p.Tap?.Invoke();
@@ -502,7 +517,7 @@ public abstract partial class PhoneWindow : IDrawnWindow
         if (down && !swiped && !stopped && !acted && pressedName != null)
         {
             double held = Clock() - downAt;
-            if (held >= PressShown) Show(true);
+            if (held >= PressShown && !inSlide) Show(true);
             if (held >= HoldTime && pressedArea.Find(pressedName)?.Hold is { } hold && placing == null) { acted = true; Show(false); hold(); }
         }
         if (noteLeft > 0 && (noteLeft -= dt) <= 0) { Note.Hidden = true; Mark(Note); }
