@@ -15,10 +15,10 @@ namespace Ms2Godot.Tests;
 /// <summary>
 /// Check (res://tests/free_controllers.tscn) of the nif's own controllers that play beside an npc's sequences, on both routes.
 /// <list type="bullet">
-/// <item>Every npc of the table whose model has such controllers takes the baked route: none is refused for them.</item>
+/// <item>Every npc of the table whose model has such controllers is one the engine poses.</item>
 /// <item>The glass orb of a frog wizard's wand turns by its own controller on a bone the sequences move: through the idle, an
-/// attack and the idle after it, the baked orb stands on that bone as the skeleton body's orb does on its own, from the values
-/// the renderer holds (the mesh's transform and its bake_a, bake_b, bake_t). How far that bone itself is between the two bodies
+/// attack and the idle after it, the orb the engine poses stands on that bone as the skeleton body's orb does on its own, from
+/// the values the pose texture gets. How far that bone itself is between the two bodies
 /// is printed beside it (a swing's rows and its key frames are a few milliseconds apart), and not judged here. The two bodies'
 /// own controllers run on the one app time, and a read of the bone out of view is not behind it.</item>
 /// <item>The two planes of the tail 11820091 are billboard nodes under clamped controllers: each stands at its last key.</item>
@@ -65,13 +65,13 @@ public partial class FreeControllersCheck : Node3D
             packs = PackSet.Shared(Settings.DataDir);
             mb = new ModelBuilder(ModelBuilder.SharedSpec(Settings.NifXml), packs);
             table = new NpcTable(packs);
-            NpcBakes.Blocking = true;
             cam = new Camera3D { Fov = 60, Far = 20000, Position = new Vector3(0, 900, 2200) };
             AddChild(cam);
             cam.LookAt(new Vector3(0, 100, 0));
             cam.MakeCurrent();
             await Frames(2);
             if (crowd > 0) { await Crowd(IdOf(Wizards), "wizards"); await Crowd(IdOf(Stump), "stumps"); }
+            else if (!NativePoses.On) GD.Print("SKIPPED: this engine build has no MS2PoseServer, the skeletons play the controllers");
             else { Baked(); await Orb(); Plane(); }
         }
         catch (Exception e) { fails.Add(e.ToString()); }
@@ -97,7 +97,6 @@ public partial class FreeControllersCheck : Node3D
     void Baked()
     {
         var used = table.Rows.Where(r => r.Kfm != null).Select(r => r.Kfm.ToLowerInvariant()).ToHashSet();
-        var set = NpcBakes.Of(packs, mb);
         int own = 0, free = 0;
         foreach (var entry in packs.List(NpcArchive).Where(e => e.EndsWith(".kfm", StringComparison.OrdinalIgnoreCase) && used.Contains(Path.GetFileNameWithoutExtension(e).ToLowerInvariant())).Order(StringComparer.Ordinal))
         {
@@ -110,9 +109,9 @@ public partial class FreeControllersCheck : Node3D
             own++;
             if (FreeControllers.Of(packs, mb.Spec, NpcArchive, folder, nif, kfm, md) == null) continue;
             free++;
-            var b = set.Get(entry, md, kfm, folder, mb);
-            GD.Print($"free controllers: {Path.GetFileNameWithoutExtension(entry)}: {(b == null ? "no bake" : $"{b.FreeBone.Count(x => x)} bones of its own, {b.FreeUnder.Count(x => x >= 0)} on a bone the sequences move")}");
-            Check(b != null, $"{entry} is not baked");
+            var b = AnimBake.MakeLive(md, kfm.Root);
+            GD.Print($"free controllers: {Path.GetFileNameWithoutExtension(entry)}: {b.Refused ?? "posed by the engine"}");
+            Check(b.Refused == null, $"{entry} is not posed by the engine");
         }
         GD.Print($"free controllers: {own} npc models with a controller, {free} that play it beside their sequences");
         Check(free >= 5, $"only {free} models play one");
@@ -127,14 +126,28 @@ public partial class FreeControllersCheck : Node3D
             int id = IdOf(kfm);
             if (id == 0) { GD.Print($"free controllers: no npc draws {kfm} in this data"); continue; }
             NewLayer();
-            Settings.BakedNpcAnimation = false;
-            npcs.Add(new NpcAddedEvent(0, new FieldAddNpc { ObjectId = 1, NpcId = id }));
-            Settings.BakedNpcAnimation = true;
+            // the engine's first: the layer reads the model once, and for it only while the setting is on
+            Settings.NativeNpcPoses = true;
             npcs.Add(new NpcAddedEvent(0, new FieldAddNpc { ObjectId = 2, NpcId = id }));
+            Settings.NativeNpcPoses = false;
+            npcs.Add(new NpcAddedEvent(0, new FieldAddNpc { ObjectId = 1, NpcId = id }));
+            Settings.NativeNpcPoses = true;
             var old = Skeleton(1); var baked = Skeleton(2);
             if (old == null || baked == null || BakedPlayer.Of(old) != null || BakedPlayer.Of(baked) is not { } p) { fails.Add($"{kfm}: the two bodies are not on the two routes"); Drop(); continue; }
+            // the bone of the sequences a bone moved by the model's own controllers hangs under, -1 for one they do not move
+            var kfmEntry = packs.List(NpcArchive).First(e => e.EndsWith("/" + kfm + ".kfm", StringComparison.OrdinalIgnoreCase));
+            var kfmFile = KfmFile.Load(packs, NpcArchive, kfmEntry);
+            var data = p.Bake.Data;
+            var free = FreeControllers.Of(packs, mb.Spec, NpcArchive, kfmEntry[..kfmEntry.LastIndexOf('/')], KfmFile.Resolve(kfmEntry, kfmFile.Nif), kfmFile, data);
+            var turns = free.Channels.Keys.Select(n => data.BoneIndex(n)).ToHashSet();
+            int Under(int bone)
+            {
+                int top = -1;
+                for (int b = bone; b >= 0; b = data.Bones[b].Parent) if (turns.Contains(b)) top = data.Bones[b].Parent;
+                return top;
+            }
             var pairs = Rigid(old).Join(Rigid(baked), a => a.GetMeta(ModelBuilder.MeshIndexMeta).AsInt32(), b => b.GetMeta(ModelBuilder.MeshIndexMeta).AsInt32(), (a, b) => (Old: a, New: b)).ToList();
-            var orb = pairs.Where(x => p.Bake.FreeUnder[p.Bake.Data.Meshes[Index(x.New)].ParentBone] >= 0).ToList();
+            var orb = pairs.Where(x => Under(p.Bake.Data.Meshes[Index(x.New)].ParentBone) >= 0).ToList();
             Check(orb.Count > 0, $"{kfm}: no mesh of its own on a moving bone");
             // the skeleton body's own controllers wait for its clips' worker read
             for (int f = 0; f < 600 && FreeControllers.Of(old.GetParent()) == null; f++) await Frames(1);
@@ -157,9 +170,9 @@ public partial class FreeControllersCheck : Node3D
                     foreach (var (_, b) in orb)
                     {
                         var m = p.Bake.Data.Meshes[Index(b)];
-                        int on = p.Bake.FreeUnder[m.ParentBone];
+                        int on = Under(m.ParentBone);
                         var wantBone = old.GetBoneGlobalPose(on); var gotBone = p.BoneGlobal(on, AnimClock.Now);
-                        var got = binv * Drawn(p.Bake, b, m);
+                        var got = binv * Drawn(p, b);
                         var want = wantBone.AffineInverse() * (inv * Attached(old, m));
                         var had = gotBone.AffineInverse() * got;
                         float d = want.Origin.DistanceTo(had.Origin);
@@ -184,14 +197,14 @@ public partial class FreeControllersCheck : Node3D
             await Frames(40);
             {
                 var b = orb[0].New; var m = p.Bake.Data.Meshes[Index(b)];
-                int on = p.Bake.FreeUnder[m.ParentBone];
+                int on = Under(m.ParentBone);
                 var stale = old.GetBonePose(m.ParentBone);
                 World.OffscreenAnimation.SettleSkeleton(old);
                 var want = old.GetBoneGlobalPose(on).AffineInverse() * old.GetBoneGlobalPose(m.ParentBone);
                 var had = p.BoneGlobal(on, AnimClock.Now).AffineInverse() * p.BoneGlobal(m.ParentBone, AnimClock.Now);
                 double deg = RotDeg(want.Basis, had.Basis), owed = RotDeg(stale.Basis, old.GetBonePose(m.ParentBone).Basis);
                 float d = want.Origin.DistanceTo(had.Origin);
-                GD.Print($"free controllers: npc {id} out of view: the read turned its orb by {owed:0.#} degrees, {deg:0.#} degrees and {d:0.##} units from the bake's");
+                GD.Print($"free controllers: npc {id} out of view: the read turned its orb by {owed:0.#} degrees, {deg:0.#} degrees and {d:0.##} units from the engine's");
                 Check(d < Near && deg < 8, $"{kfm}: read out of view, the orb's bone is {deg:0.#} degrees and {d:0.##} units behind");
             }
             cam.RotateY(Mathf.Pi);
@@ -207,16 +220,15 @@ public partial class FreeControllersCheck : Node3D
     /// <summary>Where the skeleton route draws a rigid mesh: its bone's pose times its place under it.</summary>
     static Transform3D Attached(Skeleton3D sk, ModelMesh m) => sk.GlobalTransform * sk.GetBoneGlobalPose(m.ParentBone) * ModelBuilder.ToGodot(m.Local);
 
-    /// <summary>Where the renderer draws a baked rigid mesh now: its node times its entry's row at the values the instance holds.</summary>
-    static Transform3D Drawn(AnimBake bake, MeshInstance3D mi, ModelMesh m)
+    /// <summary>Where a rigid mesh the engine poses is drawn now: its node times its entry of the body's row in the pose texture.</summary>
+    static unsafe Transform3D Drawn(BakedPlayer p, MeshInstance3D mi)
     {
-        var a = RenderingServer.InstanceGeometryGetShaderParameter(mi.GetInstance(), "bake_a").AsVector4();
-        var t = RenderingServer.InstanceGeometryGetShaderParameter(mi.GetInstance(), "bake_t").AsVector4();
-        int row = (int)a.X / 4, loop = (int)a.X % 4;
-        var clip = new AnimBake.Clip { Row = row, Frames = (int)a.Y, Loop = loop };
-        var (f0, f1, ff) = BakedPlayer.Frames(clip, loop, a.Z + a.W * (AnimClock.Now % AnimClock.Wrap - t.X));
-        int e = bake.MeshEntries[Index(mi)][0];
-        return mi.GlobalTransform * AnimBake.Compose(bake.EntryPose(e, f0, f1, ff));
+        var row = new float[p.Bake.Entries.Count * 8];
+        NativePoses.PaletteOf(p.Row.At, AnimClock.Now, row);
+        int o = p.Bake.MeshEntries[Index(mi)][0] * 8;
+        float Of(int k) => row[o + k] * 2 - 1;
+        float s = Of(7);
+        return mi.GlobalTransform * new Transform3D(new Basis(new Quaternion(Of(0), Of(1), Of(2), Of(3)).Normalized()).Scaled(new Vector3(s, s, s)), new Vector3(row[o + 4], row[o + 5], row[o + 6]));
     }
 
     static double RotDeg(Basis a, Basis b)
@@ -283,7 +295,7 @@ public partial class FreeControllersCheck : Node3D
         for (int round = 0; round < 3; round++)
             foreach (bool bake in new[] { false, true })
             {
-                Settings.BakedNpcAnimation = bake;
+                Settings.NativeNpcPoses = bake;
                 NewLayer();
                 for (int k = 0; k < crowd; k++)
                     npcs.Add(new NpcAddedEvent(0, new FieldAddNpc { ObjectId = 100 + k, NpcId = id, Position = new System.Numerics.Vector3((k % 10 - 5) * 160, (k / 10 - 2) * 160, 0) }));
@@ -294,6 +306,6 @@ public partial class FreeControllersCheck : Node3D
                 await Frames(5);
             }
         double At(bool bake, double q) { var l = ms[bake].Order().ToList(); return l[(int)(l.Count * q)]; }
-        GD.Print($"free controllers: {crowd} {what} (npc {id}): process per frame, skeletons {At(false, .5):0.00} ms (tenth {At(false, .1):0.00}), bake setting on {At(true, .5):0.00} ms (tenth {At(true, .1):0.00}), {baked} of them baked");
+        GD.Print($"free controllers: {crowd} {what} (npc {id}): process per frame, skeletons {At(false, .5):0.00} ms (tenth {At(false, .1):0.00}), the engine's poses {At(true, .5):0.00} ms (tenth {At(true, .1):0.00}), {baked} of them baked");
     }
 }

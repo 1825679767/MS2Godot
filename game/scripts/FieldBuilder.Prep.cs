@@ -117,7 +117,7 @@ public sealed partial class FieldBuilder
             if (builder.FindQuiet(n) is not { Entry: not null } at) continue;
             string key = ModelBuilder.TextureKey(at.Archive, at.Entry);
             lock (decoded) if (!decoded.Add(key)) continue;
-            var img = builder.DecodeOffThread(at.Archive, at.Entry);
+            var img = builder.DecodeOffThread(at.Archive, at.Entry, true);
             if (img == null) continue;
             lock (EngineCalls.Gate)
             {

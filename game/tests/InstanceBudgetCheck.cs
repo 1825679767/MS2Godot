@@ -15,11 +15,11 @@ namespace Ms2Godot.Tests;
 /// Headless check (res://tests/instance_budget.tscn) of how many blocks of Godot's global shader-parameter buffer a field
 /// holds (InstanceUniformCensus): every geometry instance whose materials declare an instance uniform takes one, the buffer
 /// has room for InstanceUniformCensus.BufferBlocks, and past that Godot prints "Too many instances using shader instance
-/// variables" and drops the instance's values (a baked npc then draws without its own animation values). The headless
+/// variables" and drops the instance's values (an npc the engine poses then draws without its own row of the pose texture). The headless
 /// renderer lists the parameters but allocates nothing, so the count is the parameter lists, as the census counts them in game.
 /// Each field is built as a live field is: the world (FieldBuilder.BuildSteps, its animated props handed to the contents), the
 /// contents (FieldContents.Start, live: the props and the placed actors, no stand-in npcs), and the npcs the server can have up
-/// at once, through NpcLayer with the setting's npc animation (baked by default, the bake made before the npc is added):
+/// at once, through NpcLayer with the setting's npc animation (posed by the engine by default):
 /// <list type="bullet">
 /// <item>each npc spawn point the server spawns (as its field manager does): its npc list, each entry its count (1 when the
 /// count is missing or the npc id itself); a point with no NpcCount or no known npc is dropped; a plain point counts when
@@ -72,13 +72,12 @@ public partial class InstanceBudgetCheck : Node3D
         builder = new ModelBuilder(ModelBuilder.SharedSpec(Settings.NifXml), packs);
         table = FieldContents.Npcs(packs);
         regions = FieldContents.Regions(packs);
-        NpcBakes.Blocking = true;
         // the highest shadow level (the field objects' shadow twins hold blocks of their own) unless MS2_IUBUDGET_SHADOW says
         GameOptions.Current.GraphicOption.ShadowLevel = int.TryParse(System.Environment.GetEnvironmentVariable("MS2_IUBUDGET_SHADOW"), out int sl) ? sl : 4;
         var env = System.Environment.GetEnvironmentVariable("MS2_IUBUDGET_FIELDS");
         fields = (string.IsNullOrEmpty(env) ? DefaultFields : env.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)).ToList();
         if (double.TryParse(System.Environment.GetEnvironmentVariable("MS2_IUBUDGET_SHARE"), NumberStyles.Float, CultureInfo.InvariantCulture, out double s)) share = s;
-        GD.Print($"instance budget: buffer blocks {InstanceUniformCensus.BufferBlocks}, share {share:0.##}, npc animation {(Settings.BakedNpcAnimation ? "baked" : "skeleton")}, shadow level {GameOptions.Current.GraphicOption.ShadowLevel}");
+        GD.Print($"instance budget: buffer blocks {InstanceUniformCensus.BufferBlocks}, share {share:0.##}, npc animation {(NativePoses.On ? "engine" : "skeleton")}, shadow level {GameOptions.Current.GraphicOption.ShadowLevel}");
     }
 
     public override void _Process(double delta)

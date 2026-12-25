@@ -157,7 +157,7 @@ public partial class LoadingEndDriver : Node
         foreach (var l in log) GD.Print("loading end: " + l);
         if (Flow.Current != GameFlow.State.Game) { Done("the game state was never reached"); return; }
         // StopProgress after the field's settle frames, then the movie's 500 ms fade answers OnFadeInComplete. The field is
-        // seen through the fade: the npc bakes' covered budgets (NpcBakes.Covered) must not run on those frames
+        // seen through the fade: the npc layer's covered budgets (NpcLayer.Covered) must not run on those frames
         // The field takes input from StopProgress on (its SetModifier1(0)), not from the fade's end: only the drawn frame the
         // stop waits for before it starts the fade may still hold the input
         int fadeFrames = 0, coveredFade = 0, inputOffFade = 0;
@@ -166,7 +166,7 @@ public partial class LoadingEndDriver : Node
             if (World.FieldContents.CoverUp && GetTree().GetFirstNodeInGroup(World.FieldContents.Group) is World.FieldContents settled && settled.SettleDone)
             {
                 fadeFrames++;
-                if (NpcBakes.Covered()) coveredFade++;
+                if (Net.NpcLayer.Covered()) coveredFade++;
                 if (Ms2.Ui.FieldMoveCover.Up) inputOffFade++;
             }
             await Frames(1);

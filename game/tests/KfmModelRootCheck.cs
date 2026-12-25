@@ -74,7 +74,7 @@ public partial class KfmModelRootCheck : Node
             cam.LookAtFromPosition(at + new Vector3(250, 420, 1500), at + new Vector3(0, 330, 0));
             cam.MakeCurrent();
             await Route(false, at, "skeleton");
-            await Route(true, at, "bake");
+            if (ModelRoutes.Routes()[0]) await Route(true, at, "engine");
         }
         catch (Exception e) { fails.Add(e.ToString()); }
         GD.Print(fails.Count == 0 ? "kfm model root: ok" : "kfm model root: FAIL " + string.Join("; ", fails));
@@ -83,14 +83,13 @@ public partial class KfmModelRootCheck : Node
 
     async System.Threading.Tasks.Task Route(bool baked, Vector3 at, string route)
     {
-        Settings.BakedNpcAnimation = baked;
+        Settings.NativeNpcPoses = baked;
         var packs = PackSet.Shared(Settings.DataDir);
         var host = new Node3D { Name = "Boss_" + route };
         field.AddChild(host);
         npcs = new NpcLayer(packs, new ModelBuilder(ModelBuilder.SharedSpec(Settings.NifXml), packs), new NpcTable(packs), host);
         npcs.Add(new NpcAddedEvent(0, new FieldAddNpc { ObjectId = 1, NpcId = NpcId, Position = new System.Numerics.Vector3(3600, 10350, 5249) }));
         await Wait(1);
-        for (int i = 0; i < 60 && baked && npcs.PendingBakes > 0; i++) await Wait(1);
         await Wait(3);
         var sk = host.FindChildren("*", "Skeleton3D", true, false).OfType<Skeleton3D>().FirstOrDefault(s => s.FindBone("Main_Point01") >= 0);
         Check(sk != null, $"{route}: no body");

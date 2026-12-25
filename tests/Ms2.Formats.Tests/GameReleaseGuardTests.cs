@@ -53,9 +53,6 @@ public class GameReleaseGuardTests
         var build = Body(Code("scripts/AnimBake.cs"), "bool BuildMesh(");
         var refused = build[build.IndexOf("if (baked == null)", StringComparison.Ordinal)..];
         Assert.That(refused[..refused.IndexOf("return false;", StringComparison.Ordinal)], Does.Contain("Release();"));
-        var npc = Code("scripts/NpcBakes.cs");
-        Assert.That(Regex.Matches(npc, @"b\.Release\(\); b = null;").Count, Is.EqualTo(2), "a refused or unfinished bake dropped unreleased");
-        Assert.That(Regex.IsMatch(npc, @"Refused != null\) b = null"), Is.False);
     }
 
     [Test]
