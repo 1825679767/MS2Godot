@@ -19,10 +19,10 @@ namespace Ms2Godot.Net;
 /// </summary>
 public sealed partial class RemoteLayer
 {
-    /// <summary>The longest an add waits for its gear prep. Past it the dress waits for the workers on the main thread (the
-    /// frame stops), so it is long enough for a prep on a loaded machine (measured past half a second with every core busy);
-    /// a prep usually ends in a few frames.</summary>
-    public const double GearHoldMs = 1000;
+    /// <summary>The longest an add waits for its gear prep. Past it the dress waits for the workers on the main thread: the
+    /// frame stops and the player comes no sooner than by waiting on. So it only covers a worker that never ends (one that
+    /// fails ends its prep by itself); a prep usually ends in a few frames, on a loaded machine or a slow disk past a second.</summary>
+    public const double GearHoldMs = 10_000;
     /// <summary>Off: every add dresses with the main thread's reads (the shape before, for checks).</summary>
     public static bool GearPrepOff;
     /// <summary>Adds taken at <see cref="GearHoldMs"/> with their workers still on them (for logs and checks).</summary>
@@ -38,7 +38,28 @@ public sealed partial class RemoteLayer
     {
         public readonly UserAddedEvent Add;
         public readonly Queue<ReplayEvent> Pending = new();
-        public HeldUser(UserAddedEvent add) => Add = add;
+        /// <summary>Counts up with each hold: the players ready in one frame are dressed as they came.</summary>
+        public readonly long Order;
+        public HeldUser(UserAddedEvent add, long order) { Add = add; Order = order; }
+    }
+
+    /// <summary>The time of one frame that goes to dressing players who came into view: past it the next ones wait for the next
+    /// frame, held as for their prep, so a crowd does not stop one frame. At least one is dressed a frame. A replayed gate run
+    /// dresses them all at once (its frames must not depend on the machine).</summary>
+    public static double DressMs = Ui.HudScene.GateTickMs == null ? 4 : double.PositiveInfinity;
+    /// <summary>The most players one frame dressed, and the players a frame left to the next (for logs and checks).</summary>
+    public static int DressedAtOnce, DressesPutOff;
+    double dressMs;        // this frame's dresses
+    int dressed;
+    bool inFrame;          // the frame's own drain: a packet that catches up to a player is not put off
+    long holds;
+
+    /// <summary>The frame has spent its dressing time (behind a loading cover nobody sees a long frame: no limit).</summary>
+    bool DressLater()
+    {
+        if (!inFrame || dressed == 0 || dressMs < DressMs || Ms2.Ui.FieldMoveCover.Up || World.FieldContents.CoverUp) return false;
+        DressesPutOff++;
+        return true;
     }
 
     readonly Dictionary<int, HeldUser> heldUsers = new();
@@ -53,6 +74,24 @@ public sealed partial class RemoteLayer
     /// <summary>WorldService::FindPCById for a question that changes nothing (is the player here): a shown player, or one
     /// whose add is held for its gear prep (it is in the field; its body comes when the prep is done).</summary>
     public bool HasUserOrHeld(int objectId) => users.ContainsKey(objectId) || HeldAdd(objectId) != null;
+
+    /// <summary>The held player's PCBase IsDead as its dress will find it: no current health in the add (scenestategame.cpp:11185),
+    /// then what its waiting packets change (the stat, death and revival handlers). False when none of the id is held.</summary>
+    bool HeldDead(int objectId)
+    {
+        if (heldUsers.Count == 0 || !heldUsers.TryGetValue(objectId, out var h)) return false;
+        long hp = h.Add.User.Stats[2].Health;
+        bool dead = hp == 0, down = false;   // down: in the death state 12, where a death sets no dead flag (RemotePcStates.Die)
+        foreach (var ev in h.Pending)
+            switch (ev)
+            {
+                case UserStateEvent us when us.State is 12 or 0x18 || !dead && hp != 0: down = us.State == 12; break;
+                case UserStatEvent st when st.Stat.TryGet(PcStat.Health, out long _, out long cur): hp = cur; break;
+                case UserDeadEvent: dead |= hp == 0 && !down; break;
+                case UserRevivalEvent: dead = false; break;
+            }
+        return dead;
+    }
 
     /// <summary>The held add of that character id, or null (read only, the by-character twin of <see cref="HeldAdd"/>).</summary>
     FieldAddUser HeldOfCharacter(long characterId)
@@ -86,6 +125,15 @@ public sealed partial class RemoteLayer
             if (h.Add.User.User.Name == name) { TakeHeld(h); return; }
     }
 
+    /// <summary>A player of that name has come into the field and is not shown yet: its add is queued or held.</summary>
+    public bool AwaitsDress(string name)
+    {
+        if (string.IsNullOrEmpty(name)) return false;
+        foreach (var h in heldUsers.Values) if (h.Add.User.User.Name == name) return true;
+        foreach (var ev in Tracker.Events) if (ev is UserAddedEvent u && u.User.User?.Name == name) return true;
+        return false;
+    }
+
     readonly Dictionary<UserAddedEvent, EquipApplier.GearPrep> gearPreps = new(ReferenceEqualityComparer.Instance);
     int mainThread;
 
@@ -111,7 +159,10 @@ public sealed partial class RemoteLayer
     void StartGearPrep(UserAddedEvent e)
     {
         if (GearPrepOff || e.User.User.CharacterId == selfCharacter || gearPreps.ContainsKey(e) || !IsInsideTree()) return;
-        gearPreps[e] = equip.Prepare(WornOf(e.User), e.User.User.Gender, RuleOf(e.User, out _));
+        SpawnCost.Enter(SpawnCost.Part.Prep);
+        gearPreps[e] = equip.Prepare(WornOf(e.User), e.User.User.Gender, RuleOf(e.User, out _), e.User.InBattle,
+            e.User.Ride?.RideId ?? 0);
+        SpawnCost.Leave();
     }
 
     /// <summary>The add may run: its prep is done or past <see cref="GearHoldMs"/>.</summary>
@@ -120,9 +171,12 @@ public sealed partial class RemoteLayer
         if (GearPrepOff || e.User.User.CharacterId == selfCharacter) return true;
         if (!gearPreps.TryGetValue(e, out var p)) { StartGearPrep(e); if (!gearPreps.TryGetValue(e, out p)) return true; }
         if (GearPrepPaused) return false;
-        if (equip.Advance(p, false)) return true;
+        SpawnCost.Enter(SpawnCost.Part.Prep);
+        bool done = equip.Advance(p, false);
+        SpawnCost.Leave();
+        if (done) return true;
         if (p.Ms < GearHoldMs) return false;
-        GearHoldTimeouts++;
+        if (!p.Late) { p.Late = true; GearHoldTimeouts++; }
         return true;
     }
 
@@ -130,7 +184,9 @@ public sealed partial class RemoteLayer
     EquipApplier.GearPrep TakeGear(UserAddedEvent e)
     {
         if (!gearPreps.Remove(e, out var p)) return null;
+        SpawnCost.Enter(SpawnCost.Part.Prep);
         equip.Take(p);
+        SpawnCost.Leave();
         return p;
     }
 
@@ -146,8 +202,8 @@ public sealed partial class RemoteLayer
         {
             case UserAddedEvent add:
                 if (heldUsers.Remove(add.User.ObjectId, out var replaced)) DropHeld(replaced);
-                if (GearReady(add)) return false;
-                heldUsers[add.User.ObjectId] = new HeldUser(add);
+                if (add.User.User.CharacterId == selfCharacter || GearReady(add) && !DressLater()) return false;
+                heldUsers[add.User.ObjectId] = new HeldUser(add, ++holds);
                 return true;
             case UserRemovedEvent rem:
                 if (heldUsers.Remove(rem.ObjectId, out var gone)) DropHeld(gone);
@@ -212,13 +268,19 @@ public sealed partial class RemoteLayer
         if (heldUsers.Count > 0 && heldUsers.TryGetValue(objectId, out var h)) TakeHeld(h);
     }
 
-    /// <summary>Dresses the held players whose prep is done (each frame before the queue).</summary>
+    /// <summary>Dresses the held players whose prep is done, as they came, as far as the frame's time goes (each frame before
+    /// the queue).</summary>
     void TakeReadyHeld()
     {
         try
         {
             foreach (var h in heldUsers.Values) if (GearReady(h.Add)) readyHeld.Add(h);
-            foreach (var h in readyHeld) TakeHeld(h, ready: true);
+            if (readyHeld.Count > 1) readyHeld.Sort(static (a, b) => a.Order.CompareTo(b.Order));
+            foreach (var h in readyHeld)
+            {
+                if (DressLater()) break;
+                TakeHeld(h, ready: true);
+            }
         }
         finally { readyHeld.Clear(); }
     }

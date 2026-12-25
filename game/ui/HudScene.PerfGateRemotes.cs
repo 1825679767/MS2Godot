@@ -26,7 +26,7 @@ public partial class HudScene
     /// 15200152 with its particles), and in the remotes window each puts it off and on again every GateRemoteSwap frames on
     /// its own offset, through the put-off and put-on a live field's packets give (RemoteLayer.PutOff / PutOn). Off by
     /// default, not for baselines: the equip churn of a crowded field (its models, idle effects and kfm models made and freed).
-    /// Should it enter baseline.json, its jit_methods bands come from runs with the shared effect nif parts (EffectNif.MeshesFor):
+    /// Should it enter baseline.json, its jit_methods bands come from runs with the shared effect nif parts (BuilderMeshes):
     /// their first spawn compiles about 55 methods more (remotes_spawn.session.jit_methods about 520, against about 460 without).</summary>
     static readonly int GateRemoteWeapon = int.TryParse(TestHooks.Env(Hook.PERF_GATE_REMOTE_WEAPON), out var gw) && gw > 0 ? gw : 0;
     const int GateRemoteSwap = 150;
