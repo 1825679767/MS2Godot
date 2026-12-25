@@ -25,7 +25,8 @@ namespace Ms2Godot.World;
 /// while the fade runs, a shower shows the prop's node at its start and a finished hider hides it, as SetNodeAlpha walks
 /// the entity's scene graph whatever draws it. A mesh whose material has an NiAlphaController of its own is left as it is
 /// (HasAlphaControllerProperty, alphaanimation.cpp:412-424, used at :497: no alpha, no blending set; the same for a node flagged
-/// 0x400, :391-395): it draws with its own material through the whole fade and goes, or stays, with the fade's end.
+/// 0x400, :391-395): it draws with its own material through the whole fade and goes, or stays, with the fade's end. A heat
+/// haze (a shimmer mesh) does the same on the shimmer's layer; the one that has no such controller takes the fade there.
 /// The node ticks only while a fade runs.
 /// STILL-OPEN: the start gates read property 0xa0b6b179 (set while the entity is out of its instancing) and the
 /// instancing's hidden state (0x23f9860e, HardwareInstancingService); here a hide starts only on a shown mesh and a show
@@ -270,8 +271,9 @@ public sealed partial class TriggerFade : Node
             var mesh = d.Mm.Mesh;
             var colour = (ShaderMaterial)mesh.SurfaceGetMaterial(0);
             if (colour.NextPass is ShaderMaterial next && colour.Shader != next.Shader) colour = next;   // a fluid shell's colour pass
-            var mat = KeepsAlpha(d.Mesh) ? null : ModelBuilder.FadeMaterial(colour, d.Mesh);
-            mat?.SetShaderParameter(ShaderParam.FadeVcSwap, false);
+            // a haze is drawn by the shimmer pass alone: the fade is in its own form's material alpha
+            var mat = KeepsAlpha(d.Mesh) ? null : d.Haze ? MaterialCopy.Of(colour) : ModelBuilder.FadeMaterial(colour, d.Mesh);
+            if (!d.Haze) mat?.SetShaderParameter(ShaderParam.FadeVcSwap, false);
             if (mat != null && run.Target.Stopped && d.Mesh.HasOwnControllers) ModelBuilder.SetStopped(mat, d.Mesh, true);
             Transform3D xf = default;
             foreach (var (mm, i, x) in run.Target.All) if (mm == d.Mm && i == d.Index) { xf = x; break; }
@@ -281,7 +283,9 @@ public sealed partial class TriggerFade : Node
             var node = new MultiMeshInstance3D { Name = CopyName, Multimesh = one, MaterialOverride = mat, CastShadow = GeometryInstance3D.ShadowCastingSetting.Off };
             if (d.NotReceiving) node.SetInstanceShaderParameter(ReceiveParam, 0f);
             if (d.LightOff != 0) node.SetInstanceShaderParameter(LightOffParam, (float)d.LightOff);   // nor the lights its draw does not take (as FieldFade's copy)
+            if (d.Haze) node.Layers = Field.ShimmerLayer;
             d.Parent.AddChild(node, forceReadableName: true);   // the name stays findable beside its siblings
+            if (d.Haze) ShimmerPass.Watch(node, new Transform3D(xf.Basis, xf.Origin) * mesh.GetAabb(), new[] { xf.Origin });
             var part = new Part { Draw = d, Node = node, Mat = mat, Model = d.Mesh, Xf = xf };
             run.Parts.Add(part);
         }
@@ -329,7 +333,7 @@ public sealed partial class TriggerFade : Node
 
     static void SetAlpha(Run run)
     {
-        foreach (var p in run.Parts) p.Mat?.SetShaderParameter(ShaderParam.FadeAlpha, (run.Target.Stopped ? p.Model.AlphaAtStart : p.Model.MaterialAlpha) * run.Alpha);
+        foreach (var p in run.Parts) p.Mat?.SetShaderParameter(p.Draw is { Haze: true } ? ShaderParam.MatAlpha : ShaderParam.FadeAlpha, (run.Target.Stopped ? p.Model.AlphaAtStart : p.Model.MaterialAlpha) * run.Alpha);
         foreach (var fx in run.Target.Attached)
             if (fx is Net.EffectInstance ei && GodotObject.IsInstanceValid(ei)) ei.ExternalAlpha = run.Alpha;
     }

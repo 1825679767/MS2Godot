@@ -344,12 +344,15 @@ public partial class TriggerFadeCheck : Node
         var parent = new Node3D();
         AddChild(parent);
         var target = new TriggerFade.Target { Shown = true, PropEntity = new FieldEntity { Raw = new XEntity { Id = "own_alpha", Name = "own_alpha" } } };
-        foreach (var m in new[] { Quad("own", true), Quad("plain", false) })
+        // and a heat haze of each kind: on the shimmer's layer, the one without a controller weakened in its own form
+        var haze = new[] { Quad("haze_own", true), Quad("haze_plain", false) };
+        foreach (var m in haze) m.Shimmer = true;
+        foreach (var m in new[] { Quad("own", true), Quad("plain", false), haze[0], haze[1] })
         {
             var mm = new MultiMesh { TransformFormat = MultiMesh.TransformFormatEnum.Transform3D, UseColors = true, Mesh = mb.BuildMesh(m, skin: false, instanceColor: true), InstanceCount = 1 };
             InstanceRows.SetTransform(mm, 0, Transform3D.Identity);
             target.All.Add((mm, 0, Transform3D.Identity));
-            target.Draws.Add(new FieldBuilder.FadeDraw { Mm = mm, Index = 0, Mesh = m, Parent = parent });
+            target.Draws.Add(new FieldBuilder.FadeDraw { Mm = mm, Index = 0, Mesh = m, Parent = parent, Haze = m.Shimmer });
         }
         var props = new FieldProps(mb);
         var pm = Quad("prop", true);
@@ -365,7 +368,13 @@ public partial class TriggerFadeCheck : Node
             tf.FadeEntity(9902, target, show, 1f);
             tf._Process(0.5);
             var copies = parent.GetChildren().OfType<MultiMeshInstance3D>().Where(c => !c.IsQueuedForDeletion()).ToList();
-            if (copies.Count != 2) { fails.Add($"own alpha controller, {what}: {copies.Count} copies, want 2"); break; }
+            if (copies.Count != 4) { fails.Add($"own alpha controller, {what}: {copies.Count} copies, want 4"); break; }
+            if (copies[2].MaterialOverride != null) fails.Add($"own alpha controller, {what}: the haze with its own alpha controller fades");
+            if (copies[3].MaterialOverride is not ShaderMaterial z || z.Shader != ((ShaderMaterial)target.All[3].Mm.Mesh.SurfaceGetMaterial(0)).Shader
+                || Mathf.Abs((float)z.GetShaderParameter(ShaderParam.MatAlpha) - 0.5f) > 0.01f)
+                fails.Add($"own alpha controller, {what}: the haze without one is not at half in its own form");
+            for (int i = 0; i < 4; i++)
+                if (copies[i].Layers == Field.ShimmerLayer != i >= 2) fails.Add($"own alpha controller, {what}: copy {i} draws on layers {copies[i].Layers:x}");
             if (copies[0].MaterialOverride != null) fails.Add($"own alpha controller, {what}: the mesh with its own alpha controller fades");
             if (copies[1].MaterialOverride is not ShaderMaterial f || Mathf.Abs((float)f.GetShaderParameter(ShaderParam.FadeAlpha) - 0.5f) > 0.01f)
                 fails.Add($"own alpha controller, {what}: the mesh without one is not at half");
