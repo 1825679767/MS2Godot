@@ -2,6 +2,7 @@ using System;
 using System.Diagnostics;
 using System.IO;
 using System.Linq;
+using System.Reflection;
 using System.Threading.Tasks;
 using Godot;
 using Ms2.Net.Packets;
@@ -89,7 +90,7 @@ public partial class MailWindowDriver
     void MailboxInk(Drawn d)
     {
         var marked = new[] { MailSpot.ReadMarked, MailSpot.TakeMarked, MailSpot.DeleteMarked };
-        for (int i = 0; i < 2; i++) d.Label("tab " + i, (MailWindow.TabX + i * MailWindow.TabWidth, MailWindow.TabY + 6, MailWindow.TabWidth - 18, MailWindow.TabHeight - 6), 4);
+        for (int i = 0; i < 2; i++) d.Label("tab " + i, (MailWindow.TabX + i * MailWindow.TabWidth, MailWindow.TabY + 6, MailWindow.TabWidth, MailWindow.TabHeight - 6), 3);
         d.Label("write", MailWindow.Box(MailSpot.Write), 7);
         double top = 0;
         foreach (var b in marked)
@@ -186,7 +187,7 @@ public partial class MailWindowDriver
             Check(sent == want, $"{how} sends {sent} requests, not {want}: {string.Join("; ", asked)}");
             Check(Mail is { IsClosed: false } && Row(1) >= 0 && Window.Letter is { Id: 1, Holds: true }, $"{how}: the letter stays as it is until the server took it away");
             GD.Print($"   delete, {how}: {sent} sent");
-            if (want == 1) { book.Apply(new MailMessage.Error(0, 1), true, MailFixture.Now); Check(!Window.Waiting && Row(1) >= 0, "a refused delete leaves the letter"); }
+            if (want == 1) { book.Apply(new MailMessage.Error(0, 0x10), true, MailFixture.Now); Check(!Window.Waiting && Row(1) >= 0, "a refused delete leaves the letter"); }
         }
     }
 
@@ -203,19 +204,39 @@ public partial class MailWindowDriver
         Call("OpenMailSend", new object[] { null });
         await Seconds(0.5);
         Send.TypeAgain(new("Momo", "Hello", "Some words"));
+        writing = true;
+        var (cameX, cameY) = (Entity.x, Entity.y);
+        Move(At(60, 14)); await Frames(3);
+        Button(MouseButton.Left, true); await Frames(2);
+        for (int i = 0; i < 5; i++) { Move(mouse + new Vector2(-30, 12)); await Frames(2); }
+        Button(MouseButton.Left, false); await Frames(2);
+        var (x, y) = (Entity.x, Entity.y);
+        Check(Math.Abs(x - cameX) > 40 && Math.Abs(y - cameY) > 15, $"the letter window is dragged: {cameX:0} {cameY:0} to {x:0} {y:0}");
+        void Stays(string what)
+        {
+            Check(Math.Abs(Entity.x - x) < 1.5 && Math.Abs(Entity.y - y) < 1.5, $"{what}: the letter window stands where it was dragged to: {Entity.x:0} {Entity.y:0}, not {x:0} {y:0}");
+            Node Movies(string name) => (Node)typeof(HudScene).GetField(name, BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(hud);
+            Check(Movies("mailSendMovie").IsGreaterThan(Movies("mailMovie")), $"{what}: the letter window stays over the mailbox");
+        }
+        Call("ReplaceMail");           // what a picture that the packs lack does
+        await Seconds(0.5);
+        Stays("a new mailbox");
         Settings.OriginalInventory = true;
         Call("ShowNativeParts");       // what the option's row does
         await Seconds(1);
         Check(Mail.Native == null && Send.Native == null, "the option brings the original windows at once");
         Check(Mail.Shown.Is(0, page - 1, open), "the original window shows the same letter");
         Check(Send.Typed is { Receiver: "Momo", Title: "Hello", Content: "Some words" }, $"the original window has the words: {Send.Typed}");
+        Stays("the original window");
         await Shot("switched-classic");
         Settings.OriginalInventory = false;
         Call("ShowNativeParts");
         await Seconds(1);
         Check(Mail.Native != null && Send.Native != null && Window.OpenId == open && Window.PageNumber == page, "and back");
         Check(Send.Typed is { Receiver: "Momo", Title: "Hello", Content: "Some words" }, $"the drawn window has the words: {Send.Typed}");
+        Stays("the drawn window");
         await Shot("switched-back");
+        writing = false;
         Send.Close();
         await Seconds(0.6);
     }

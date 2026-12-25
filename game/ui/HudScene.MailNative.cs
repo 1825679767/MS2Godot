@@ -137,16 +137,14 @@ public partial class HudScene
     void ReplaceMail()
     {
         var was = mail.Shown;
-        DropMailView();
-        ShowMailView();
+        mailMovie = mailMovie.ReplacedBy(() => NewMailView(mail));
         mail.ShowAgain(was);
     }
 
     void ReplaceMailSend()
     {
         var was = mailSend.Typed;
-        DropMailSendView();
-        ShowMailSendView();
+        mailSendMovie = mailSendMovie.ReplacedBy(() => NewMailSendView(mailSend));
         mailSend.TypeAgain(was);
     }
 
