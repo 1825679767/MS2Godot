@@ -741,7 +741,8 @@ public sealed partial class EquipApplier
     ///   entity scale property 0x2d7cad2d, kfmmodel.cpp:696-701; CEquipModel::vfunc_22 on NIF models only stores m_fScale44,
     ///   equipmodel.cpp:468-471). SetMorphWeight(spRoot, "Editable Mesh", pRecord->m_f58) on every root of every cap model
     ///   (equipment.cpp:2829-2834) draws the "Editable Mesh" morph at weight m_f58 (CapPlacementMath.MorphedPositions).
-    /// - A cap with capAttach sits on the worn hair (slot HR) using capTransform and a ray pick against the hair meshes.
+    /// - A cap with capAttach sits on the worn hair (slot HR) using capTransform and a ray pick against the hair meshes; a cap of
+    ///   the global data with another attach mode than 0 and 1 keeps the capTransform (CapPlacementMath.AttachMode).
     /// </summary>
     void PlaceCap(BuiltLook look)
     {
@@ -749,7 +750,8 @@ public sealed partial class EquipApplier
         if (!look.Parts.TryGetValue(EquipSlot.CP, out var cap) || cap.CapScale == null) return;
         if (!look.Parts.TryGetValue(EquipSlot.HR, out var hair) || hair.CapScale is not { } fScale) return;
         var roots = cap.Roots.Where(r => GodotObject.IsInstanceValid(r.Node)).GroupBy(r => r.Key).ToList();
-        if (!CapAttach(FindItem(cap.Item.Id)?.Element("customize")))
+        int attach = CapPlacementMath.AttachMode(FindItem(cap.Item.Id)?.Element("customize"));
+        if (attach == 0)
         {
             // CEquipment::FUN_1411ef2e0 (@0x1411ef2e0, equipment.cpp:2450, :2824-2836): capModels[0] only, idempotent across Reapply.
             var pos = cap.Item.Appearance is { Length: >= 12 } a ? new Vec3(a[6], a[7], a[8]) : default;
@@ -806,6 +808,7 @@ public sealed partial class EquipApplier
             }
             foreach (var g in roots) foreach (var r in g) SetLocal(r, r.Prefix * k * r.Rel);
         }
+        if (attach != CapPlacementMath.AttachByRay) return;
         foreach (var g in roots)
         {
             var first = g.First();
@@ -840,10 +843,6 @@ public sealed partial class EquipApplier
         const double toDeg = 180.0 / 3.1415927f;     // EulerXyz turns degrees back with the client's float pi
         return ModelBuilder.ToGodot(new Xform(new Vec3(pos[0], pos[1], pos[2]), DummyWorld.EulerXyz(rot[0] * toDeg, rot[1] * toDeg, rot[2] * toDeg), scale));
     }
-
-    /// <summary>ItemModelHead capAttach (customize@capAttach; GMS2 customize/CP@attach).</summary>
-    static bool CapAttach(XElement customize) =>
-        (string)customize?.Attribute("capAttach") == "1" || (string)customize?.Element("CP")?.Attribute("attach") == "1";
 
     /// <summary>The customize capTransform (MsTransform::LoadXml @0x1405468d0: position, rotation; GMS2 customize/CP/transform), null when absent.</summary>
     static (double[] Pos, double[] Rot)? CapTransformOf(XElement customize)
