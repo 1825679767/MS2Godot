@@ -9,7 +9,7 @@ namespace Ms2.Ui.Hud;
 /// The black market drawn by the engine, on the stage of the dialogs (<see cref="NativeWindowHost"/>). What the player does in the
 /// window reaches <see cref="BlackMarketDialogController"/> through <see cref="IBlackMarketActions"/>.
 /// </summary>
-public sealed class BlackMarketWindowHost : NativeWindowHost
+public sealed partial class BlackMarketWindowHost : NativeWindowHost
 {
     public readonly BlackMarketWindow Window;
     public readonly MarketFields Fields;

@@ -447,10 +447,17 @@ public sealed partial class BlackMarketDialogController : UiController, IBlackMa
     public void RightClick(string kind = null, string id = null)
     {
         if (!PreviewHudOn()) { if (Native == null) Host.Invoke("clearRegisterPageSlot"); return; }
-        Item item = kind == "ItemGUID" ? Book.FindItem(ParseInt64(id))
-            : kind == "MarketSN" ? PageProduct(ParseInt64(id))?.Item
-            : null;
-        if (item != null) OpenPreview(item);
+        if (PreviewItem(kind, id) is { } item) OpenPreview(item);
+    }
+
+    Item PreviewItem(string kind, string id) => kind == "ItemGUID" ? Book.FindItem(ParseInt64(id))
+        : kind == "MarketSN" ? PageProduct(ParseInt64(id))?.Item
+        : null;
+
+    /// <summary>The preview by a line of the pad's list, which has no key to hold.</summary>
+    internal void Preview(string kind, long id)
+    {
+        if (!Down && PreviewItem(kind, id.ToString(System.Globalization.CultureInfo.InvariantCulture)) is { } item) OpenPreview(item);
     }
 
     /// <summary>The register slot's item name field as the movie shows it (empty without a movie or an item); for scripted runs.</summary>

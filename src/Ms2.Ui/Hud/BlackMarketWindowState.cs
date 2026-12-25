@@ -174,7 +174,7 @@ public abstract class BlackMarketWindowState : IBlackMarketWindow
 
     public static bool OnlyDigits(MarketField f) => f != MarketField.Name;
 
-    static long NumberOf(string text)
+    protected static long NumberOf(string text)
     {
         long n = 0;
         foreach (char c in text)

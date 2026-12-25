@@ -21,7 +21,7 @@ public readonly record struct MarketHit(MarketSpot Part, int Index = 0)
 /// (<see cref="BlackMarketWindowState"/> holds what they show). It has no engine reference: the canvas reads it,
 /// <see cref="BlackMarketWindowHost"/> feeds it. The numbers are the window's places in the player's file.
 /// </summary>
-public sealed class BlackMarketWindow : BlackMarketWindowState, IDrawnWindow
+public sealed partial class BlackMarketWindow : BlackMarketWindowState, IDrawnWindow
 {
     public const double Width = 1009, Height = 748, BarHeight = 55;
     /// <summary>The left side, and the list beside it.</summary>
@@ -377,7 +377,15 @@ public sealed class BlackMarketWindow : BlackMarketWindowState, IDrawnWindow
         var from = pressed;
         LetGo();
         MouseMove(x, y);
-        if (from.Part == MarketSpot.None || hover != from || !Enabled(from)) return;
+        if (from.Part == MarketSpot.None || hover != from) return;
+        if (!shift || from.Part is not (MarketSpot.Slot or MarketSpot.SaleSlot)) Click(from);
+        else if (from.Part == MarketSpot.Slot) Linked?.Invoke(from.Index);
+        else if (Sale != null) Linked?.Invoke(-1);
+    }
+
+    void Click(MarketHit from)
+    {
+        if (!Enabled(from)) return;
         switch (from.Part)
         {
             case MarketSpot.Close: CloseAsked?.Invoke(); break;
@@ -396,8 +404,6 @@ public sealed class BlackMarketWindow : BlackMarketWindowState, IDrawnWindow
             case MarketSpot.PageBack: PickPage(false); break;
             case MarketSpot.PageOn: PickPage(true); break;
             case MarketSpot.Button: PickButton(from.Index); break;
-            case MarketSpot.Slot when shift: Linked?.Invoke(from.Index); break;
-            case MarketSpot.SaleSlot when shift && Sale != null: Linked?.Invoke(-1); break;
             case MarketSpot.Box: PickList((MarketList)from.Index); break;
             case MarketSpot.Choice: PickRow(from.Index); break;
         }
