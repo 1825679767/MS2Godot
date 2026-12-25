@@ -31,18 +31,7 @@ public partial class HudScene
         if (blackMarketWatched || Ms2Godot.Net.LiveSession.Instance is not { } live) return;
         blackMarketWatched = true;
         var book = live.BlackMarket;
-        var t = hudModel.Tables;
-        book.Common = t.Common;
-        book.CommonKey = t.Common;
-        book.ItemName = t.ItemName;
-        book.PropertyProtectionTime = () => t.PropertyProtectionTime;
-        book.ItemData = t.Items;
-        book.Locale = t.Locale;
-        book.SellMinPrice = () => t.BlackMarketSellMinPrice;
-        book.SellMaxPrice = () => t.BlackMarketSellMaxPrice;
-        book.FindItem = uid => live.Inventory?.FindByUid(uid) is { } e ? InventoryController.ToItem(e, t.Items) : null;
-        book.Mesos = () => hudModel.HasLocalPlayer ? hudModel.Player.Mesos : 0;
-        book.Dialog = () => BlackMarketOpen ? blackMarket : null;
+        ConnectMarket(book, live.MesoMarket, uid => live.Inventory?.FindByUid(uid), () => live.ServerTime);
         void Notice(string text, int type, bool log)
         {
             if (string.IsNullOrEmpty(text) || SystemText == null) return;
@@ -64,11 +53,6 @@ public partial class HudScene
         live.TalkUiOpen += TalkOpen;
         live.TalkUiClose += TalkClose;
         var meso = live.MesoMarket;
-        meso.Common = t.Common;
-        meso.CommonKey = t.Common;
-        meso.Mesos = book.Mesos;
-        meso.BasePrice = () => t.MesoMarketBasePrice;
-        meso.ServerTime = () => live.ServerTime;
         void LackMerat() => SmartPushNotices.ShowLackMeratAsk();
         void LackToken() => SmartPushNotices.ShowLackMesoMarketTokenAsk();
         meso.Notice += Notice;
@@ -86,6 +70,36 @@ public partial class HudScene
     }
 
     Action unwatchBlackMarket;
+
+    /// <summary>What the two lists look up: texts, items, prices, the bag, the mesos and the open dialog.</summary>
+    void ConnectMarket(BlackMarketBook book, MesoMarketBook meso, Func<long, Ms2.Net.Packets.EquipItem> find, Func<long> now)
+    {
+        var t = hudModel.Tables;
+        book.Common = t.Common;
+        book.CommonKey = t.Common;
+        book.ItemName = t.ItemName;
+        book.PropertyProtectionTime = () => t.PropertyProtectionTime;
+        book.ItemData = t.Items;
+        book.Locale = t.Locale;
+        book.SellMinPrice = () => t.BlackMarketSellMinPrice;
+        book.SellMaxPrice = () => t.BlackMarketSellMaxPrice;
+        book.FindItem = uid => find(uid) is { } e ? InventoryController.ToItem(e, t.Items) : null;
+        book.Mesos = () => hudModel.HasLocalPlayer ? hudModel.Player.Mesos : 0;
+        book.Dialog = () => BlackMarketOpen ? blackMarket : null;
+        meso.Common = t.Common;
+        meso.CommonKey = t.Common;
+        meso.Mesos = book.Mesos;
+        meso.BasePrice = () => t.MesoMarketBasePrice;
+        meso.ServerTime = now;
+    }
+
+    /// <summary>The window checks' market: these lists over the offline bag, until <paramref name="book"/> is null.</summary>
+    void UseOfflineMarket(BlackMarketBook book, MesoMarketBook meso)
+    {
+        offlineMarket = book != null ? (book, meso) : null;
+        blackMarket = null;
+        if (book != null) ConnectMarket(book, meso, uid => OfflineInventory().FindByUid(uid), () => DateTimeOffset.UtcNow.ToUnixTimeSeconds());
+    }
 
     /// <summary>UIBlackMarketDialog::vfunc_15 each frame (the pages' ticks); after a typed key, the name candidates (vfunc_74).</summary>
     void BlackMarketTick()
