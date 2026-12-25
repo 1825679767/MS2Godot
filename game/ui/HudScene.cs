@@ -713,6 +713,7 @@ public partial class HudScene : Node, IUiStageHost
         DropPhoneMenuLayout();
         RelayoutPhoneSkills();
         RelayoutPhoneEnchant();
+        RelayoutPhoneShop();
         RelayoutPhoneMail();
         optionDialog?.RefreshScaleRange();      // an open Interface tab: the UI scale slider's range follows the window
         damageEffect?.Align(window);
@@ -1318,7 +1319,7 @@ public partial class HudScene : Node, IUiStageHost
         {
             RememberUtilityPanelsChanged = ApplyRememberUtilityPanels,
             OriginalRewardToastsChanged = on => { if (rewardNotify != null) rewardNotify.OriginalToasts = on; },
-            OriginalWindowsChanged = ShowNativeParts,
+            OriginalWindowsChanged = () => { ShowNativeParts(); ReplaceShopView(); },
             WorldMapZoomGlideChanged = _ => ApplyWorldMapZoomGlide(),
             MenuButtonLabelsDefault = MenuButtonLabelsDataDefault,
             CloseOptions = () => { optionDialog?.DropAllChanges(); optionDialog?.Close(); },
@@ -1980,6 +1981,7 @@ public partial class HudScene : Node, IUiStageHost
             UpperHpBar = TargetBar,
             TickMs = () => (uint)Time.GetTicksMsec(),
             IsClassicBanners = () => Settings.ClassicSystemBanners,
+            SaidByWindow = SayInPhoneShop,
         };
         SystemText.SystemSound += Ms2.Ui.UiSound.PlayName;   // PlaySystemSound (the emergency line's "emergency_notice")
         SystemText.MessageShown += GameTts.SpeakNotice;      // opt-in accessibility TTS across all system notice paths
@@ -7102,6 +7104,7 @@ public partial class HudScene : Node, IUiStageHost
         var view = live != null ? live.Inventory : OfflineInventory();
         if (view == null) { GD.Print("inventory: the live session has no bag yet"); return; }
         var c = CreateInventoryController(live, view);
+        if (PhoneShop is { } goods) { ShowShopBag(c, goods); return; }     // it covers the screen and sells from the bag inside it
         BindBoxAnswers();
         if (PhoneBagSet() is { } phone) { ShowPhoneBag(c, phone); return; }
         // the window the player chose, read at each open: the movie, or the same controller in the window drawn without one
@@ -8289,6 +8292,7 @@ public partial class HudScene : Node, IUiStageHost
         if (inventory != null && !inventory.IsClosed) inventory.Process();     // UIInventoryDialog::vfunc_15
         WatchPhoneBag();
         PhoneSkills?.Watch();
+        PhoneShop?.Watch(delta);
         WatchPhoneScreen(delta);
         if (ClosetOpen) closet.Process((long)Time.GetTicksMsec());                     // UIClosetDialog::vfunc_72
         if (myInfo != null && !myInfo.IsClosed) myInfo.Process((long)Time.GetTicksMsec());     // UIMyInfoDialog::vfunc_15

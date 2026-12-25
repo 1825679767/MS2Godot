@@ -50,6 +50,28 @@ public class SystemTextBannerTests
         return (host, c, AdvanceFrames, StepMs);
     }
 
+    /// <summary>A window over the screen takes a warning, and only that; the message still counts as shown.</summary>
+    [Test]
+    [GameData]
+    public void AWindowThatSaysAWarningItselfKeepsItFromTheLine()
+    {
+        var (h, c, advance, _) = LoadMovie();
+        var warn = (AsMovieClip)h.Child("m_gameWarnMessage");
+        var (said, shown, takes) = (new List<string>(), new List<string>(), true);
+        c.SaidByWindow = s => { said.Add(s); return takes; };
+        c.MessageShown += shown.Add;
+        c.ShowMessage("full", SystemTextController.Warning, 0);
+        Assert.That((string.Join(",", said), string.Join(",", shown)), Is.EqualTo(("full", "full")));
+        advance(2);
+        Assert.That(TextIn(h, warn, "step1"), Is.Empty);
+        c.ShowMessage("news", SystemTextController.Info, 0);
+        Assert.That(said, Has.Count.EqualTo(1));
+        takes = false;
+        c.ShowMessage("late", SystemTextController.Warning, 0);
+        advance(2);
+        Assert.That(TextIn(h, warn, "step1"), Is.EqualTo("late"));
+    }
+
     static string TextIn(UiHost h, AsDisplayObject clip, string childStep)
     {
         var step = h.Child(childStep, clip) as AsDisplayObject;

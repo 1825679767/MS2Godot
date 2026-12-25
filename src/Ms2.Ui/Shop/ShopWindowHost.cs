@@ -12,7 +12,7 @@ namespace Ms2.Ui.Shop;
 /// </summary>
 public sealed class ShopWindowHost : NativeWindowHost
 {
-    const double StageWidth = 1680, StageHeight = 1050;
+    internal const double StageWidth = 1680, StageHeight = 1050;
     const double TextX = 7, TextY = 6;
 
     readonly ShopController controller;
