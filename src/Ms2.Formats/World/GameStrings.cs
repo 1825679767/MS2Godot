@@ -676,7 +676,7 @@ public sealed class GameStrings
         // the trade for touch
         ["$s_ms2godot_trade_open"] = "Not locked yet",
         ["$s_ms2godot_trade_changed"] = "Changed. Look again",
-        ["$s_ms2godot_trade_they_changed"] = "Their offer has changed and the locks are off. Please look again.",
+        ["$s_ms2godot_trade_they_changed"] = "Their offer has changed. Please look again before you trade.",
         ["$s_ms2godot_trade_mine_locked"] = "Your offer is locked.",
         ["$s_ms2godot_trade_both_first"] = "Both sides must lock their offer first.",
         ["$s_ms2godot_trade_mesos"] = "How many mesos?",

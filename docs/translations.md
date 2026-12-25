@@ -357,7 +357,7 @@ these keys (the KMS data has the Limit Break rows, for example) keeps its own te
 | `$s_ms2godot_mail_offer_runs` | Phone mail page: delete on an offer that still runs |
 | `$s_ms2godot_trade_open` | Phone trade page: the ground at my name while my side is not locked |
 | `$s_ms2godot_trade_changed` | Phone trade page: the same at the partner's name after a change behind my lock |
-| `$s_ms2godot_trade_they_changed` | Phone trade page: a note when the partner changes something behind my lock |
+| `$s_ms2godot_trade_they_changed` | Phone trade page: a note when the partner changes something behind my lock; mine may still be on |
 | `$s_ms2godot_trade_mine_locked` | Phone trade page: why nothing can be moved, and the lock button, while my side is locked |
 | `$s_ms2godot_trade_both_first` | Phone trade page: the last button before both sides are locked |
 | `$s_ms2godot_trade_mesos` | Phone trade page: the title over the number pad |
