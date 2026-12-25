@@ -17,6 +17,8 @@ en: Global servers: stat points, leaving your home, the item merge price and try
 ko: \uAE00\uB85C\uBC8C \uC11C\uBC84: \uB2A5\uB825\uCE58 \uD3EC\uC778\uD2B8, \uC9D1\uC5D0\uC11C \uB098\uAC00\uAE30, \uC544\uC774\uD15C \uD569\uC131 \uAC00\uACA9, \uC0C1\uC810 \uBBF8\uB9AC \uC785\uC5B4 \uBCF4\uAE30\uAC00 \uAE00\uB85C\uBC8C \uAC8C\uC784\uC758 \uADDC\uCE59\uC744 \uB530\uB985\uB2C8\uB2E4.
 en: The gamepad's mark now also works in the guild window, the Black Market, trades, enchanting, changing attributes and the party search.
 ko: \uAC8C\uC784\uD328\uB4DC\uB85C \uAE38\uB4DC \uCC3D, \uBE14\uB799\uB9C8\uCF13, \uAC70\uB798, \uC778\uCC48\uD2B8, \uC635\uC158 \uBCC0\uACBD, \uD30C\uD2F0 \uCC3E\uAE30\uB3C4 \uC0AC\uC6A9\uD560 \uC218 \uC788\uC2B5\uB2C8\uB2E4. \uBE44\uC6A9\uC774 \uB4DC\uB294 \uC77C\uC740 \uD56D\uC0C1 \uBA3C\uC800 \uBB3C\uC5B4\uBD05\uB2C8\uB2E4.
+en: Attacks that push you away or pull you in now also move you while you climb a wall, as in the original, and off the wall they make you fall.
+ko: \uBC00\uC5B4\uB0B4\uAC70\uB098 \uB04C\uC5B4\uB2F9\uAE30\uB294 \uACF5\uACA9\uC774 \uC6D0\uC791\uCC98\uB7FC \uBCBD\uC744 \uD0C0\uB294 \uC911\uC5D0\uB3C4 \uC791\uC6A9\uD558\uBA70, \uBCBD\uC5D0\uC11C \uBC00\uB824\uB098\uBA74 \uB5A8\uC5B4\uC9D1\uB2C8\uB2E4.
 
 [2026-12-25.5]
 en: The first start after an install is minutes shorter: npcs, bosses and pets now move straight from the game's own files. About 340 MB of saved animation go.

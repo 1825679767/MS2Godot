@@ -1,0 +1,12 @@
+[gd_scene load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://tests/ForceMapsCheck.cs" id="1"]
+
+[node name="ForceMapsCheck" type="Node3D"]
+script = ExtResource("1")
+FieldId = 2000041
+NpcId = 22000003
+SkillId = 99999994
+Region = true
+Least = 8
+LeastOff = 16

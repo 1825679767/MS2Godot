@@ -339,15 +339,18 @@ public partial class Player
         switch (csub)
         {
             case ClimbSub.Up: ClimbUp(v, dt); break;
-            case ClimbSub.Down: ClimbMove(Vector3.Down * v * dt); break;
+            case ClimbSub.Down: ClimbMove(Vector3.Down * v * dt, dt); break;
             case ClimbSub.Left: ClimbSideways(true, h, dt); break;
             case ClimbSub.Right: ClimbSideways(false, h, dt); break;
             case ClimbSub.UpLeft: ClimbUp(v, dt); ClimbSideways(true, h, dt); break;
             case ClimbSub.UpRight: ClimbUp(v, dt); ClimbSideways(false, h, dt); break;
-            case ClimbSub.DownLeft: ClimbMove(Vector3.Down * v * dt); ClimbSideways(true, h, dt); break;
-            case ClimbSub.DownRight: ClimbMove(Vector3.Down * v * dt); ClimbSideways(false, h, dt); break;
-            case ClimbSub.OverTop: ClimbMove((Vector3.Up * MoveConfig.ClimbOverUp + Forward * MoveConfig.ClimbOverFwd) * dt); break;
-            case ClimbSub.TakeDown: ClimbMove(Vector3.Down * MoveConfig.ClimbOverUp * Mathf.Clamp(climbDownTime - climbHangT + dt, 0, dt)); break;
+            case ClimbSub.DownLeft: ClimbMove(Vector3.Down * v * dt, dt); ClimbSideways(true, h, dt); break;
+            case ClimbSub.DownRight: ClimbMove(Vector3.Down * v * dt, dt); ClimbSideways(false, h, dt); break;
+            case ClimbSub.OverTop: ClimbMove((Vector3.Up * MoveConfig.ClimbOverUp + Forward * MoveConfig.ClimbOverFwd) * dt, dt); break;
+            case ClimbSub.TakeDown:
+                float down = Mathf.Clamp(climbDownTime - climbHangT + dt, 0, dt);
+                ClimbMove(Vector3.Down * MoveConfig.ClimbOverUp * down, down);
+                break;
             case ClimbSub.Hang:
                 if (climbHangT >= MoveConfig.ClimbHangCheck)
                 {
@@ -360,7 +363,7 @@ public partial class Player
 
     void ClimbUp(float v, float dt)
     {
-        if (IsWallInFront()) ClimbMove(Vector3.Up * v * dt);
+        if (IsWallInFront()) ClimbMove(Vector3.Up * v * dt, dt);
     }
 
     /// <summary>MoveLeft / MoveRight: only along a cube found 30 to that side.</summary>
@@ -368,13 +371,23 @@ public partial class Player
     {
         var side = left ? -Right3 : Right3;
         if (!Probe.SideCube(GlobalPosition, Forward, side)) return;
-        ClimbMove(side * h * dt);
+        ClimbMove(side * h * dt, dt);
     }
 
-    /// <summary>vfunc_68 with no gravity (the last argument 1): the controller's move, sliding along what it hits.</summary>
-    void ClimbMove(Vector3 delta)
+    /// <summary>
+    /// vfunc_68 with no gravity (the last argument 1): the force zone's push joins the move (pcbase.cpp:1771-1775, :1793), then the
+    /// controller moves the body, sliding along what it hits: of a push at the wall only the part along it is left, and one off the
+    /// wall ends the climb at the next check (<see cref="ClimbCheck"/>). One push a call, so a diagonal, which is two calls
+    /// (state.cpp:1470-1492), takes it twice; hanging and the take-up make no call and take none. A pushed move forces a sync record
+    /// (vfunc_110, :1820-1823). A rising zone's bNoVelocity adds nothing here: it is set already.
+    /// </summary>
+    /// <param name="dt">The call's time; the controller gets none, so the fall time stands.</param>
+    void ClimbMove(Vector3 delta, float dt)
     {
-        if (delta != Vector3.Zero) MoveStep(delta);
+        delta += ForcePush(dt, out _, out bool pushed);
+        if (delta == Vector3.Zero) return;
+        MoveStep(delta);
+        if (pushed) syncPushed = true;
     }
 
     bool IsWallInFront() => Probe.WallInFront(GlobalPosition, Forward);
@@ -412,7 +425,7 @@ public partial class Player
         if (csub == ClimbSub.OverTop && !climbUpLanded && CurrentAnim == Anims?.Name(Act.ClimbUpLand))
         {
             float k = Anims.TextKey(CurrentAnim, "upLanding");
-            if (k >= 0 && Anim.CurrentAnimationPosition >= k) { climbUpLanded = true; ClimbMove(Forward * 2f); }
+            if (k >= 0 && Anim.CurrentAnimationPosition >= k) { climbUpLanded = true; ClimbMove(Forward * 2f, dt); }
         }
         if (Anims == null || Anim.IsPlaying()) { endedT = 0; return; }
         string cur = CurrentAnim;
