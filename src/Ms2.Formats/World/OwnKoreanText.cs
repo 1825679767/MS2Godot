@@ -121,5 +121,7 @@ public static class OwnKoreanText
         ["$s_ms2godot_pad_window"] = "\uB2E4\uC74C \uCC3D",
         ["$s_ms2godot_pad_mark"] = "\uCCB4\uD06C",
         ["$s_ms2godot_pad_unmark"] = "\uCCB4\uD06C \uD574\uC81C",
+        ["$s_ms2godot_market_own"] = "\uB0B4 \uD310\uB9E4 \uBAA9\uB85D",
+        ["$s_ms2godot_market_not_taken"] = "\uC774 \uC544\uC774\uD15C\uC740 \uBE14\uB799\uB9C8\uCF13\uC5D0 \uD310\uB9E4\uD560 \uC218 \uC5C6\uC2B5\uB2C8\uB2E4.",
     };
 }

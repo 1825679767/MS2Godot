@@ -22,6 +22,10 @@ public sealed class TimeSyncLatency
     public int Maximum => maximum;
     public int Average => average;
 
+    volatile uint answered;
+    /// <summary>The highest sequence the server has answered: it has read everything sent before that request. Kept over a Reset.</summary>
+    public uint Answered => answered;
+
     /// <summary>Reset @0x14153fb70: the statistics to 0, then Clear (both maps).</summary>
     public void Reset()
     {
@@ -45,6 +49,7 @@ public sealed class TimeSyncLatency
         int count;
         lock (gate)
         {
+            if (unchecked((int)(sequence - answered)) > 0) answered = sequence;
             sent.TryGetValue(sequence, out uint start);
             sent.Remove(sequence);
             if (start == 0) return;

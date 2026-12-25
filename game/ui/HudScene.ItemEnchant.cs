@@ -24,6 +24,15 @@ public partial class HudScene
         var book = live.EnchantBook;
         book.IsGms2 = live.GameProfile.IsGms2;
         book.Send = live.SendEnchant;
+        // a request the server leaves without a word: the time sync asked behind it is answered in order
+        book.AskSign = () =>
+        {
+            if (live.GameSession is not { } session) return () => true;
+            var request = session.NextTimeSyncRequest();
+            live.SendEnchant(request);
+            uint sequence = (uint)request.Sequence;
+            return () => unchecked((int)(session.Latency.Answered - sequence)) >= 0;
+        };
         book.CanUseItem = item => item?.Record is { } e && live.CanUseOwnItem(e);
         // vfunc_85 @0x1419bfca0 and OnSelectItem (uiitemenchantdialog.cpp:566, 747): FUN_141b213c0, a talk without an npc, sends
         // mode 6 with GetTalkNpcId (the npc data id, else the special npc); a field npc's talk sends mode 4
@@ -54,12 +63,18 @@ public partial class HudScene
 
     void ShowItemEnchant(Ms2.Ui.Items.ItemEnchantBook book, Func<int, IEnumerable<Ms2.Ui.Items.Item>> bag, Func<int, int> countByTag,
         Func<long> now, Action closed, Func<IEnumerable<Ms2.Ui.Items.Item>> worn = null, bool isGms2 = false,
-        Func<float> saleRate = null, Func<int, uint> eventRate = null)
+        Func<float> saleRate = null, Func<int, uint> eventRate = null) =>
+        ShowItemEnchantWindow(book, bag, countByTag, now, closed, worn, isGms2, saleRate, eventRate, TakeItemToChange(), false);
+
+    /// <summary><paramref name="takesOver"/>: in the place of the one that is open, drawn another way.</summary>
+    void ShowItemEnchantWindow(Ms2.Ui.Items.ItemEnchantBook book, Func<int, IEnumerable<Ms2.Ui.Items.Item>> bag, Func<int, int> countByTag,
+        Func<long> now, Action closed, Func<IEnumerable<Ms2.Ui.Items.Item>> worn, bool isGms2,
+        Func<float> saleRate, Func<int, uint> eventRate, long first, bool takesOver)
     {
         if (itemEnchantMovie != null) { itemEnchantMovie.Host.Unload(); itemEnchantMovie.QueueFree(); itemEnchantMovie = null; }
         var c = new ItemEnchantDialogController
         {
-            FirstItem = TakeItemToChange(),
+            FirstItem = first, TakesOver = takesOver,
             Book = book, Now = now, BagItems = bag, WornItems = worn ?? (() => System.Array.Empty<Ms2.Ui.Items.Item>()), CountByTag = countByTag,
             Enchantable = hudModel.Tables.ItemOptions.InEnchantLimit, GmLevel = () => ChatLog?.GmLevel() ?? 0,
             IsGms2 = isGms2,
@@ -79,15 +94,51 @@ public partial class HudScene
         var events = Ms2Godot.Net.LiveSession.Instance?.EventStates;
         Action<int, string, int> gameEventChanged = (_, name, change) => { if (itemEnchant == c) c.OnGameEventChanged(name, change); };
         if (events != null) events.Changed += gameEventChanged;
-        c.Unloaded += () =>
+        var stopBag = WatchBag(c.BagChanged);
+        c.Gone += () =>
         {
             if (events != null) events.Changed -= gameEventChanged;
+            stopBag();
+        };
+        c.Unloaded += () =>
+        {
             itemEnchantMovie?.Host.Unload(); itemEnchantMovie?.QueueFree(); itemEnchantMovie = null;
         };
         itemEnchant = c;
-        itemEnchantMovie = new MovieDialog(assets, c, hudModel, ScreenMode.PixelSize(GetWindow()));
+        itemEnchantMovie = NewEnchantView(c, ReopenItemEnchant);
+        reopenItemEnchant = () =>
+        {
+            if (itemEnchant != c || itemEnchantMovie == null) return;
+            c.Closed -= closed;      // the talk goes on
+            c.HandOver();
+            ShowItemEnchantWindow(book, bag, countByTag, now, closed, worn, isGms2, saleRate, eventRate, c.FirstItem, true);
+        };
         GD.Print($"item enchant: load={itemEnchantMovie.Loaded}");
         uiRoot.AddChild(itemEnchantMovie);
+    }
+
+    /// <summary>The scene ends with the windows open: they give the book and the inventory back.</summary>
+    void UnloadUpgradeWindows()
+    {
+        var m = itemEnchantMovie;
+        itemEnchantMovie = null;
+        m?.Host.Unload();
+        m?.QueueFree();
+        DropItemRemakeMovie();
+    }
+
+    /// <summary>The open window follows the inventory. The items of one packet come one by one: they are taken over together, behind it.</summary>
+    static Action WatchBag(Action follow)
+    {
+        if (Ms2Godot.Net.LiveSession.Instance?.Items is not { } items) return () => { };
+        bool asked = false, over = false;
+        void Take() { asked = false; if (!over) follow(); }
+        void Moved() { if (!asked && !over) { asked = true; Callable.From(Take).CallDeferred(); } }
+        Action<EquipItem> added = _ => Moved();
+        Action<EquipItem, bool> removed = (_, _) => Moved();
+        Action<long> changed = _ => Moved();
+        items.Added += added; items.Removed += removed; items.Changed += changed;
+        return () => { over = true; items.Added -= added; items.Removed -= removed; items.Changed -= changed; };
     }
 
     /// <summary>--uigen-open itemenchant: the dialog on a local book with one item and its info, for the gallery (no server).</summary>

@@ -89,3 +89,12 @@ the client's atlases and texts, made from the movie's layout. `NativeWindowArt` 
 Pictures are flattened from the typed layout (`LayoutSymbol`), not from its JSON form, which cost five times the managed bytes.
 `res://tests/native_art_cost.tscn` holds a cap in managed bytes for each art; a new one gets a row there and in
 `res://tests/native_picture_census.tscn`.
+
+## Enchanting and changing attributes
+
+Both windows are pages of one movie, so they share its pictures (`HudScene.EnchantArt`), its film and its phone page.
+
+- The rules stand once, in `EnchantWindowState` and `RemakeWindowState` (`src/Ms2.Ui/Hud`). `EnchantWindow` and `RemakeWindow` place them
+  for the desktop, `PhoneEnchantWindow` and `PhoneRemakeWindow` (both a `PhoneUpgradeWindow`) for the phone.
+- `PanelFilm` steps the clips of the result film from the movie's own layout; the desktop canvas and `PhoneUpgradeCanvas` draw the same one.
+- In `NativeArt.Find` a path part `*label` is the clip without a name that stands in the frame with that label.

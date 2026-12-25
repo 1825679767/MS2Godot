@@ -792,24 +792,38 @@ public partial class PhoneWindowsDriver : Node
                 Check(enchant != null && Talk() != null, "no enchant window with the talk");
                 if (enchant != null && Talk() is { } behind)
                 {
-                    InArea(enchant, "the enchant window of a talk", false);
-                    Check(At(enchant).Layer > At(behind).Layer && enchant.Dimmed, $"the talk (canvas {At(behind).Layer}) lies over the window it opened ({At(enchant).Layer})");
-                    var foot = Box(enchant);
-                    var point = new Vector2(foot.GetCenter().X, foot.End.Y - 6 * mm);
-                    Check(As3View.TopAt(GetViewport(), point, null) == enchant.View, $"a finger at the lower part of the enchant window reaches {As3View.TopAt(GetViewport(), point, null)?.GetParent()}");
+                    bool whole = enchant.TakesScreen;
+                    if (!whole) InArea(enchant, "the enchant window of a talk", false);
+                    Check(At(enchant).Layer > At(behind).Layer && enchant.Dimmed != whole, $"the talk (canvas {At(behind).Layer}) lies over the window it opened ({At(enchant).Layer})");
+                    var foot = whole ? new Rect2(Vector2.Zero, GetViewport().GetVisibleRect().Size) : Box(enchant);
+                    if (whole)
+                    {
+                        var c = enchant.Host.Controller;
+                        var at = (enchant.Host.Get(enchant.Host.Entity, "x"), enchant.Host.Get(enchant.Host.Entity, "y"));
+                        Check(c.CoversStage && Convert.ToDouble(at.Item1) == 0 && Convert.ToDouble(at.Item2) == 0, $"the enchant page of a talk is not at the screen's corner: {at}");
+                    }
+                    foreach (float up in new[] { 6 * mm, foot.Size.Y / 2, foot.Size.Y - 6 * mm })
+                    {
+                        var point = new Vector2(foot.GetCenter().X, foot.End.Y - up);
+                        Check(As3View.TopAt(GetViewport(), point, null) == enchant.View, $"a finger at {point} of the enchant window reaches {As3View.TopAt(GetViewport(), point, null)?.GetParent()}");
+                    }
                     Shot("talk-enchant");
                     yield return 1;
-                    // the window has no cross: the one that shows of the talk behind it leaves it, the dark beside does not
-                    var cross = PartPx(own.Bar, own.Bar.Find("close")).GetCenter();
-                    foreach (var at in new[] { cross - new Vector2(0, 14 * mm), cross })
+                    if (whole) { Back(); yield return Settle; }
+                    else
                     {
-                        Check(Of<ItemEnchantDialogController>() == enchant, "a tap on the dark closed the enchant window");
-                        Finger(0, at, true);
-                        yield return 2;
-                        Finger(0, at, false);
-                        yield return Settle;
+                        // the movie has no cross: the one that shows of the talk behind it leaves it, the dark beside does not
+                        var cross = PartPx(own.Bar, own.Bar.Find("close")).GetCenter();
+                        foreach (var at in new[] { cross - new Vector2(0, 14 * mm), cross })
+                        {
+                            Check(Of<ItemEnchantDialogController>() == enchant, "a tap on the dark closed the enchant window");
+                            Finger(0, at, true);
+                            yield return 2;
+                            Finger(0, at, false);
+                            yield return Settle;
+                        }
                     }
-                    Check(Of<ItemEnchantDialogController>() == null, "the cross of the talk behind it does not close the enchant window");
+                    Check(Of<ItemEnchantDialogController>() == null, "the enchant window over a talk is not left by " + (whole ? "the back key" : "the talk's cross"));
                     Check(Talk() == behind && At(behind).Layer == UiCanvasOrder.Talk && !behind.Dimmed, "the talk is not back after its window closed");
                 }
                 for (int i = 0; i < 30 && OwnTalk() is { } w; i++)
