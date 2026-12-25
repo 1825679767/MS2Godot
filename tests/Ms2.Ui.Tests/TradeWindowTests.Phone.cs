@@ -162,6 +162,20 @@ public partial class TradeWindowTests
         Assert.That(p.Flick(p.W.Kinds, (int)p.W.M.Swipe - 1, 3, 0.12), Is.Zero, "a tap that trembles moves nothing");
     }
 
+    /// <summary>The bag's search and the scripts turn the bag by its controller: the marked kind and the goods below it stay together.</summary>
+    [Test, GameData]
+    public void AKindTheBagTurnsToItselfShowsItsOwnGoods()
+    {
+        var p = new Phone();
+        foreach (int tab in new[] { 3, 0 })
+        {
+            Assert.That((p.Bag.ShowTab(tab), p.Bag.View.Tab), Is.EqualTo((true, tab)));
+            Assert.That(p.W.Bag.Tabs[p.W.Bag.Tab].Tab, Is.EqualTo(tab), "the marked kind");
+            p.Bag.Process();
+            Assert.That(p.Bag.ShownUidAt(0), Is.EqualTo(tab == 3 ? 3 : 1));
+        }
+    }
+
     [Test, GameData]
     public void ATapOnAnItemOfTheBagOnlyShowsItAndItsButtonPutsItInOnce()
     {
