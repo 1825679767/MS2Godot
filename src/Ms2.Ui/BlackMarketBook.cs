@@ -226,7 +226,8 @@ public sealed class BlackMarketBook
         if (item == null) return RegisterCheck.NoItem;
         if (item.Count < (uint)count) return RegisterCheck.LackCount;
         if (ActionBlocked(RegisterBlockAction)) return RegisterCheck.Blocked;
-        long total = price * count;
+        // a product over an i64 is over every limit (the client would wrap)
+        long total = count > 0 && price > long.MaxValue / count ? long.MaxValue : price * count;
         if (total < SellMinPrice() || SellMaxPrice() < total) return RegisterCheck.PriceRange;
         deposit = RegisterDeposit(total);
         if (Mesos() < deposit) return RegisterCheck.LackDeposit;

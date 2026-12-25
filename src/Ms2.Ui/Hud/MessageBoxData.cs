@@ -301,7 +301,7 @@ public sealed class MessageBoxData
     /// <summary>SetItemEntry @0x141a01ee0: with an item, a new CMsgBoxDataItem (flag 1), its name through SetName (coloured
     /// when <paramref name="colorMode"/> is 1, by the item's rarity), the item, count, max, price and unit count.
     /// <paramref name="textColor"/> is CItemDataTable::GetTextColor.</summary>
-    public void SetItemEntry(Items.Item item, string name, int colorMode, int count, int max, int price, int unitCount,
+    public void SetItemEntry(Items.Item item, string name, int colorMode, int count, int max, long price, int unitCount,
         Func<int, uint> textColor)
     {
         if (item == null) return;
@@ -537,7 +537,7 @@ public sealed class MessageBoxData
                 o["itemUnitCount"] = e.UnitCount;
                 if (e.Price != -1)
                 {
-                    o["itemTotalPrice"] = (long)e.Price * e.Count;
+                    o["itemTotalPrice"] = e.Price * e.Count;
                     o["itemPrice"] = e.Price;
                 }
             }
@@ -559,7 +559,7 @@ public sealed class MessageBoxData
                 o["itemUnitCount2"] = e.UnitCount;
                 if (e.Price != -1)
                 {
-                    o["itemTotalPrice2"] = (long)e.Price * e.Count;
+                    o["itemTotalPrice2"] = e.Price * e.Count;
                     o["itemPrice2"] = e.Price;
                 }
             }
@@ -715,7 +715,8 @@ public sealed class MessageBoxItem
 {
     public string Name = "", BindId = "";
     public Items.Item Item;
-    public int Count = -1, Max = -1, Price = -1, UnitCount = 1;
+    public int Count = -1, Max = -1, UnitCount = 1;
+    public long Price = -1;     // the client keeps an int, which one piece of a black market listing can go over
     /// <summary>m_48: CreateItemInfoSlot's icon type (0: the slot's own 0x415).</summary>
     public int IconType;
 
