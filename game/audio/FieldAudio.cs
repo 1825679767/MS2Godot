@@ -123,7 +123,7 @@ public partial class FieldAudio : Node, World.ITriggerSounds, FieldAudio.IMusicR
     /// <summary>The UI players (<see cref="UiAudio.PlayerCount"/>).</summary>
     public const int UiPlayerCount = UiAudio.PlayerCount;
     /// <summary>UI player <paramref name="i"/> (null before <see cref="Open"/>), for the checks.</summary>
-    internal AudioStreamPlayer UiPlayer(int i) => ui?.Player(i);
+    internal MusicVoice UiPlayer(int i) => ui?.Player(i);
     /// <summary>The waves decoded and kept so far: the 3D voices' and the UI rows' (<see cref="UiAudio"/>), for the checks.</summary>
     internal int DecodedStreams => decoded.Count + (ui?.DecodedStreams ?? 0);
     MusicSegment activeSegment;
@@ -1811,7 +1811,7 @@ public partial class FieldAudio : Node, World.ITriggerSounds, FieldAudio.IMusicR
         var clip = library.ResolveEvent(eventName);
         if (clip == null) return library.FindEvent(eventName) != null;
         // an item's own sound, of many: decoded for this play, as before the UI rows were kept; false when its event's limit drops it
-        bool played = ui.PlayClip(clip, keep: false) != null;
+        bool played = ui.PlayClip(clip, keep: false);
         if (Ms2Godot.Net.LiveSession.LiveCheck) GD.Print($"audio: event {eventName} -> {clip.Name} volume {clip.Volume:F2}{(clip.Loops ? " loops" : "")}{(played ? "" : " not played")}");
         return played;
     }

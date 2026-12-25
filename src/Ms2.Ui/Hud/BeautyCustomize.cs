@@ -51,7 +51,8 @@ public interface IBeautyAvatar
 /// <see cref="IsTwoHanded"/>, <see cref="SlotOfId"/>, <see cref="IsAvatarColorId"/>, <see cref="NewItem"/>); a path that needs one
 /// does nothing without it. The item controllers' sets of the size, angle and position pickers are <see cref="ReshapeEditItem"/>
 /// (with <see cref="ItemCustomizeModel"/>); their drags on the avatar are <see cref="ItemPartDrag"/>, over the host's
-/// <see cref="DragHost"/>. The palette colour tables (ApplyColor, ApplyPalette) are not ported.</para>
+/// <see cref="DragHost"/>. The palette colours (ApplyPalette, SetColors) are the
+/// HUD's BeautyColorEdit.</para>
 /// </summary>
 public sealed class BeautyCustomize : IBeautyCustomize, IItemDragEdit
 {

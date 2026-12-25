@@ -16,8 +16,8 @@ namespace Ms2.Ui.Hud;
 /// header shows the fame grade and gauge (setData), the left the officer's portrait, name and line (setNpc), the list the alliance's
 /// quests (m_list) with their reward, grade, choice rewards, completion ticket cost and an accept / complete button; m_acceptAll and
 /// m_completeAll ask for every daily and weekly quest at once.
-/// STILL-OPEN: the ticket shortage box's yes opens the meret market (CUIService::FUN_141add520, uiservice.cpp:1129), not ported:
-/// the host gets <see cref="OpenMeretMarket"/>. CAllianceQuest::DecodeStart / Complete (stringtable.cpp:408-436) clear a quest's
+/// The ticket shortage box's yes opens the meret market (CUIService::FUN_141add520, uiservice.cpp:1129) through the host's
+/// <see cref="OpenMeretMarket"/>. STILL-OPEN: CAllianceQuest::DecodeStart / Complete (stringtable.cpp:408-436) clear a quest's
 /// notice kind when it is one of the collected accept-all / complete-all ids (<see cref="IsAcceptableQuest"/>); that quest class is
 /// not ported.
 /// </summary>

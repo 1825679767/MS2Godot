@@ -191,7 +191,7 @@ public partial class HudScene
             {
                 Common = t.Common,
                 CommonByKey = key => t.Common(key) ?? "",
-                TargetGuildName = () => Net.LiveSession.Instance?.PvpTargetGuild.Name ?? "",   // CGuildManager::GetTargetGuildName (Pvp mode 4)
+                TargetGuildName = () => Net.LiveSession.Instance?.Guilds.TargetGuildName ?? "",   // CGuildManager::GetTargetGuildName (Pvp mode 4)
                 LevelByExp = t.GuildLevelByExp,
                 CreatePrice = () => t.GuildCreatePrice,
                 NameLengthMin = () => t.GuildNameLengthMin,

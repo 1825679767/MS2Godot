@@ -3,6 +3,7 @@ using System.Linq;
 using Godot;
 using Ms2.Ui;
 using Ms2.Ui.Hud;
+using Ms2.Ui.Shop;
 
 namespace Ms2Godot.Ui;
 
@@ -10,7 +11,8 @@ namespace Ms2Godot.Ui;
 /// The trade: CTradeManagerEx (the session's <see cref="TradeBook"/>, the Trade packets 0x82 and sends 0x49) and its dialog
 /// UITradeDialogEx (0x4e83, movie uitradedialogex) with its C++ side as <see cref="TradeDialogController"/>. Live only: with
 /// no session there is no partner, so nothing opens. The item material sounds (TradeSlot::PlayItemSound, PlayItemSoundByUid)
-/// play. STILL-OPEN: the item event dispatcher's listeners (UIItemEventDispatcher vfunc_17/18) are logged.
+/// play. The start closes the npc shop, the Meret market and the bank (<see cref="CloseForTrade"/>). STILL-OPEN: the item event
+/// dispatcher's listeners (UIItemEventDispatcher vfunc_17/18) are logged.
 /// </summary>
 public partial class HudScene
 {
@@ -49,15 +51,8 @@ public partial class HudScene
         void Open(int id) { if (id == TradeBook.DialogId) OpenTrade(); }
         void Close(int id)
         {
-            switch (id)
-            {
-                case TradeBook.DialogId: if (TradeOpen) trade.Close(); break;
-                // the start closes these three, as movies and as native windows: the npc shop, the merat market and the bank
-                case Ms2.Ui.Shop.ShopController.UiId: if (ShopOpen) shop.RequestClose(); break;
-                case Ms2.Ui.Shop.MeratMarketDialogController.UiId: MeratMarketDialog?.Close(); break;
-                case StoreDialogController.UiId: if (BankOpen) store.Close(); break;
-                default: GD.PushWarning($"trade: dialog 0x{id:x} is not known"); break;
-            }
+            if (id == TradeBook.DialogId) { if (TradeOpen) trade.Close(); }
+            else CloseForTrade(id);
         }
         // the event's listeners draw the bag's slot of the item again
         void Item(Ms2.Ui.Items.Item item, bool added) { if (item != null) inventory?.RefreshItemSlot(item.Uid); }
@@ -76,6 +71,22 @@ public partial class HudScene
             book.Dialog = () => null;
             tradesWatched = false;
         };
+    }
+
+    /// <summary>The windows a starting trade closes before its own opens (CTradeManagerEx::OnTradeStarted @0x14185cd10,
+    /// trademanagerex_1.cpp:533-535): UIShopDialog, UIMeratMarketDialog, UIStoreDialog.</summary>
+    void CloseForTrade(int id)
+    {
+        switch (id)
+        {
+            case ShopController.UiId:
+                PhoneShop?.ShutBag?.Invoke();        // the bag inside a phone's shop has no window of its own: the trade opens one that has
+                if (ShopOpen) shop.RequestClose();
+                break;
+            case MeratMarketDialogController.UiId: MeratMarketDialog?.Close(); break;
+            case StoreDialogController.UiId: if (BankOpen) store.Close(); break;
+            default: GD.PushWarning($"trade: dialog 0x{id:x} is not known"); break;
+        }
     }
 
     /// <summary>The book the inventory and the popup menu use: the session's, null offline.</summary>

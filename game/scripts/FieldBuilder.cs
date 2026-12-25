@@ -687,9 +687,9 @@ public sealed partial class FieldBuilder
     /// reaching by their size. Loads those models into the field's cache, where the build finds them; a step per entity, so
     /// the loading screen keeps its frames. <see cref="NightLampsAdded"/> holds how many were added once it ends. Only for the
     /// path tracer (<paramref name="traced"/>) and with the cycle (the raster's lamp grid, LampGrid) are the lit parts' emission
-    /// and surface read (<see cref="PartsEmit"/>); their cycle and lit meshes only for the path tracer. Under the path tracer
-    /// (<paramref name="traced"/>) a model the effect runtime plays is left out (<see cref="NightLamps.LightsTracer"/>) and
-    /// counted in <see cref="NightLampEffects"/>; the raster's lamp grid keeps it. On the raster a lava or fluid surface tile
+    /// and surface read (<see cref="PartsEmit"/>); their cycle and lit meshes only for the path tracer. A model the effect
+    /// runtime plays (the aurora) is left out (<see cref="NightLamps.IsCandidate"/>) and counted in
+    /// <see cref="NightLampEffects"/>. On the raster a lava or fluid surface tile
     /// (<see cref="NightLamps.SurfaceTile"/>) is no candidate, counted in <see cref="NightLampTiles"/>.
     /// </summary>
     internal IEnumerable<int> AddNightLamps(IEnumerable<FieldEntity> entities, bool traced)
@@ -716,9 +716,8 @@ public sealed partial class FieldBuilder
             }
             t0 = System.Diagnostics.Stopwatch.GetTimestamp(); b0 = GC.GetAllocatedBytesForCurrentThread();
             if (Model(llid) is not { } me) { yield return 0; continue; }
-            // a model the effect runtime plays (the aurora, the light effects) is not part of the traced field
-            // (NightLamps.LightsTracer); the raster's lamp grid keeps it as it was
-            if (traced && entry != null && !NightLamps.LightsTracer(e, archive, me.Data)) { NightLampEffects++; yield return 0; continue; }
+            // a model the effect runtime plays (the aurora, the light effects) is no lamp (NightLamps.IsCandidate)
+            if (entry != null && !NightLamps.IsCandidate(e, archive, me.Data)) { NightLampEffects++; yield return 0; continue; }
             var xf = ModelBuilder.ToGodot(e.Transform);   // Z-up field space, as the entity transform
             if (lamp && DayNight)
             {

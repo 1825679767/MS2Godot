@@ -307,7 +307,7 @@ public partial class LiveSession
             var rd = hud.RankingDialog; var res = hud.ResultDialog;
             GD.Print($"live: pvp {step}: notice lines {lines} -> {linesAfter}, box {(box == boxBefore ? "same" : box == null ? "none" : $"type {box.Type} tag \"{box.Extra}\" timer {box.Timer.Sec}")}, " +
                 $"arena dialog {(hud.ArenaDialog != null ? "open" : "closed")}, ranking {(rd != null ? $"open rows {rd.MemberRows.Count} me {rd.MeRow != null}" : "closed")}, " +
-                $"result {(res != null ? $"open last rank {res.LastRank} rows sent {res.SentRows.Count}" : "closed")}, target guild {PvpTargetGuild.Id}");
+                $"result {(res != null ? $"open last rank {res.LastRank} rows sent {res.SentRows.Count}" : "closed")}, target guild {Guilds.TargetGuildId}");
             if (arg is not ("wait" or "duel" or "team")) shot($"pvpmode_{arg}.png");
             switch (arg)
             {
@@ -318,7 +318,7 @@ public partial class LiveSession
                     && linesAfter == lines + (state == 1 ? 1 : 0)); break;
                 case "wait": check("Pvp 12 fills the wait times, the dialog's arena 2 skipped", PvpManager.WaitTimes.Count == 3 && labels.Length == 2); break;
                 case "fieldres": check("Pvp 0x11 with result 0 shows the arena field error box", box != boxBefore && box is { Type: 0 }); break;
-                case "guild": check("Pvp 4 holds the target guild and shows its box", PvpTargetGuild.Id == 777 && box != boxBefore && box is { Type: 0 }); break;
+                case "guild": check("Pvp 4 holds the target guild and shows its box", Guilds.TargetGuildId == 777 && box != boxBefore && box is { Type: 0 }); break;
                 case "rankrow": check("Pvp 0x67 opens the ranking dialog with the own row", rd?.MeRow != null); break;
                 case "lastrank": check("Pvp 0x68 opens the result dialog with the last rank", res is { LastRank: 1 } && res.SentRows.Count > 0); break;
                 case "damage": check("Pvp 0x6a updates the open dialogs' rows", rd?.MeRow != null && res != null); break;

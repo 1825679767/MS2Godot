@@ -5424,6 +5424,7 @@ public partial class HudScene : Node, IUiStageHost
         slotSources.UsableState = itemUse.UsableState;
         slotSources.SkillCooldown = BagItemCooldown;
         slotSources.GemstoneLevel = hudModel.Tables.GemstoneUpgrades.Level;         // FUN_140626f20 (itemsocketsystemutil.cpp:205)
+        hudModel.LapenshardSkillLevel = OwnLapenshardSkillLevel;
         slotSources.LapenshardLevel = hudModel.Tables.Lapenshards.Level;            // CItemLapenshardTable::GetLevel (itemlapensharddata.cpp:356)
         slotSources.SummonUid = () => session?.Pets.SummonUid ?? 0;                 // the summoned pet's mark (asitemslot.cpp:1322)
         slotSources.QuestMark = ItemQuestMark;                                      // CQuestManager::FUN_1416ce6a0 (questmanager_2.cpp:1280)
@@ -7717,7 +7718,7 @@ public partial class HudScene : Node, IUiStageHost
             slotJobs = new Ms2.Ui.Skills.JobSystem(tables)
             {
                 IsFeatureEnabled = hudModel.IsFeatureEnabled, SkillSet = () => hudModel.SkillSets.Current, TierLevel = hudModel.SkillTiers.GetSkillLevel,
-                NormalAttackSkill = () => hudModel.NormalAttackSkill,
+                NormalAttackSkill = () => hudModel.NormalAttackSkill, LapenshardLevel = id => hudModel.LapenshardSkillLevel(id),
             };
             slotJobs.Read(live != null ? live.SkillBook : UiFixture.NewCharacterSkillBook(tables.Jobs, hudModel.Player.SubJob / 10));
             (slotJobsBook, slotJobsSubJob) = (book, subJob);
@@ -7816,7 +7817,7 @@ public partial class HudScene : Node, IUiStageHost
         SlotWorldLive(world, live);
         world.IsMapType9 = id => slotField != null && slotField.Id == id && slotField.MapType == 9;
         world.EmotionLevel = id => live?.Emotions.LevelOf((int)id) is { } lv ? (ushort)lv : null;
-        world.LapenshardLevel = id => live != null && OwnLapenshardGrades(live).TryGetValue((int)id, out var g) ? g : (ushort)0;
+        world.LapenshardLevel = id => hudModel.LapenshardSkillLevel(id);
         // a lapenshard dropped on a quick slot (skillslot.cpp:581-590): MyPC::FUN_14152f860 and CItemLapenshardTable::GetEquipMask
         world.LapenshardEquipped = id => live != null && live.Lapenshards.IsEquipped(id, rid => hudModel.Tables.Lapenshards.Mask(rid) != null);
         world.LapenshardEquipMask = id => (int)(hudModel.Tables.Lapenshards.Mask(id) ?? 0);

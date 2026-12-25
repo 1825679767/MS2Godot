@@ -13,7 +13,7 @@ namespace Ms2.Ui;
 /// <item>A finished download raises <see cref="Ready"/> for every character that asked for the key
 /// (UIUGCEventDispatcher::OnProfileImage); the windows that show the picture refresh from it.</item>
 /// </list>
-/// STILL-OPEN: a blocked buddy's BlockedProfile (FUN_141028be0's CBuddyManager check) needs a buddy list, and the CN
+/// STILL-OPEN: a blocked buddy's BlockedProfile (FUN_141028be0's CBuddyManager check) is not asked, and the CN
 /// download layout (FUN_141026d10, a region of "cn") is not ported: every key downloads from the host.
 /// </summary>
 public sealed class ProfileImages

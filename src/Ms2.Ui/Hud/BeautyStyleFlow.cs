@@ -9,9 +9,9 @@ namespace Ms2.Ui.Hud;
 /// The host side of the saved-styles dialog (UIBeautyShopStyleDialog, <see cref="BeautyStyleDialogController"/>): when it opens, where
 /// inbound 0x31 goes and how it ends. As with <see cref="BeautyShopFlow"/> it needs the own-avatar <see cref="IBeautyCustomize"/>
 /// and stays shut without one.
-/// <para>STILL-OPEN: the client opens it from an NPC talk command ("BeautyStyleDialog", uitalkcinematic.cpp:1190, then
-/// OpenBeautyStyleDialog @0x141b1fa20 :1341: dialog 0x4f03, talk mode 4); the talk-dialog dispatch is not ported, so the host has
-/// no caller of <see cref="Open"/> yet. The dialog's own close path is <see cref="BeautyStyleDialogController.RequestClose"/>;
+/// <para>The client opens it from an NPC talk command ("BeautyStyleDialog", uitalkcinematic.cpp:1190, then
+/// OpenBeautyStyleDialog @0x141b1fa20 :1341: dialog 0x4f03, talk mode 4); here the host's talk dialog
+/// dispatch calls <see cref="Open"/>. The dialog's own close path is <see cref="BeautyStyleDialogController.RequestClose"/>;
 /// <see cref="Shutdown"/> restores the worn slot (FUN_140f08f70) and closes.</para>
 /// </summary>
 public sealed class BeautyStyleFlow
