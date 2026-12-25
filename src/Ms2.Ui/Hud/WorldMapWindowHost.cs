@@ -52,6 +52,8 @@ public sealed partial class WorldMapWindowHost : NativeWindowHost
     // what the window is dragged and kept on the stage by
     protected override (double Width, double Height)? OuterSize => (WorldMapWindow.Width * Window.Fit, WorldMapWindow.Height * Window.Fit);
 
+    protected override double PartScale => Window.Fit;
+
     /// <summary>The letters typed into the search are as much larger as the canvas makes the others.</summary>
     public void GrowSearch(double by)
     {
