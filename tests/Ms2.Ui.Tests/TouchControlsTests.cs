@@ -95,6 +95,15 @@ public class TouchControlsTests
         }
     }
 
+    /// <summary>The icons of a row are a cell apart to the pixel, however wide the cell is and wherever the row begins.</summary>
+    [Test]
+    public void TheMenusIconsStandOneCellApart([Values(56, 90, 91, 108, 109)] int cell, [Values(0f, 5f, 1366f, 1366.4f, 1366.5f)] float from)
+    {
+        for (int i = 1; i < TouchMenu.Columns; i++)
+            Assert.That(TouchMenu.Middle(from + i * cell, cell) - TouchMenu.Middle(from + (i - 1) * cell, cell), Is.EqualTo(cell), $"icon {i}");
+        Assert.That(TouchMenu.Middle(from, cell), Is.EqualTo(from + cell * .5f).Within(.5f));
+    }
+
     /// <summary>The menu's bottom icons grow with the interface size, not with the screen: whatever the density and the size setting,
     /// the buttons are above them by the gap they have to each other, and still in the window.</summary>
     [Test]

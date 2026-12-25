@@ -8335,7 +8335,7 @@ public partial class HudScene : Node, IUiStageHost
         if (worldLoadPending) WorldLoadComplete();
         if (houseMarkEntry.Due(Field.LoadComplete)) HouseMarksOnEntry();   // the first field's and each move's (HouseMarkEntry)
         if (fieldEnterMoviePending) FieldEnterMovie();
-        if (fieldNamePending && !Ms2.Ui.FieldMoveCover.Up) ShowFieldNameOnEntry();
+        if (fieldNamePending && !Ms2.Ui.FieldMoveCover.Up && !PhoneWindows.Covers) ShowFieldNameOnEntry();     // ours: a phone's window has the whole screen, the name waits for its end
         if (!minimapOpened && minimap == null && minimapSlot != null && GetTree().GetFirstNodeInGroup(World.FieldContents.Group) is World.FieldContents { Portals: not null } mfc) OpenMinimap(mfc);
         if (!questNavigationOpened && questNavigationSlot != null && GetTree().GetFirstNodeInGroup(World.FieldContents.Group) is World.FieldContents { Portals: not null } qfc) OpenQuestNavigation(qfc);
         QuestNavigationTick();               // CQuestNavigator FUN_140c99ee0, then UIQuestNavigation::vfunc_15
@@ -8363,6 +8363,7 @@ public partial class HudScene : Node, IUiStageHost
             OpenBlueprintMarketOnEntry();
         }
         ActionTooltip?.Process();            // UIActionTooltip::vfunc_15: hidden while busy, else placed
+        SystemText?.HideFieldName(PhoneWindows.Covers);
         SystemText?.Process();               // UISystemText::vfunc_15: the timed lines' expiry
         mastery?.Process(Godot.Time.GetTicksMsec());
         CastingBar?.Process();               // UICastingBar::vfunc_15: an expired cast finishes

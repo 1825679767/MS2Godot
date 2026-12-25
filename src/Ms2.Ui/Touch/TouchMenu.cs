@@ -21,6 +21,9 @@ public static class TouchMenu
 
     /// <summary>A cell's width in whole pixels.</summary>
     public static float Cell(float unit, float pxPerMm) => MathF.Ceiling(MathF.Max(Step * unit, FingerMm * pxPerMm) - .01f);
+    /// <summary>The middle of a cell on a whole pixel. Halves always go up: a cell is often an odd number of pixels wide, and to the
+    /// even number the steps between the icons would be one pixel too short and one too long by turns.</summary>
+    public static float Middle(float left, float cell) => MathF.Floor(left + cell * .5f + .5f);
     /// <summary>How much larger than the client's an icon is.</summary>
     public static float Scale(float unit, float pxPerMm) => unit <= 0f ? 1f : Cell(unit, pxPerMm) / (Step * unit);
     /// <summary>How far the bottom row, or that many pixels more with the rows above it, reaches up from the window's edge.</summary>
