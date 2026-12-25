@@ -505,11 +505,13 @@ public abstract partial class NativeWindowCanvas : Node2D, INativeContent
         // the block is laid out in the field's own units
         var own = t.Rect.Size / t.Scale;
         var (block, size) = LaidOut(style, html, own.X, own - new Vector2(4, 4), shrinks);
-        for (float wide = own.X; freely && size < 1 && block.Count > 1;)
+        // the block can already be the one line LaidOut falls back to: a wider break is still tried then
+        for (float wide = own.X * 1.1f; freely && size < 1 && wide <= 8 * own.X; wide *= 1.1f)
         {
-            var (fewer, larger) = LaidOut(style, html, wide *= 1.1f, own - new Vector2(4, 4), true);
+            var fewer = text.Rich(style, html, wide, box);
+            float larger = SizeOf(style, fewer, own - new Vector2(4, 4), true);
             if (larger > size) (block, size) = (fewer, larger);
-            if (fewer.Count == 1 || wide > 8 * own.X) break;
+            if (fewer.Count == 1) break;
         }
         DrawBlock(l, t, style, block, size, at, color, middle ? null : bottom ? Math.Max(0, own.Y - 4 - block.Height * size) : 0);
     }

@@ -127,7 +127,7 @@ public sealed partial class GuildCanvas
             case GuildPage.Championship: DrawCup(); break;
             case GuildPage.History:
                 Ground(page, HistoryPage, PageAt);
-                One(page, CurrentHead, "m_totalHistory", win.TextOf(win.Inner == 0 ? "m_totalHistory" : "m_prevTotal"), Ground2(CurrentHead, PageAt + (pics.PlaceOf(HistoryPage, "m_currentHeader") ?? At(7, 54))));
+                OneBefore(page, CurrentHead, "m_totalHistory", win.TextOf(win.Inner == 0 ? "m_totalHistory" : "m_prevTotal"), Ground2(CurrentHead, PageAt + (pics.PlaceOf(HistoryPage, "m_currentHeader") ?? At(7, 54))), GuildSpot.PvpRank);
                 // the columns' heads were never written: they say "text" in every version
                 if (win.Inner == 1) DrawPicture(page, Own(pics, PastHistory), PageAt + (pics.PlaceOf(HistoryPage, "m_prevHistory") ?? default));
                 break;
@@ -278,10 +278,20 @@ public sealed partial class GuildCanvas
     static NativePicture GaugeFrame(NativePictures p) => p.Part(CupGauge, "frame", Unnamed_, 0, Transform2D.Identity, to: 7);
     static NativePicture GaugeMarks(NativePictures p) => p.Part(CupGauge, "marks", Unnamed_, 0, Transform2D.Identity, from: 8);
 
+    /// <summary>A line whose field runs on under a button: it is smaller when it does not end before it.</summary>
+    void OneBefore(DrawLayer l, string symbol, string child, string s, Vector2 at, GuildSpot button)
+    {
+        var t = Line(Field(symbol, child));
+        double left = at.X + t.Rect.Position.X, end = win.PartOf(new(button, 0)) is { } b ? b.X - 4 : left + t.Rect.Size.X - 2;
+        double room = t.Style.Align == HorizontalAlignment.Center ? 2 * (end - left) - t.Rect.Size.X : end - left - 2;
+        One(l, symbol, child, s, at, Math.Max(1, room));
+    }
+
     void DrawCup()
     {
         Ground(page, CupPage, PageAt);
-        foreach (string s in new[] { "m_titleText", "m_periodText", "m_belongGuildText", "m_seasonResult" }) One(page, CupPage, s, win.TextOf(s), PageAt);
+        foreach (string s in new[] { "m_titleText", "m_periodText", "m_belongGuildText" }) One(page, CupPage, s, win.TextOf(s), PageAt);
+        OneBefore(page, CupPage, "m_seasonResult", win.TextOf("m_seasonResult"), PageAt, GuildSpot.PvpRank);
         // with a sign in front of the words
         DrawRich(page, Line(Field(Participate, TextField)), win.TextOf("m_participate"), PageAt + (pics.PlaceOf(CupPage, "m_participate") ?? At(52, 425)), null, middle: true, shrinks: true);
         string grade = CupGrades[Math.Clamp(win.RatingGrade, 1, CupGrades.Length) - 1];

@@ -154,7 +154,16 @@ public sealed partial class GuildCanvas : GuildCanvasBase
             _ when natural > 0 => Wide(t, t.Rect.Position.X, t.Rect.Size.X + width - natural),
             _ => t,
         };
-        One(p.Layer, t, g.Plain ? g.Label : assets.Str(g.Label), at);
+        string label = g.Plain ? g.Label : assets.Str(g.Label);
+        var one = Line(t);
+        var style = StyleOf(one);
+        float line = assets.LineRatios(style.FontClass).Height * style.Size * t.Scale.Y;
+        // a button's words have its height, those beside the sign for the ranks the free page above and below their line
+        bool help = g.Hit.Part == GuildSpot.GradeHelp;
+        float high = help ? 36 : (float)g.Height - 4, top = help ? t.Rect.Position.Y + 2 + line / style.Grown / 2 - high / 2 : 2;
+        if ((natural > 0 || help) && GuildWindow.InTwoLines(label, TextWidth(one, label), line, t.Rect.Size.X - 4, high - 4))
+            Lines(p.Layer, t with { Rect = new Rect2(t.Rect.Position.X, top, t.Rect.Size.X, high) }, Escape(label), at, middle: true);
+        else One(p.Layer, t, label, at);
     }
 
     /// <summary>The letter's box goes on under its scroll bar.</summary>

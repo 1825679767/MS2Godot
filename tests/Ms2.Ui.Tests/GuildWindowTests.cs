@@ -637,6 +637,15 @@ public class GuildWindowTests
         static void Raised(Box b) { var s = b.Book.Info.Skills; for (int i = 0; i < s.Count; i++) s[i] = s[i] with { Level = 2 }; }
     }
 
+    /// <summary>A label twice as wide as its button goes on two lines; one that nearly fits, one word and a low button keep theirs.</summary>
+    [TestCase("Increase the number of members", 230, 19, 100, 23, true)]
+    [TestCase("Guild notice", 90, 19, 100, 23, false)]
+    [TestCase("Guild notice", 115, 19, 100, 23, false)]
+    [TestCase("Mitgliederzahl", 230, 19, 100, 23, false)]
+    [TestCase("Increase the number", 180, 19, 100, 14, false)]
+    public void ALongLabelTakesTwoLines(string label, double width, double line, double room, double height, bool two)
+        => Assert.That(GuildWindow.InTwoLines(label, width, line, room, height), Is.EqualTo(two));
+
     /// <summary>The answer to the first click of a double click can be here before the second one, which must not answer the next who asks,
     /// take back the request just made, or enter the event just opened.</summary>
     [Test, GameData]

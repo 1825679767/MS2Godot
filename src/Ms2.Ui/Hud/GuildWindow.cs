@@ -839,6 +839,16 @@ public sealed class GuildWindow : GuildWindowState, IDrawnWindow
         Click(from);
     }
 
+    /// <summary>Whether a button's words, <paramref name="width"/> wide in one line, stay clearly larger in two: a long label of another
+    /// language would shrink until nobody can read it. <paramref name="line"/>: how high a line is.</summary>
+    public static bool InTwoLines(string label, double width, double line, double room, double height)
+    {
+        if (width <= room || !label.Contains(' ')) return false;
+        // words do not part evenly
+        double two = Math.Min(1, Math.Min(room / (width * .6), height / (2 * line)));
+        return two > room / width * 1.2;
+    }
+
     /// <summary>A click this soon after the last one at its place, in milliseconds, is the second of a double click.</summary>
     public const int DoubleClickMs = 500;
     public Func<long> ClockMs = static () => Environment.TickCount64;

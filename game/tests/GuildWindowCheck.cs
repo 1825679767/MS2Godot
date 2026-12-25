@@ -249,6 +249,47 @@ public partial class GuildWindowDriver : Node
     static readonly string[] InGuild = { "Info", "Member", "Skill", "MemberSkill", "Event", "House", "Storage", "Raid", "ChampionShip", "ChampionShipHistroy", "AcceptMember", "Manager" };
 
     /// <summary>Every page of the window, in every guild, with its second tab.</summary>
+    /// <summary>The words left of the button for the rankings end before it: beside it is only the page's light ground.</summary>
+    async Task ClearOfRank(string name)
+    {
+        if (Window?.PartOf(new(GuildSpot.PvpRank, 0)) is not { } b) return;
+        await ToSignal(RenderingServer.Singleton, RenderingServer.SignalName.FramePostDraw);
+        using var image = GetViewport().GetTexture().GetImage();
+        int dark = 0;
+        for (double y = b.Y + 7; y < b.Y + b.Height - 7; y += .5)
+        {
+            var p = At(b.X - 2, y);
+            if (image.GetPixel((int)p.X, (int)p.Y).Luminance < .45f) dark++;
+        }
+        Check(dark == 0, $"{name}: the words run under the button for the rankings");
+        // the words beside the sign for the ranks end above the coloured bar
+        if (Window.PartOf(new(GuildSpot.GradeHelp, 0)) is not { } h) return;
+        dark = 0;
+        for (double x = h.X + 40; x < h.X + 120; x += .5)
+        {
+            var p = At(x, b.Y - 47);
+            if (image.GetPixel((int)p.X, (int)p.Y).Luminance < .2f) dark++;
+        }
+        Check(dark == 0, $"{name}: the words beside the sign for the ranks run into the bar below");
+    }
+
+    /// <summary>The words of the buttons with the longest labels are high enough to read: rows of the button with ink in them.</summary>
+    async Task LabelsReadable(string name)
+    {
+        foreach (var spot in new[] { GuildSpot.PvpRank, GuildSpot.Capacity })
+        {
+            if (Window?.PartOf(new(spot, 0)) is not { Enabled: true } b) continue;
+            await ToSignal(RenderingServer.Singleton, RenderingServer.SignalName.FramePostDraw);
+            using var image = GetViewport().GetTexture().GetImage();
+            Vector2 from = At(b.X + 4, b.Y + 4), to = At(b.X + b.Width - 4, b.Y + b.Height - 4);
+            int rows = 0;
+            for (int y = (int)from.Y; y < to.Y; y++)
+                for (int x = (int)from.X; x < to.X; x++)
+                    if (image.GetPixel(x, y).Luminance < .5f) { rows++; break; }
+            Check(rows >= 5, $"{name}: the words of {spot} are only {rows} pixels high");
+        }
+    }
+
     async Task Pages()
     {
         foreach (string kind in (GuildWindowCheck.Arg("--guilds") ?? "out,master,member").Split(','))
@@ -262,11 +303,14 @@ public partial class GuildWindowDriver : Node
                 await Seconds(0.4);
                 await Away();
                 await Shot($"{kind}-{page}");
+                await ClearOfRank($"{kind}-{page}");
+                await LabelsReadable($"{kind}-{page}");
                 if (page is not ("Join" or "House" or "Storage" or "Raid" or "ChampionShipHistroy") || kind == "member") continue;
                 await Click(GuildWindow.PageX + 175, GuildWindow.PageY + 28);
                 await Away();
                 await Seconds(0.3);
                 await Shot($"{kind}-{page}-2");
+                await ClearOfRank($"{kind}-{page}-2");
             }
         }
         if (NativeAsked) await Pad();
@@ -312,7 +356,7 @@ public partial class GuildWindowDriver : Node
         int tab = Window.Tabs.TakeWhile(static t => t.Page != GuildPage.Manage).Count();
         await Press(GuildSpot.Tab, tab, "a tab");
         await Seconds(0.3);
-        Check(Window.Page == GuildPage.Manage, "pad: a press opens the tab");
+        Check(Window.Page == GuildPage.Manage, $"pad: a press opens the tab, not {Window.Page}");
         await Press(GuildSpot.Row, 2, "a member");
         Check(Window.Chosen == Window.Managed[2], "pad: a press picks the member");
         asked.Clear();
