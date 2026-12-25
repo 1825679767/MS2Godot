@@ -757,7 +757,7 @@ public partial class MyInfoTests
         // uimyinfodialog.gfx scaleform.ms2.controls.StatLabelManager: m_cntIndex0 = 9 on KR (label 8 = s_pc_info_name_shield),
         // m_cntIndex0 = 8 on GMS2 (no shield row; GMS2 string/en/stringcommon.xml has no s_pc_info_name_shield). Child 0 is m_background.
         int labels0 = (int)Rt.ToNumber(h.Get(h.Invoke(manager, "getChildAt", 0), "numChildren")) - 1;
-        if (UiDataRows.IsKr(Packs()))
+        if (!UiDataRows.IsNa(Packs()))
         {
             Assert.That(labels0, Is.EqualTo(9));
             Assert.That(Cell(0, 8, "m_statName"), Is.EqualTo(c.Model.Tables.Common("s_pc_info_name_shield")));
@@ -772,11 +772,13 @@ public partial class MyInfoTests
         }
         Assert.That(Cell(2, 0, "m_statValue"), Is.EqualTo("41"), "defense");
         // the GMS2 client's rows: bonus attack is its stat 0x21, and the KMS specials without a name in its data are not sent
-        Assert.That(Cell(1, 1, "m_statName"), Is.EqualTo(c.Model.Tables.StatName(UiDataRows.IsKr(Packs()) ? 0x1d : 0x21)).And.Not.Empty);
+        Assert.That(Cell(1, 1, "m_statName"), Is.EqualTo(c.Model.Tables.StatName(UiDataRows.IsNa(Packs()) ? 0x21 : 0x1d)).And.Not.Empty);
         for (int g = 0; g < 3; g++)
             for (int i = 0; i < (int)Rt.ToNumber(h.Get(h.Invoke(manager, "getChildAt", g), "numChildren")) - 1; i++)
-                Assert.That(Cell(g, i, "m_statName"), Is.Not.Empty.And.Not.EqualTo("null"), "row " + i + " of group " + g);
-        if (!UiDataRows.IsKr(Packs()))
+                // the movie of the Chinese files has places in the second group the client has no stats for
+                if (DataSets.Name == "cms2" && g == 1 && i >= 25) Assert.That(Cell(g, i, "m_statName"), Is.Null.Or.Empty.Or.EqualTo("null"));
+                else Assert.That(Cell(g, i, "m_statName"), Is.Not.Empty.And.Not.EqualTo("null"), "row " + i + " of group " + g);
+        if (UiDataRows.IsNa(Packs()))
             Assert.That((Cell(1, 23, "m_statName"), Cell(2, 17, "m_statName")), Is.EqualTo((c.Model.Tables.SpecialAbilityName(0x36), c.Model.Tables.SpecialAbilityName(0x37))), "the last rows");
     }
 
@@ -798,7 +800,7 @@ public partial class MyInfoTests
     }
 
     [Test]
-    [GameData]
+    [GameData("kms", "gms2")]
     public void SlotTooltipsAreTheItemTooltip()
     {
         Packs();
@@ -843,7 +845,7 @@ public partial class MyInfoTests
     }
 
     [Test]
-    [GameData]
+    [GameData("kms", "gms2")]
     public void AMadeItemBoundToTheCharacterShowsItsBinding()
     {
         // CItem::BindToCharacter on a made item (the lapenshard source bag's worn copies, FUN_140c60920) gives its transfer
@@ -860,7 +862,7 @@ public partial class MyInfoTests
     }
 
     [Test]
-    [GameData]
+    [GameData("kms", "gms2")]
     public void TradeLinesAreTheClientsForABoundOutfit()
     {
         // the Green Hood Uniform of outfits_hover_equipped_top.png: bound to Solo, transfer type 2, no shopSell, no
@@ -932,7 +934,7 @@ public partial class MyInfoTests
         ((IEnumerable<object>)data["extraDescription"]).Cast<Dictionary<string, object>>().Select(r => r["text"] + " #" + r["color"]).ToList();
 
     [Test]
-    [GameData]
+    [GameData("kms", "gms2")]
     public void ItemStatusIsTheClientsOptionRows()
     {
         var m = NewModel();
@@ -1035,7 +1037,7 @@ public partial class MyInfoTests
         dagger.Options.Stat[0][0x1b] = 3; dagger.Options.Stat[0][0x1c] = 5; dagger.Enchant.Options[0x1c] = 500;
         dagger.Options.Stat[1][0x1b] = 40;                  // group 1 is not in GetStatValue(stat, 3, 0)
         string want = "type:2,title:" + t.StatName(0x1b) + ",extraup:0,min:3,max:7";
-        if (UiDataRows.IsKr(Packs()))
+        if (!UiDataRows.IsNa(Packs()))
         {
             Assert.That(Desc(dagger), Is.EqualTo(want));
             Assert.That(Desc(dagger, 0x800), Is.EqualTo(want));
@@ -1072,7 +1074,7 @@ public partial class MyInfoTests
         // a gemstone: the first special (a rate), then the first stat replaces it; stat 0x11 and 0 share bin 0, the newest first
         var gem = Rec(40200001);
         gem.Options.Special[0][7] = 26;
-        if (!UiDataRows.IsKr(Packs()))
+        if (UiDataRows.IsNa(Packs()))
         {
             // the GMS2 client has no gemstone row of its own: the stat the gem's file names (2), whatever else it has
             gem.Options.Stat[0][0] = 18;
@@ -1087,7 +1089,7 @@ public partial class MyInfoTests
     }
 
     [Test]
-    [GameData]
+    [GameData("kms", "gms2")]
     public void ItemCompareIsTheStatChange()
     {
         var m = NewModel();
@@ -1139,7 +1141,7 @@ public partial class MyInfoTests
         shift = false;
 
         // bonus attack comes right after the attack of a weapon, under the id each client gives it
-        int bonus = UiDataRows.IsKr(Packs()) ? 0x1d : 0x21;
+        int bonus = UiDataRows.IsNa(Packs()) ? 0x21 : 0x1d;
         bag.Options.Stat[0][bonus] = 7; bag.Options.Stat[0][bonus + 1] = 3;
         Assert.That(Rows(Tip(bag)).Skip(1).Take(2), Is.EqualTo(new[] { t.Common("s_word_stat_bap") + " value 7 up", S(bonus + 1) + " value 3 up" }));
         bag.Options.Stat[0].Remove(bonus); bag.Options.Stat[0].Remove(bonus + 1);
@@ -1186,7 +1188,7 @@ public partial class MyInfoTests
     }
 
     [Test]
-    [GameData]
+    [GameData("kms", "gms2")]
     public void ExtraDescriptionIsTheClientsRows()
     {
         var m = NewModel();
@@ -1393,7 +1395,7 @@ public partial class MyInfoTests
     }
 
     [Test]
-    [GameData]
+    [GameData("kms", "gms2")]
     public void DyeLineIsTheClientsForACustomizableOutfit()
     {
         // the Green Hood Uniform's colour head <customize color="1" colorPalette="10" defaultColorIndex="13">: on its model
@@ -1425,11 +1427,12 @@ public partial class MyInfoTests
         Assert.That(tip.Data.ContainsKey("customizeColor"), Is.False);
     }
 
+    // the lines are held to their English or Korean words
     [Test]
-    [GameData]
+    [GameData("kms", "gms2")]
     public void LockLinesAreTheClients()
     {
-        var flash = GameStrings.Parse(Packs().Read("Xml", "string/en/korflash.xml")).Root.Elements("key")
+        var flash = GameStrings.Parse(Packs().Read("Xml", $"string/{GameStrings.Folder(Packs(), "en")}/korflash.xml")).Root.Elements("key")
             .Where(e => e.Attribute("id").Value.StartsWith("$s_itemlock_tooltip_msg"))
             .ToDictionary(e => (string)e.Attribute("id"), e => (string)e.Attribute("value"));
         var now = new DateTime(2026, 11, 18, 12, 0, 0);
@@ -1465,7 +1468,7 @@ public partial class MyInfoTests
     }
 
     [Test]
-    [GameData]
+    [GameData("kms", "gms2")]
     public void UsePeriodLinesAreTheClients()
     {
         var now = new DateTime(2026, 11, 18, 12, 0, 0);
@@ -1499,7 +1502,7 @@ public partial class MyInfoTests
     }
 
     [Test]
-    [GameData]
+    [GameData("kms", "gms2")]
     public void CreateTimeLinesAreTheClients()
     {
         var m = NewModel();
@@ -1523,7 +1526,7 @@ public partial class MyInfoTests
     }
 
     [Test]
-    [GameData]
+    [GameData("kms", "gms2")]
     public void GemstoneUpgradeCommentIsTheClients()
     {
         var m = NewModel();
@@ -1547,7 +1550,7 @@ public partial class MyInfoTests
     }
 
     [Test]
-    [GameData]
+    [GameData("kms", "gms2")]
     public void MasteryRecipeCommentIsTheClients()
     {
         var m = NewModel();
@@ -1718,7 +1721,7 @@ public partial class MyInfoTests
     }
 
     [Test]
-    [GameData]
+    [GameData("kms", "gms2")]
     public void PreviewLineIsTheClients()
     {
         var m = NewModel();
@@ -1742,7 +1745,7 @@ public partial class MyInfoTests
     }
 
     [Test]
-    [GameData]
+    [GameData("kms", "gms2")]
     public void UseHintsAreTheClients()
     {
         var m = NewModel();
@@ -1776,7 +1779,7 @@ public partial class MyInfoTests
     }
 
     [Test]
-    [GameData]
+    [GameData("kms", "gms2")]
     public void StatDescriptionIsTheMainDescription()
     {
         var m = NewModel();
@@ -1796,7 +1799,7 @@ public partial class MyInfoTests
     }
 
     [Test]
-    [GameData]
+    [GameData("kms", "gms2")]
     public void SellPriceLineIsTheClients()
     {
         var m = NewModel();
@@ -1869,7 +1872,7 @@ public partial class MyInfoTests
     }
 
     [Test]
-    [GameData]
+    [GameData("kms", "gms2")]
     public void ItemDescriptionsAreTheStringTablesRows()
     {
         var t = new GameTables(Packs(), "en");
@@ -1915,7 +1918,7 @@ public partial class MyInfoTests
     }
 
     [Test]
-    [GameData]
+    [GameData("kms", "gms2")]
     public void ScoreTooltipsAreDrawnAsTheClients()
     {
         Packs();

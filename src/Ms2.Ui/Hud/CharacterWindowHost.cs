@@ -20,6 +20,7 @@ public sealed class CharacterWindowHost : NativeWindowHost
     {
         this.controller = controller;
         Window = window;
+        Window.ChineseStatPage = () => Host?.Model.Tables.IsRegionCn ?? false;
         Window.Opening = Build;
         Window.Resized = Resize;
         Window.Report = (name, args) => Send(name, args);

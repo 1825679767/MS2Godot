@@ -388,7 +388,7 @@ public class UgcItemEditDialogTests
         r.C.ShowRenameBox(r.MadeItem());
         r.Boxes[^1].InvokeCallback(0, null);
         Assert.That((r.C.ItemId, FrameAt(r)), Is.EqualTo((0, at)), "the restart after a make");
-        r.M.IsRegionCn = () => true;
+        r.C.RegionCn = () => true;
         Assert.That(r.C.OnChangeIndexDesign(r.Row(id)), Is.True);
         Assert.That(FrameAt(r), Is.EqualTo(at), "the CN region moves no frame");
     }
@@ -551,7 +551,7 @@ public class UgcItemEditDialogTests
             Assert.That((string)row["salePrice"], Does.Contain(sale.ToString("N0", System.Globalization.CultureInfo.InvariantCulture)), "design " + d.ItemId);
             Assert.That(row["price"], Is.EqualTo(d.Price != sale ? AchieveTexts.Group(d.Price) : ""), "design " + d.ItemId);
         }
-        Assert.That(rows, Is.EqualTo(DataSets.HoldsKmsData ? 130 : DataSets.IsLaterGms2Build(packs) ? 127 : 126), "visible designs with a row: the data changed");
+        Assert.That(rows, Is.EqualTo(DataSets.Name == "cms2" ? 127 : DataSets.HoldsKmsData ? 130 : DataSets.IsLaterGms2Build(packs) ? 127 : 126), "visible designs with a row: the data changed");
 
         r.Ready();
         int count = r.Count;

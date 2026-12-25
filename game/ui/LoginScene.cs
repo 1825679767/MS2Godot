@@ -68,6 +68,7 @@ public partial class LoginScene : Control, ILanguageScene
         MouseFilter = MouseFilterEnum.Ignore;   // the movie view takes the mouse as unhandled input
         AddBackground(window, args.Contains(Flag.FLOW_SHOTS) || shotDir != null);
         if (!UiCode.Load(Settings.DataDir)) GD.PushWarning("UI code is not built for this data: the login movies run interpreted");
+        Controller.RegionCode = Ms2.Formats.Options.GameOptionLocale.RegionCode(LobbyFeatures.RegionOf(packs));
         Controller.Connect += () => GD.Print("login: OnConnect");
         // UILoginDialog::OnConnect: the scene's movie and the dialog fade and pop down; the dialog's popdown end connects
         Scene.BindLoginDialog(Controller, DialogConnect);

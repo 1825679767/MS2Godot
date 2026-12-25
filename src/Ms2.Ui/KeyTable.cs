@@ -1021,9 +1021,12 @@ public sealed class KeyTable : IKeyTable
     /// </summary>
     public string GetKeyName(int key)
     {
+        const int PadStart = 0xa0, PadBack = 0xa1;
         if (!byId.TryGetValue(key, out var k)) return "";
         if (PadFeature?.Invoke() != true || !IsGamepadKey(key)) return k.Name;
-        string name = k.Name = (k.Name ?? "").ToLowerInvariant();
+        // the icon symbols are named after the English key names; the Chinese key table translates these two, and the client then asks
+        // for a symbol that no movie has
+        string name = k.Name = key switch { PadStart => "start", PadBack => "back", _ => (k.Name ?? "").ToLowerInvariant() };
         int padKind = PadKind?.Invoke() ?? PadKinds.None;
         var model = PadModelOf?.Invoke() ?? PadModel.None;
         var style = PadPrompts.Resolve(PadStyle?.Invoke() ?? Ms2.Formats.Options.PadPromptStyle.Original, model);
