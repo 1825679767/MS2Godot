@@ -42,7 +42,6 @@ public partial class HudScene
     {
         if (ItemRemakeOpen) return;
         if (Ms2Godot.Net.LiveSession.Instance is not { } live) { GD.Print("item remake: needs the live session"); return; }
-        DropItemRemakeMovie();
         var table = hudModel.Tables.Items;
         var c = new ItemRemakeOptionDialogController
         {
@@ -88,6 +87,7 @@ public partial class HudScene
     /// <summary>Shows the window of <paramref name="c"/>; <paramref name="again"/> opens it once more with what it leaves.</summary>
     void ShowItemRemake(ItemRemakeOptionDialogController c, Action<ItemRemakeOptionDialogController.Paid, long> again)
     {
+        DropItemRemakeMovie();   // one that still plays its closing
         c.Unloaded += () => { if (itemRemake == c) DropItemRemakeMovie(); };
         itemRemake = c;
         BindBoxAnswers();
