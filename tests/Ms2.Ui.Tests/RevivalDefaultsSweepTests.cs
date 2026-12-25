@@ -88,13 +88,13 @@ public class RevivalDefaultsSweepTests
 
     /// <summary>The costs the dialog scales: CalcRevivalMerat at each debuff overlap and level, CalcRevivalMeso at each level for
     /// both rules.</summary>
-    static IEnumerable<long> Costs()
+    static IEnumerable<long> Costs(string locale)
     {
         for (int level = 1; level <= 100; level++)
         {
-            for (int overlap = 0; overlap <= 20; overlap++) yield return RevivalDialogController.CalcMerat(level, overlap);
-            yield return RevivalDialogController.CalcMeso(level, 0, 0);
-            yield return RevivalDialogController.CalcMeso(level, 0, 1);
+            for (int overlap = 0; overlap <= 20; overlap++) yield return RevivalDialogController.CalcMerat(level, overlap, locale);
+            yield return RevivalDialogController.CalcMeso(level, 0, 0, locale);
+            yield return RevivalDialogController.CalcMeso(level, 0, 1, locale);
         }
     }
 
@@ -104,7 +104,7 @@ public class RevivalDefaultsSweepTests
         using var packs = Open(DataSets.Var);
         var rates = FeeRates(packs);
         Assert.That(rates, Is.Not.Empty);
-        var costs = Costs().Distinct().ToList();
+        var costs = Costs(LobbyFeatures.LocaleOf(packs)).Distinct().ToList();
         int cases = 0, epsilonMatters = 0;
         var problems = new List<string>();
         foreach (int perMille in rates)
@@ -178,7 +178,7 @@ public class RevivalDefaultsSweepTests
             if (r.C.MesoCost != wantMeso) problems.Add($"{id} level {lv}: meso cost {r.C.MesoCost}, the client's {wantMeso}");
             r.Rule = 0;
             r.C.Refresh();
-            long wantMerat = Scaled(RevivalDialogController.CalcMerat(r.C.Env.Level(), 0), 0.5f, meratFee);
+            long wantMerat = Scaled(RevivalDialogController.CalcMerat(r.C.Env.Level(), 0, r.C.Env.Locale()), 0.5f, meratFee);
             if (r.C.PaidMode != 1 || r.C.MeratCost != wantMerat)
                 problems.Add($"{id} level {lv}: mode {r.C.PaidMode} merat cost {r.C.MeratCost}, the client's 1 and {wantMerat}");
         }

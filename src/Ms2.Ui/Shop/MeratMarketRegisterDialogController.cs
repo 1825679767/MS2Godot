@@ -196,7 +196,7 @@ public sealed class MeratMarketRegisterDialogController : ModalDialogController
         }
         else if (data.IsScoreItem)
         {
-            var (scoreMin, scoreMax) = MeratHeldProducts.ScoreSellPriceBounds(Model.Tables.Locale);
+            var (scoreMin, scoreMax) = MeratHeldProducts.ScoreSellPriceBounds(Model.Tables.ServerLocale);
             if (scoreMin > 0) min = scoreMin;
             if (scoreMax > 0) max = scoreMax;
         }

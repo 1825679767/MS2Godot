@@ -112,7 +112,7 @@ public class HouseDemolishDialogTests
 
     static IEnumerable<TestCaseData> Sets()
     {
-        yield return DataSets.Name == "kms" ? new TestCaseData("restore").SetName("Restore") : new TestCaseData("gms2").SetName("Gms2");
+        yield return DataSets.Name != "gms2" ? new TestCaseData("restore").SetName("Restore") : new TestCaseData("gms2").SetName("Gms2");
     }
 
     static string Text(UiHost h, string child) => h.Get(h.Child(child), "htmlText")?.ToString() ?? "";

@@ -398,8 +398,7 @@ public partial class LiveSession
                 PvpDialogMessageReceived?.Invoke(m);
                 break;
             case PvpTargetGuild g:
-                Guilds.TargetGuildId = g.GuildId;
-                Guilds.TargetGuildName = g.Name;
+                Guilds.AnswerTargetGuild(g.GuildId, g.Name);
                 if (LiveCheck) GD.Print($"live: pvp target guild {g.GuildId} {g.Name}");
                 PvpDialogMessageReceived?.Invoke(m);
                 break;

@@ -31,6 +31,10 @@ public partial class SetupScreen : Control
     System.Threading.Tasks.Task<Ms2.UiGen.UiGenerator.Result> uiBuild;
     volatile string uiPhase = "Checking the UI code";
     string shownPhase;
+    const string BuildingText = "Building the UI from your client's movies (first launch with this client)...";
+    // the texts of the client's files, read by the build's thread: the status lines are English until they are there
+    volatile System.Collections.Generic.Dictionary<string, string> uiWords;
+    System.Collections.Generic.Dictionary<string, string> shownWords;
     double uiFrac;
 
     public override void _Ready()
@@ -248,8 +252,9 @@ public partial class SetupScreen : Control
             backdrop = new StartupBackdrop(showProgress: true);
             AddChild(backdrop);
         }
-        backdrop.ShowProgress("Building the UI from your client's movies (first launch with this client)...", indeterminate: false);
+        backdrop.ShowProgress(BuildingText, indeterminate: false);
         shownPhase = null;
+        uiWords = shownWords = null;
         Ms2.Formats.Pack.PackSet packs = null;
         try { packs = Ms2.Formats.Pack.PackSet.Shared(data); DataCache.ReadTables(packs, GameOptions.StringLanguage); }
         catch (System.Exception e) { GD.PushWarning("client files: " + e.Message); }
@@ -258,16 +263,14 @@ public partial class SetupScreen : Control
         // through EngineCalls
         _ = UiCode.RootPath;
         _ = Precompiled.AssemblyDirs();
-        // the npc animation bake's threads: one per core but one, as many as the free memory holds (a bake holds its
-        // model's clips while it runs), read here with the nif spec (engine calls)
-        bool bakeNpcs = Settings.BakedNpcAnimation && packs != null;
         bool bakePcs = Settings.BakedRemoteAnimation && packs != null;
-        var spec = bakeNpcs || bakePcs ? ModelBuilder.SharedSpec(nif) : null;
+        var spec = bakePcs ? ModelBuilder.SharedSpec(nif) : null;
         var lampSpec = packs != null ? spec ?? ModelBuilder.SharedSpec(nif) : null;
-        int bakeThreads = BakeThreads(OS.GetMemoryInfo());
+        string language = GameOptions.StringLanguage;
         uiBuild = System.Threading.Tasks.Task.Run(() =>
         {
             void progress(string phase, double f) { uiPhase = phase; uiFrac = f; }
+            if (packs != null) uiWords = Ui.UiAssets.StringTable(packs, language);   // read here once for the whole UI, the status lines first
             Ms2.Formats.Cache.CacheStore.CheckBodies = setup || !UiCode.Built(data);
             try
             {
@@ -292,17 +295,9 @@ public partial class SetupScreen : Control
                     else if (Ui.PerfLog.On) EngineCalls.Print($"table cache: all current, checked in {sw.Elapsed.TotalMilliseconds:F0} ms");
                 }
                 catch (System.Exception e) { EngineCalls.Warn("table cache build failed: " + e.GetBaseException().Message); }
-            // the npc models' baked animation (Settings.BakedNpcAnimation), once per install: else each model's first
-            // spawn bakes it while the field plays
-            if (bakeNpcs)
-                try
-                {
-                    var rep = NpcBakes.BuildAll(packs, spec, bakeThreads, f => progress("Baking the npc animations", f));
-                    if (rep.Baked > 0 || rep.Failed > 0)
-                        EngineCalls.Print($"npc bakes built: {rep.Baked} models ({rep.Refused} refused, {rep.Failed} failed, {rep.Current} current), {rep.Bytes / 1048576.0:F0} MB in {rep.Seconds:F1} s on {rep.Threads} threads");
-                    else if (Ui.PerfLog.On) EngineCalls.Print($"npc bakes: all {rep.Current} current, checked in {rep.Seconds * 1000:F1} ms{(rep.Stamped ? " (stamp)" : "")}");
-                }
-                catch (System.Exception e) { EngineCalls.Warn("npc bake build failed: " + e.GetBaseException().Message); }
+            // what earlier versions baked of the npcs' animation
+            try { if (Ms2.Formats.Cache.OldNpcBakes.Remove(UiCode.RootPath) is > 0 and var n) EngineCalls.Print($"old npc animation bakes removed: {n} files"); }
+            catch (System.Exception e) when (e is System.IO.IOException or System.UnauthorizedAccessException) { EngineCalls.Warn("old npc animation bakes: " + e.Message); }
             // the other players' bodies' first bake (Settings.BakedRemoteAnimation), once per install: else a fresh install's
             // first field with other players bakes it while it plays
             if (bakePcs)
@@ -336,17 +331,6 @@ public partial class SetupScreen : Control
         SetProcess(true);
     }
 
-    /// <summary>The setup bake's worker threads: every core but one, at most one per 768 MB of the free memory
-    /// (<paramref name="mem"/>: OS.GetMemoryInfo; a bake holds its model's clips and frames while it runs, the biggest
-    /// bosses ~260 MB, the mean ~23 MB; the whole data peaked at 1.3 GB on 6 threads and 2.0-2.4 GB on 31, so the share
-    /// is wide), at least one.</summary>
-    internal static int BakeThreads(Godot.Collections.Dictionary mem)
-    {
-        long free = mem.TryGetValue("available", out var v) ? v.AsInt64() : -1;
-        int cores = System.Math.Max(1, System.Environment.ProcessorCount - 1);
-        return free <= 0 ? System.Math.Min(cores, 4) : (int)System.Math.Clamp(free / (768L << 20), 1, cores);
-    }
-
     public override void _Process(double delta)
     {
         if (uiBuild == null) return;
@@ -354,10 +338,12 @@ public partial class SetupScreen : Control
         {
             backdrop.SetProgress(uiFrac);
             string phase = uiPhase;
-            if (!ReferenceEquals(phase, shownPhase))
+            var words = uiWords;
+            if (!ReferenceEquals(phase, shownPhase) || !ReferenceEquals(words, shownWords))
             {
                 shownPhase = phase;
-                backdrop.SetPhase(phase + "...");
+                shownWords = words;
+                backdrop.SetPhase(phase == null ? Ms2.Formats.World.SetupTexts.Shown(BuildingText, words) : Ms2.Formats.World.SetupTexts.Shown(phase, words) + "...");
             }
             return;
         }

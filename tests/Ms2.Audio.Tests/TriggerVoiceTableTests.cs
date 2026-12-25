@@ -57,7 +57,7 @@ public class TriggerVoiceTableTests
 
         var dir = Path.Combine(DataSets.Dir(), "Sound");
         if (!File.Exists(Path.Combine(dir, "MS2Sound.fev"))) Assert.Ignore($"{variable} has no Sound/MS2Sound.fev");
-        var lib = new SoundLibrary(dir, voiceLanguage: AudioData.IsKr() ? 0 : 2);
+        var lib = new SoundLibrary(dir, voiceLanguage: DataSets.VoiceLanguage(dir));
         int tags = 0, asKey = 0, lengths = 0;
         foreach (var k in t.Keys.Except(none))
         {
@@ -91,7 +91,7 @@ public class TriggerVoiceEventTests
     {
         var dir = Path.Combine(DataSets.Dir(), "Sound");
         if (!File.Exists(Path.Combine(dir, "MS2Sound.fev"))) Assert.Ignore($"{variable} has no Sound/MS2Sound.fev");
-        var lib = new SoundLibrary(dir, voiceLanguage: AudioData.IsKr() ? 0 : 2);
+        var lib = new SoundLibrary(dir, voiceLanguage: DataSets.VoiceLanguage(dir));
         var ev = lib.Fev.FindEvent(SoundLibrary.TriggerVoiceEvent, SoundLibrary.TriggerVoiceGroup);
         Assert.That(ev, Is.Not.Null);
         Assert.That(ev.Is3D, Is.False, "the trigger voice event is 2D (its mode has FMOD_2D)");

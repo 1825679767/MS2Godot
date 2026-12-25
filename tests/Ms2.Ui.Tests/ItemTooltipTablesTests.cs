@@ -17,13 +17,13 @@ namespace Ms2.Ui.Tests;
 [DataFixture]
 public class ItemTooltipTablesTests
 {
-    static readonly string[] Languages = { "en", "kr" };   // GameStrings.Languages of "en"
+    static string[] LanguagesOf(PackSet packs) => GameStrings.WithOwnFolder(packs, new[] { "en", "kr" });   // GameStrings.Languages of "en"
 
     // the parse GameTables.ItemDescription did before the table (XDocument per language file)
     static Dictionary<int, Dictionary<string, string>> OldItemDescriptions(PackSet packs)
     {
         var built = new Dictionary<int, Dictionary<string, string>>();
-        foreach (var lang in Languages)
+        foreach (var lang in LanguagesOf(packs))
         {
             string entry = $"string/{lang}/koritemdescription.xml";
             if (!packs.Exists("Xml", entry)) continue;
@@ -47,7 +47,7 @@ public class ItemTooltipTablesTests
     {
         var packs = new PackSet(DataSets.Dir());
         var old = OldItemDescriptions(packs);
-        var table = ItemDescriptionTable.Parse(packs, Languages);
+        var table = ItemDescriptionTable.Parse(packs, LanguagesOf(packs));
         Assert.That(old, Is.Not.Empty);
         Assert.That(table.Count, Is.EqualTo(old.Count));
         Assert.That(table.Ids, Is.EquivalentTo(old.Keys));

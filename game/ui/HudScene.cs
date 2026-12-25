@@ -191,7 +191,7 @@ public partial class HudScene : Node, IUiStageHost
         PreparePartyArt();
         PrepareQuestGuideArt();
 
-        xblock = World.FieldContents.PendingXBlock ?? ArgField() ?? Field.StartField;   // as Field picks it; the field scene consumes the move
+        xblock = World.FieldContents.PendingXBlock ?? ArgField() ?? Field.StartFieldOf(assets.Packs);   // as Field picks it; the field scene consumes the move
         xblockFieldId = XblockFieldId();
         worldMapTrail.Entered(xblockFieldId, null);
         ApplyPlayerScale();          // before the field's load builds its loading screen
@@ -717,6 +717,8 @@ public partial class HudScene : Node, IUiStageHost
         RelayoutPhoneCommunity();
         RelayoutPhoneCommunityQuery();
         RelayoutPhoneMail();
+        RelayoutPhoneGuild();
+        RelayoutPhoneGuildHouse();
         RelayoutPhoneMarket();
         RelayoutPhoneTrade();
         RelayoutPhonePartySearch();
@@ -6468,6 +6470,7 @@ public partial class HudScene : Node, IUiStageHost
             ItemTab = id => live?.Inventory?.TabOfItem(id) ?? -1,
             InventoryTabName = InventoryTabName,
             Categories = UgcItemCategories,
+            RegionCn = GameOptions.RegionCn,
             EditItem = editItem,
             SendItemUpload = Ugc().SendItemUpload,   // CUgcManager::SendItemUpload (@0x141881b90, ugcmanager_4.cpp:1110)
             AddGuideTrigger = t => Ms2.Ui.Guide.GuideManager.Current?.AddTrigger(t, 0, 0),
@@ -7072,6 +7075,8 @@ public partial class HudScene : Node, IUiStageHost
         if (enchantArt == null && enchantArtStarted == null) PrepareEnchantArt();
         PrepareStoreArt();
         PrepareMailArt();
+        PrepareGuildArt();
+        PrepareGuildHouseArt();
         PrepareMarketArt();
         PrepareTradeArt();
         PreparePartySearchArt();
@@ -8397,6 +8402,7 @@ public partial class HudScene : Node, IUiStageHost
         if (AchieveOpen) achieve.Process();  // UIAchieveDialog::vfunc_15: the trophies a packet named
         StoreTick();                         // UIStoreDialog::vfunc_15
         MailSendTick();
+        PhoneGuildTick();
         MailTick();                          // FUN_1408e48f0 and UIMailListDialog::vfunc_15
         RevivalTick();                       // UIRevivalDialog::vfunc_72 and its open on the own death
         SurvivalGameTick();                  // UISurvivalKillLogDialog::vfunc_72

@@ -36,7 +36,7 @@ public sealed class MailAttachment {
 /// </summary>
 public sealed record MailAd(int ItemId, int Value1c, int Rarity, int Value24, long Value28, long Price, long SalePrice) {
     public static MailAd Read(ByteReader r) =>
-        new(r.ReadInt(), r.ReadInt(), r.ReadInt(), r.ReadInt(), r.ReadLong(), r.ReadLong(), r.ReadLong());
+        new(ItemReader.Name(r.ReadInt()), r.ReadInt(), r.ReadInt(), r.ReadInt(), r.ReadLong(), r.ReadLong(), r.ReadLong());
 }
 
 /// <summary>Unk_MailTimeRange (mailattachitem.cpp:190): i64 begin, i64 claim time; a money amount that waits while claim is 0.</summary>

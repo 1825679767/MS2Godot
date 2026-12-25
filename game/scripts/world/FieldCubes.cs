@@ -133,6 +133,8 @@ public sealed partial class FieldCubes : Node
         // KFM actor's root under the Y-up actor parent, which turns about +Y (MS2 +Z there)
         public float Rotation;
         public Transform3D Xf;
+        // the z rotation drawn now, and the size against its own scale (Scales)
+        public float Degrees, Size = 1f;
         public bool YUp;
         // the UGC look (CubeLooks.KeyOf) and the copy of its cubeTextureName mesh (CUgcManager::FUN_1418873c0)
         public string LookKey;
@@ -171,6 +173,11 @@ public sealed partial class FieldCubes : Node
     readonly CubeTurns turns = new();
     System.Func<int, float, bool> applyTurn;
 
+    /// <summary>CCubeMotionManager's scale map, which the build mode's craft fills (<see cref="CubeCraftState.Scales"/>); advanced
+    /// in _Process.</summary>
+    public CubeScales Scales { get; } = new();
+    System.Action<int, float> applyScale;
+
     /// <summary>CCubeMotionManager::FUN_14115b500 (@0x14115b500, cubemotionmanager.cpp:284-287): a rotation tween is in
     /// flight for the cube at <paramref name="key"/>.</summary>
     public bool IsTurning(int key) => turns.TryAt(key, out _);
@@ -182,12 +189,12 @@ public sealed partial class FieldCubes : Node
     /// <summary>The cubes' draw parent (under the field's World: MS2 axes).</summary>
     public Node3D Root => parent;
 
-    static readonly Basis Zero = new(Vector3.Zero, Vector3.Zero, Vector3.Zero);
-
     public FieldCubes(FieldBuilder fb, CubeCellMap cells, FlatLibrary flats, Func<int, Ms2.Ui.Items.ItemData> itemOf)
     {
         Name = "FieldCubes";
         this.fb = fb; this.cells = cells; this.flats = flats; this.itemOf = itemOf;
+        Scales.BaseOf = key => !placed.ContainsKey(key) && this.fb.MapCubes.TryGetValue(key, out var c) ? (float)c.Entity.Scale : 1f;
+        Scales.Started = UpdateAnimatedProcess;
         parent = new Node3D { Name = "Cubes" };
         fb.World.AddChild(parent);
     }
@@ -235,6 +242,7 @@ public sealed partial class FieldCubes : Node
         Net.ProfileImageService.Looks.Ready -= OnLookReady;
         ClearSets();   // the field's clear stops the set and house effects (:5519-5530)
         turns.Clear();
+        Scales.Clear();
         DetachAnimatedTracker();
         DetachPlan();
     }
@@ -251,8 +259,8 @@ public sealed partial class FieldCubes : Node
     {
         switch (c.Kind)
         {
-            case CubeChangeKind.Placed: Add(c.Key, c.Item, c.Rotation); NodeChanged?.Invoke(c.Key); break;
-            case CubeChangeKind.Removed: PlayRemove(c.Key); Remove(c.Key); NodeChanged?.Invoke(c.Key); break;
+            case CubeChangeKind.Placed: Scales.Remove(c.Key); Add(c.Key, c.Item, c.Rotation); NodeChanged?.Invoke(c.Key); break;
+            case CubeChangeKind.Removed: PlayRemove(c.Key); Scales.Remove(c.Key); Remove(c.Key); NodeChanged?.Invoke(c.Key); break;
             case CubeChangeKind.Rotated:
                 // the same entity turns (FUN_1410c2840): an out-of-area cube stays hidden and out of collision. The draw
                 // turns from its z rotation now to the new one in 200 ms (AddRotate, CubeTurns); the collision takes the
@@ -283,6 +291,7 @@ public sealed partial class FieldCubes : Node
                         now.Colliding = colliding;
                         if (now.Generated) now.StateGroup = stateGroup;
                         ApplyPlaced(now);
+                        SizeAt(c.Key, Scales.FactorOf(c.Key));   // the same entity keeps its scale
                         if (from != c.Rotation)
                         {
                             turns.Add(c.Key, from, c.Rotation, CubeCellMap.RotateMilliseconds);
@@ -294,7 +303,7 @@ public sealed partial class FieldCubes : Node
                     if (kept == null || !placed.ContainsKey(c.Key)) NodeChanged?.Invoke(c.Key);
                 }
                 break;
-            case CubeChangeKind.MapRemoved: SetMapCube(c.Key, taken: true); break;
+            case CubeChangeKind.MapRemoved: Scales.Remove(c.Key); SetMapCube(c.Key, taken: true); break;
             case CubeChangeKind.MapRestored: SetMapCube(c.Key, taken: false); break;
             case CubeChangeKind.Away: SetAway(c.Key, true); break;
             case CubeChangeKind.Back: SetAway(c.Key, false); break;
@@ -433,7 +442,7 @@ public sealed partial class FieldCubes : Node
             }
         }
         if (p.Node == null && !generate) { NoModel++; return; }
-        p.Rotation = rotation;
+        p.Rotation = p.Degrees = rotation;
         if (p.Node != null)
         {
             p.Xf = p.Node.Transform;
@@ -477,9 +486,10 @@ public sealed partial class FieldCubes : Node
     // a turn in flight: the node at its base transform turned by the z rotation's difference from the one it was made with
     void TurnTo(Placed p, float degrees)
     {
+        p.Degrees = degrees;
         if (p.Node == null) return;
         var turn = new Basis(p.YUp ? Vector3.Up : Vector3.Back, Mathf.DegToRad(degrees - p.Rotation));
-        p.Node.Transform = new Transform3D(turn * p.Xf.Basis, p.Xf.Origin);
+        p.Node.Transform = new Transform3D((turn * p.Xf.Basis).Scaled(new Vector3(p.Size, p.Size, p.Size)), p.Xf.Origin);
         if (p.Sorted != null && Sort != null)
             foreach (var o in p.Sorted) Sort.Moved(o);
     }
@@ -490,6 +500,25 @@ public sealed partial class FieldCubes : Node
         if (!placed.TryGetValue(key, out var p)) return false;
         TurnTo(p, degrees);
         return true;
+    }
+
+    // CubeScales' apply: the cube, placed or the map's, drawn that much of its own size about its origin; the collision stays
+    void SizeAt(int key, float size)
+    {
+        if (placed.TryGetValue(key, out var p))
+        {
+            if (p.Size == size) return;
+            p.Size = size;
+            TurnTo(p, p.Degrees);
+        }
+        else if (!folded.Contains(key) && fb.MapCubes.TryGetValue(key, out var c)) DrawMap(c, size);
+    }
+
+    static void DrawMap(FieldBuilder.MapCube c, float size)
+    {
+        var scale = new Vector3(size, size, size);
+        foreach (var (mm, at, xf) in c.Draws)
+            InstanceRows.SetTransform(mm, at, size == 1f ? xf : new Transform3D(xf.Basis.Scaled(scale), xf.Origin));
     }
 
     // drawn when the area shows it and it is not away; in collision when the area keeps it and the away does not take it:
@@ -784,7 +813,7 @@ public sealed partial class FieldCubes : Node
         // cube's whole node (FUN_1410caf20, cubemapinformationservice_3.cpp:3135-3160)
         if (draw ? folded.Remove(key) : folded.Add(key))
         {
-            foreach (var (mm, at, xf) in c.Draws) InstanceRows.SetTransform(mm, at, draw ? xf : new Transform3D(Zero, xf.Origin));
+            DrawMap(c, draw ? Scales.FactorOf(key) : 0f);
             Props?.SetAway(c.Entity, !draw);
             if (Particles != null && Particles.TryGetValue(c.Entity, out var fx)) FieldEffects.Show(fx, draw);
         }
@@ -850,6 +879,9 @@ public sealed partial class FieldCubes : Node
     public bool MapAway(int key) => mapAway.Contains(key);
     /// <summary>For the scene check: the map cube at <paramref name="key"/> is drawn (its instances not folded).</summary>
     public bool MapDrawn(int key) => !folded.Contains(key);
+
+    /// <summary>For the scene check: the instances of the map cube at <paramref name="key"/> with the transform the build gave them.</summary>
+    public IReadOnlyList<(MultiMesh Mm, int Index, Transform3D Xf)> MapCubeDraws(int key) => fb.MapCubes.TryGetValue(key, out var c) ? c.Draws : null;
     /// <summary>For the scene check: the map cube at <paramref name="key"/> collides (its shapes not disabled).</summary>
     public bool MapColliding(int key) => !shapesOff.Contains(key);
 

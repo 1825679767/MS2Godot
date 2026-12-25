@@ -58,6 +58,7 @@ public class LoopingEventOwnerSweepTests
     {
         ["MS2_DATA"] = (289, 36, 36),
         ["MS2_GMS2_DATA"] = (289, 36, 36),
+        ["MS2_CMS2_DATA"] = (289, 36, 36),
     };
 
     static readonly Regex FileRef = new("([A-Za-z_][\\w.]*)\\s*=\\s*\"([^\"<>]{1,300}\\.xml)\"", RegexOptions.Compiled | RegexOptions.IgnoreCase);
@@ -116,7 +117,7 @@ public class LoopingEventOwnerSweepTests
         var soundDir = Path.Combine(d, "Sound");
         if (!File.Exists(Path.Combine(soundDir, "MS2Sound.fev"))) Assert.Ignore($"no Sound/MS2Sound.fev under {DataSets.Var}");
         var packs = AudioData.Packs(d);
-        var fev = new SoundLibrary(soundDir, AudioData.IsKr(packs) ? 0 : 2).Fev;
+        var fev = new SoundLibrary(soundDir, DataSets.VoiceLanguage(soundDir)).Fev;
 
         var owners = new Dictionary<FevEvent, SortedSet<string>>(ReferenceEqualityComparer.Instance);
         foreach (var ev in fev.AllEvents)

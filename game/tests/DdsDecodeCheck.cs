@@ -30,9 +30,8 @@ public partial class DdsDecodeCheck : Node
         {
             var packs = PackSet.Shared(Settings.DataDir);
             var root = Path.GetFullPath(Settings.DataDir);
-            foreach (var m2d in Directory.EnumerateFiles(root, "*.m2d", SearchOption.AllDirectories).Order(StringComparer.Ordinal))
+            foreach (var archive in PackIndex.Archives(root))
             {
-                var archive = Path.GetRelativePath(root, m2d)[..^4].Replace('\\', '/');
                 foreach (var name in packs.List(archive).Where(n => n.EndsWith(".dds", StringComparison.OrdinalIgnoreCase)))
                 {
                     files++;

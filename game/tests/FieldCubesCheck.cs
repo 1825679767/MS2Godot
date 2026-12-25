@@ -175,6 +175,33 @@ public partial class FieldCubesCheck : Node3D
             var b = cubes?.NodeAt(on)?.Transform.Basis ?? Basis.Identity;
             Expect(Mathf.Abs(b.X.X) < 0.01f && b.X.Y < -0.99f, $"0 -> 270 settles at 270 deg (basis x {b.X})");
         }));
+        // the build mode's mark on the cube it points at (CCubeMotionManager::AddScale, cubecraft_2.cpp:896-913), Chinese files only
+        float halfWay = 0f, turnedSize = 0f, mapSize = 0f;
+        steps.Add(("scale of the pointed cube", () =>
+        {
+            if (cubes == null) return;
+            cubes.Scales.Add(on, 0.95f);
+            cubes.Scales.Add(floor, 0.95f);
+            cubes._Process(0.1);
+            halfWay = SizeOf(on);
+            cubes._Process(0.1);
+            cells.Rotate(on, 180);
+            cubes._Process(0.2);
+            turnedSize = SizeOf(on);
+            mapSize = MapSizeOf(floor);
+            cubes.Scales.Add(on, 1f);
+            cubes.Scales.Add(floor, 1f);
+            cubes._Process(0.2);
+            cells.Rotate(on, 270);
+            cubes._Process(0.2);
+        }, () =>
+        {
+            Expect(halfWay is > 0.95f and < 0.96f, $"the placed cube shrinks over 200 ms (size {halfWay} at 100 ms)");
+            Expect(Mathf.Abs(turnedSize - 0.95f) < 1e-3f, $"a turn keeps the size (size {turnedSize})");
+            Expect(Mathf.Abs(mapSize - 0.95f) < 1e-3f, $"the map's cube shrinks too (size {mapSize})");
+            Expect(Mathf.Abs(SizeOf(on) - 1f) < 1e-3f && Mathf.Abs(MapSizeOf(floor) - 1f) < 1e-3f, $"both back at their size ({SizeOf(on)}, {MapSizeOf(floor)})");
+            Expect(cubes?.Scales.Count == 0, "no scale left in flight");
+        }));
         steps.Add(("nif", () => cells.Place(nif, Item(NifItem), Exists, 0), () =>
         {
             var body = cubes?.BodyAt(nif);
@@ -579,6 +606,16 @@ public partial class FieldCubesCheck : Node3D
 
     /// <summary>The map cube's first draw instance has a basis (drawn) or a folded one (hidden); null without draws.</summary>
     // the map cube is indexed with draws and FieldCubes has not folded them (a MultiMesh instance is not read back headless)
+    float SizeOf(int key) => cubes?.NodeAt(key)?.Transform.Basis.X.Length() ?? 0f;
+
+    // the first instance of the map's cube against the size the build gave it
+    float MapSizeOf(int key)
+    {
+        if (cubes?.MapCubeDraws(key) is not { Count: > 0 } draws) return 0f;
+        var (mm, at, xf) = draws[0];
+        return InstanceRows.Transform(mm, at).Basis.X.Length() / xf.Basis.X.Length();
+    }
+
     bool? MapDrawn(int key)
     {
         if (!fb.MapCubes.TryGetValue(key, out var c) || c.Draws.Count == 0) return null;

@@ -90,7 +90,7 @@ public class SoundCategorySweepTests
         // the GMS2 data has the English voice banks only (voice 2), the KMS data the Korean ones (voice 0); pick by the banks the
         // data holds, not by the DataSets.Var's name (the GMS2 gate runs the MS2_DATA case on GMS2 data)
         string sound = Path.Combine(d, "Sound");
-        var lib = new SoundLibrary(sound, File.Exists(Path.Combine(sound, "MS2Sound_Voice_Kor_def.fsb")) ? 0 : 2);
+        var lib = new SoundLibrary(sound, DataSets.VoiceLanguage(sound));
         int checkedCount = 0;
         // per top-level category, the first event whose sound is in this data's banks
         foreach (var g in lib.Fev.AllEvents.Where(e => e.Defs.Length > 0).GroupBy(e => e.Category.Split('/')[0]))
@@ -116,7 +116,7 @@ public class SoundCategorySweepTests
     public void ResolvedClipsCarryTheCombatFlag()
     {
         string sound = Path.Combine(DataSets.Dir(), "Sound");
-        var lib = new SoundLibrary(sound, File.Exists(Path.Combine(sound, "MS2Sound_Voice_Kor_def.fsb")) ? 0 : 2);
+        var lib = new SoundLibrary(sound, DataSets.VoiceLanguage(sound));
         var seen = new List<string>();
         foreach (var (top, combat) in new[] { ("Skill", true), ("Attack", true), ("Mob", true), ("Item", false), ("Object", false) })
             foreach (var ev in lib.Fev.AllEvents.Where(e => e.Defs.Length > 0 && TopGroup(e.Group) == top).Take(200))

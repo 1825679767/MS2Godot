@@ -14,7 +14,7 @@ public sealed record ItemBoxResult(int ItemId, int Opened, int Result) {
     public const int ResultOpened = 2, ResultFailed = 3, ResultInventoryFull = 4;
 
     public static ItemBoxResult Read(ByteReader r) {
-        var m = new ItemBoxResult(r.ReadInt(), r.ReadInt(), (ushort) r.ReadShort());
+        var m = new ItemBoxResult(ItemReader.Name(r.ReadInt()), r.ReadInt(), (ushort) r.ReadShort());
         r.ExpectEnd("ItemBox");
         return m;
     }

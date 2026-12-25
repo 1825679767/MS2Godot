@@ -26,7 +26,8 @@ namespace Ms2Godot.Tests;
 /// picture cannot hold the turned mask of a slot's cooldown clock (the windows draw its disc themselves) nor a polygon; the only
 /// polygons are areas nobody sees, masks (m_mask), whose cutting the windows do themselves, and the chat's strike line (m_strike), drawn by the canvas.
 /// The npc talk's rewards have masks too: the window draws parts of those symbols only, and the parts it asks for are whole (above).
-/// The main bar has more of both, all in <see cref="BarAreas"/>, and a second clock, the gauge of a slot's charges.
+/// The main bar has more of both, all in <see cref="BarAreas"/>, and a second clock, the gauge of a slot's charges. The guild window has
+/// the clock of a skill that runs and the bar of its donation box (<see cref="GuildAreas"/>).
 /// Two boxes of the quest tracker's rows that never show are left out.</item>
 /// </list>
 /// Data sets: MS2_DATA, or the folders of MS2_CENSUS_DATA (separated by ':'). Quits with 0 when all hold, else 1.
@@ -65,6 +66,8 @@ public partial class NativePictureCensusCheck : Node
         Walk(set, assets, QuestCanvas.Movie, QuestCanvas.Ask, typeof(QuestCanvas), typeof(NativeWindowCanvas));
         Walk(set, assets, CommunityCanvas.Movie, CommunityCanvas.Ask, typeof(CommunityCanvas), typeof(NativeWindowCanvas));
         Walk(set, assets, CommunityQueryCanvas.Movie, CommunityQueryCanvas.Ask, typeof(CommunityQueryCanvas), typeof(NativeWindowCanvas));
+        Walk(set, assets, GuildCanvas.Movie, GuildCanvas.Ask, typeof(GuildCanvas), typeof(GuildCanvasBase), typeof(NativeWindowCanvas));
+        Walk(set, assets, GuildHouseCanvas.Movie, GuildHouseCanvas.Ask, typeof(GuildHouseCanvas), typeof(GuildCanvasBase), typeof(NativeWindowCanvas));
         Walk(set, assets, MailCanvas.Movie, MailCanvas.Ask, typeof(MailCanvas), typeof(NativeWindowCanvas));
         Walk(set, assets, MailSendCanvas.Movie, MailSendCanvas.Ask, typeof(MailSendCanvas), typeof(NativeWindowCanvas));
         Walk(set, assets, TradeCanvas.Movie, TradeCanvas.Ask, typeof(TradeCanvas), typeof(NativeWindowCanvas));
@@ -101,7 +104,8 @@ public partial class NativePictureCensusCheck : Node
     /// <summary>Whether the symbol is a slot's cooldown clock or the gauge of its charges, or has one somewhere inside.</summary>
     static bool HoldsClock(NativeArt layouts, string movie, string symbol)
     {
-        if (symbol.EndsWith("/m_cooldown", StringComparison.Ordinal) || symbol.EndsWith("/m_recharge/m_gauge", StringComparison.Ordinal)) return true;
+        if (symbol.EndsWith("/m_cooldown", StringComparison.Ordinal) || symbol.EndsWith("/m_recharge/m_gauge", StringComparison.Ordinal)
+            || movie == GuildCanvas.Movie && symbol.EndsWith("/m_icon/m_duration", StringComparison.Ordinal)) return true;
         return layouts.Find(movie, symbol) is { } f && f.Scope.Symbol(f.Id)?["timeline"]?["children"] is JsonArray children
             && children.Select(c => (string)c["name"]).Where(n => !string.IsNullOrEmpty(n)).Distinct().Any(n => HoldsClock(layouts, movie, symbol + "/" + n));
     }
@@ -110,7 +114,7 @@ public partial class NativePictureCensusCheck : Node
     /// chat channel's old price, which the canvas draws as a plain bar.</summary>
     static bool OnlyAnArea(NativePictures pics, string movie, string symbol, int frame)
     {
-        var areas = movie == MainInfoCanvas.Movie ? BarAreas : Areas;
+        var areas = movie == MainInfoCanvas.Movie ? BarAreas : movie == GuildCanvas.Movie || movie == GuildHouseCanvas.Movie ? GuildAreas : Areas;
         return Array.IndexOf(areas, symbol[(symbol.LastIndexOf('/') + 1)..]) >= 0
             || !pics.Part(symbol, "seen", (name, _) => Array.IndexOf(areas, name) < 0, frame, Transform2D.Identity, nested: frame).Left.Contains("polygon");
     }
@@ -123,6 +127,10 @@ public partial class NativePictureCensusCheck : Node
     /// <summary>The main bar's: the areas of the HP and the SP half, whose alpha is 0 (the export gives them these names), and the
     /// mount's bars, with a mask for the trailing part and a black ground that the bar itself covers.</summary>
     static readonly string[] BarAreas = { "m_mask", "__id1_", "__id2_", "m_rideeHP", "m_rideeSP", "m_gage", "m_leadmask" };
+
+    /// <summary>The guild window's: the mask of the picture viewer, and the bar of the donation box with its ground and its full part, which
+    /// the canvas draws as plain bars.</summary>
+    static readonly string[] GuildAreas = { "hitarea", "m_hitarea", "m_mask", "m_imgaeMask", "m_slider", "track", "m_statusBar" };
 
     void Walk(string set, UiAssets assets, string movie, Action<NativePictures> ask, params Type[] naming)
     {
@@ -139,7 +147,7 @@ public partial class NativePictureCensusCheck : Node
             foreach (var f in type.GetFields(BindingFlags.Static | BindingFlags.Public | BindingFlags.NonPublic))
                 if (f.FieldType == typeof(string) && f.GetValue(null) is string name && name.Length > 2 && !IsColour(name) && art.Pictures.Has(name)) symbols.Add(name);
 
-        if (movie is "uiinventorydialog" or CharacterCanvas.Movie or StoreCanvas.BankMovie or StoreCanvas.CubeMovie or ShopCanvas.Movie or EnchantCanvas.Movie or BlackMarketCanvas.Movie or QuestCanvas.Movie or MailCanvas.Movie or TradeCanvas.Movie or PartySearchCanvas.Movie)
+        if (movie is "uiinventorydialog" or CharacterCanvas.Movie or StoreCanvas.BankMovie or StoreCanvas.CubeMovie or ShopCanvas.Movie or EnchantCanvas.Movie or BlackMarketCanvas.Movie or QuestCanvas.Movie or MailCanvas.Movie or GuildCanvas.Movie or TradeCanvas.Movie or PartySearchCanvas.Movie)
             foreach (string name in BagSlotLook.Symbols) if (!art.Pictures.Has(name)) fails.Add($"{at}: no slot picture {name}");
 
         var layouts = new NativeArt(assets);

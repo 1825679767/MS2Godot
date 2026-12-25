@@ -63,13 +63,11 @@ public class NifPrimitiveCensusTests
         var dir = DataSets.Dir();
         using var packs = new PackSet(dir);
         var spec = new NifSpec(NifEnv.NifXml());
-        var root = Path.GetFullPath(dir);
         var lines = new Dictionary<string, int>(StringComparer.Ordinal);
         var other = new List<string>();
         int nifs = 0, unreadable = 0;
-        foreach (var m2d in Directory.EnumerateFiles(Path.Combine(root, "Resource"), "*.m2d", SearchOption.AllDirectories))
+        foreach (var archive in PackIndex.Archives(dir).Where(a => a.StartsWith("Resource/", StringComparison.OrdinalIgnoreCase)))
         {
-            var archive = Path.GetRelativePath(root, m2d)[..^4].Replace('\\', '/');
             foreach (var name in packs.List(archive).Where(n => n.EndsWith(".nif", StringComparison.OrdinalIgnoreCase)))
             {
                 if ($"{archive}/{name}" == Unreadable)

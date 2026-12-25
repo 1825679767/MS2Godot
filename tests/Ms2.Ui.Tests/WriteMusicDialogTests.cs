@@ -30,7 +30,7 @@ public class WriteMusicDialogTests
 
     static IEnumerable<TestCaseData> Sets()
     {
-        yield return DataSets.Name == "kms" ? new TestCaseData("restore").SetName("Restore") : new TestCaseData("gms2").SetName("Gms2");
+        yield return DataSets.Name != "gms2" ? new TestCaseData("restore").SetName("Restore") : new TestCaseData("gms2").SetName("Gms2");
     }
 
     // ---- the parser (no data) ----------------------------------------------------------------------------------------
@@ -739,7 +739,7 @@ public class WriteMusicDialogTests
         var flash = Ms2.Formats.World.GameStrings.FlashTable(packs, "en", LobbyFeatures.LocaleOf(packs));
         r.Host.Player.Translate = k => flash.GetValueOrDefault(k, k);
         var names = Enumerable.Range(0, WriteMusicDialogController.MaxTabs).Select(tab => flash["$s_writemusic_tab_" + tab]).ToArray();
-        Assert.That(names.Take(3), Is.EqualTo(new[] { "Melody", "Harmony A", "Harmony B" }));
+        if (DataSets.Name != "cms2") Assert.That(names.Take(3), Is.EqualTo(new[] { "Melody", "Harmony A", "Harmony B" }));
         for (int tab = 0; tab < names.Length; tab++)
             Assert.That(r.C.NoteTooltip(tab, 60), Does.Contain(">" + names[tab] + "<"), $"tab {tab}");
     }

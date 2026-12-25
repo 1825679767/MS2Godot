@@ -321,7 +321,14 @@ public class PartyNoticesTests
         var featureOff = FeatureOffCommonKeys(keys);
         var missing = ids.Where(i => string.IsNullOrEmpty(Tables().Common(i))).Select(i => "0x" + i.ToString("x"))
             .Concat(keys.Where(k => string.IsNullOrEmpty(Tables().Common(k)) && !featureOff.Contains(k)));
-        Assert.That(missing, Is.Empty, "common strings the party notices read");
+        // the Chinese stringcommon.xml has no rows for these; the client then shows an empty line
+        string[] none = DataSets.Name != "cms2" ? Array.Empty<string>() : new[]
+        {
+            "s_party_err_dungeon_match_another", "s_party_err_isNotChief", "s_party_err_hasOfflineUser", "s_party_err_inside_survival", "s_party_err_another_matching",
+            "s_party_err_survival_has_solo_register", "s_maple_survival_error_squad_register_over_count", "s_maple_survival_squad_register_squad",
+            "s_maple_survival_squad_unregister_squad",
+        };
+        Assert.That(missing, Is.EquivalentTo(none), "common strings the party notices read");
     }
 
     /// <summary>The keys of <paramref name="keys"/> that have stringcommon rows in the languages the tables read, none of them available.</summary>
@@ -330,7 +337,7 @@ public class PartyNoticesTests
         var wanted = keys.ToHashSet();
         var seen = new HashSet<string>();
         var available = new HashSet<string>();
-        foreach (var lang in new[] { "en", "kr" })
+        foreach (var lang in new[] { "en", "kr", "cn" })
         {
             var path = "string/" + lang + "/stringcommon.xml";
             if (!packs.Exists("Xml", path)) continue;

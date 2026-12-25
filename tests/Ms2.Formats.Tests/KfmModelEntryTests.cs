@@ -17,6 +17,13 @@ public class KfmModelEntryTests
 {
     const string NpcArchive = "Resource/Model/Npc";
 
+    static readonly string[] MissingCn =
+    {
+        "02020026_m_stonerak", "02020027_m_halstonerak", "02020028_m_spokrak", "02020066_l_stumpaxe", "02020067_m_stump", "02020151_m_stumpgreen",
+        "02020152_m_stumpblue", "02020153_m_stumpdarkbrown", "21000236_m_bearpandaminibamboo", "21000239_m_bearbabypanda",
+        "21000764_m_sewagetriosmallbluegreen", "22000024_n_bearpandabigbamboo",
+    };
+
     [Test, GameData]
     public void TheRobotKfmReadsItsNif()
     {
@@ -54,6 +61,9 @@ public class KfmModelEntryTests
         TestContext.Out.WriteLine($"{DataSets.Var}: {kfms.Count} npc kfms, {bad.Count} throw, {noNif.Count} name a nif the archive lacks: " + string.Join(", ", noNif));
         Assert.That(kfms.Count, Is.GreaterThan(1000), "the npc archive holds few KFMs: the data changed");
         Assert.That(bad, Is.Empty, string.Join("\n", bad.Take(30)));
+        // twelve KFMs of the Chinese data name a nif the data does not hold
+        if (DataSets.Name == "cms2")
+            noNif.RemoveAll(n => MissingCn.Any(k => n.Contains(k, StringComparison.OrdinalIgnoreCase)));
         Assert.That(noNif, Is.Empty, "a KFM's nif is not where it names it");
     }
 

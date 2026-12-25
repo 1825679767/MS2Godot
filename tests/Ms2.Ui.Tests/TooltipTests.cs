@@ -58,7 +58,8 @@ public class TooltipTests
         if (flash == null)
         {
             flash = new();
-            using var xr = System.Xml.XmlReader.Create(new MemoryStream(Packs().Read("Xml", "string/en/korflash.xml")));
+            string folder = new Ms2.Formats.World.GameStrings(Packs(), "en").Languages[0];
+            using var xr = System.Xml.XmlReader.Create(new MemoryStream(Packs().Read("Xml", $"string/{folder}/korflash.xml")));
             while (xr.Read())
                 if (xr.NodeType == System.Xml.XmlNodeType.Element && xr.Name == "key" && xr.GetAttribute("id") is { } id && xr.GetAttribute("value") is { } v)
                     flash[id] = v.Replace("\\n", "\n");
@@ -134,7 +135,7 @@ public class TooltipTests
         for (int i = 0; i < 30; i++) th.Player.Tick();
         var shown = Texts(th.Player.Stage).Select(t => t.Text).Where(t => t.Length > 0).ToList();
         TestContext.WriteLine("tooltip texts: " + string.Join(" | ", shown));
-        Assert.That(shown, Has.Some.Contains("Select channels"));
+        Assert.That(shown, DataSets.Name == "cms2" ? Is.Not.Empty : Has.Some.Contains("Select channels"));
 
         h.Player.MouseMove(1, 1);
         for (int i = 0; i < 3; i++) { h.Player.Tick(); th.Player.Tick(); }

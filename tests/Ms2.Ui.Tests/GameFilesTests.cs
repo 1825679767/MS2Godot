@@ -13,7 +13,7 @@ namespace Ms2.Ui.Tests;
 [TestFixture]
 public class GameFilesTests
 {
-    const string Korean = "/games/kms/Data", Global = "/games/gms/Data";
+    const string Korean = "/games/kms/Data", Global = "/games/gms/Data", Chinese = "/games/cms/Data";
     string dir;
     string StorePath => Path.Combine(dir, ServerList.DefaultFileName);
 
@@ -26,10 +26,10 @@ public class GameFilesTests
     {
         public ServerBrowser B;
         public readonly List<string> Done = new();
-        public readonly Dictionary<string, FolderAnswer> Folders = new() { [Korean] = new(null, ServerKind.Korean), [Global] = new(null, ServerKind.Global) };
+        public readonly Dictionary<string, FolderAnswer> Folders = new() { [Korean] = new(null, ServerKind.Korean), [Global] = new(null, ServerKind.Global), [Chinese] = new(null, ServerKind.Chinese) };
         public Dictionary<string, TaskCompletionSource<FolderAnswer>> Waiting;
         public bool Streaming;
-        public string Loaded = Korean;
+        public string Loaded = Korean, Common = Korean;
         public RestartAnswer Restart = RestartAnswer.Goes;
         public bool Ends = true;
     }
@@ -51,11 +51,11 @@ public class GameFilesTests
         var p = new Page();
         p.B = new ServerBrowser(ServerList.Load(StorePath), StorePath)
         {
-            Text = k => k is LaunchText.FilesOf or LaunchText.Restarting or LaunchText.AskClose or LaunchText.AskGlobal or LaunchText.AskKorean ? k + " {0}" : k,
+            Text = k => k is LaunchText.FilesOf or LaunchText.Restarting or LaunchText.AskClose or LaunchText.AskGlobal or LaunchText.AskKorean or LaunchText.AskChinese ? k + " {0}" : k,
             Streaming = () => p.Streaming, Now = () => new DateTime(2026, 1, 2, 3, 4, 5, DateTimeKind.Utc),
             Probe = (_, _, _) => Task.FromResult(new ServerAnswer(true, 5)),
             Connecting = (h, port) => p.Done.Add($"connect {h}:{port}"), SinglePlayer = () => p.Done.Add("single"),
-            LoadedFiles = () => p.Loaded, CommonFiles = () => Korean, LoadedGame = () => p.Folders[p.Loaded].Kind, PickFiles = () => p.Done.Add("pick"),
+            LoadedFiles = () => p.Loaded, CommonFiles = () => p.Common, LoadedGame = () => p.Folders[p.Loaded].Kind, PickFiles = () => p.Done.Add("pick"),
             ReadFiles = d => p.Waiting != null ? (p.Waiting[d] = new()).Task : Task.FromResult(p.Folders.GetValueOrDefault(d, new(LaunchText.FilesGone, ServerKind.Unknown))),
             Restart = (e, d) => { p.Done.Add($"restart {e.Address} {d ?? "common"}"); return p.Restart; },
             EndFor = (e, d) => { p.Done.Add($"end {e.Address} {d ?? "common"}"); return p.Ends; },
@@ -227,11 +227,26 @@ public class GameFilesTests
         (p.Restart, p.Ends) = (RestartAnswer.Cannot, false);
         Go(p, "S2");
         p.B.Yes();
-        Assert.That((p.B.Note, p.B.Leaving), Is.EqualTo((LaunchText.NotStarted, false)));
+        Assert.That((p.B.Note, p.B.NoteInforms, p.B.Leaving), Is.EqualTo((LaunchText.NotStarted, false, false)));
         Assert.That(ServerList.Load(StorePath).LastUsed, Is.EqualTo(-1), "it was not played");
     }
 
     // ---- files of the other version
+
+    [Test]
+    public void ChineseFilesFitAServerOfTheKoreanVersion()
+    {
+        var p = Open(l => { l.Learn(0, ServerKind.Korean); l.Learn(2, ServerKind.Global); });
+        p.Loaded = p.Common = Chinese;
+        p.Folders[Global] = p.Folders[Chinese];
+        Assert.That(p.B.Note, Is.EqualTo(LaunchText.FilesChinese), "the page says which servers they fit");
+        Assert.That(p.B.NoteInforms, Is.True, "nothing went wrong: not in the colour of an error");
+        Go(p, "S2");
+        Assert.That((p.B.Question, p.B.QuestionText), Is.EqualTo((ServerAsk.Files, LaunchText.AskChinese + " S2")));
+        p.B.No();
+        Go(p, "S0");
+        Assert.That((p.B.Question, p.Done.Count), Is.EqualTo((ServerAsk.None, 1)));
+    }
 
     [Test]
     public void FilesOfTheOtherVersionAreToldBeforeConnecting()
@@ -546,6 +561,23 @@ public class GameFilesTests
         Assert.That(LaunchText.Of(LaunchText.FilesNoXml), Is.EqualTo("Xml.m2d is not in this folder. Choose the client's Data folder."));
     }
 
+    /// <summary>A split archive that lacks one of its part files: the client opens it with a message box and plays without; here the
+    /// folder is refused before the game starts with it.</summary>
+    [Test]
+    public void AFolderThatLacksAPartIsRefused()
+    {
+        if (Environment.GetEnvironmentVariable(DataSets.Cms2Var) is not { Length: > 0 } data) { Assert.Ignore("MS2_CMS2_DATA is not set"); return; }
+        Directory.CreateDirectory(Path.Combine(dir, "Resource", "Model"));
+        foreach (string file in Directory.GetFiles(data, "Xml.m2*")) File.CreateSymbolicLink(Path.Combine(dir, Path.GetFileName(file)), file);
+        string[] split = Directory.GetFiles(Path.Combine(data, "Resource"), "Movie*.m2*");
+        Assert.That(split, Has.Length.GreaterThan(2), "one index and several parts");
+        File.WriteAllText(Path.Combine(dir, "Resource", "Model", "a.m2d"), "");
+        foreach (string file in split) File.CreateSymbolicLink(Path.Combine(dir, "Resource", Path.GetFileName(file)), file);
+        Assert.That(GameFolder.Read(dir), Is.EqualTo(new FolderAnswer(null, ServerKind.Chinese)));
+        File.Delete(Path.Combine(dir, "Resource", Path.GetFileName(split.First(f => f.EndsWith(".m2d")))));
+        Assert.That(GameFolder.Read(dir).Problem, Is.EqualTo(LaunchText.FilesPart));
+    }
+
     /// <summary>Another form of the two values, a newer version's: the server is shown, the value stays until the player chooses a folder here.</summary>
     [Test]
     public void AnotherFormOfTheValuesHidesNoServer()
@@ -567,6 +599,7 @@ public class GameFilesTests
 
     [TestCase("MS2_DATA", ServerKind.Korean)]
     [TestCase("MS2_GMS2_DATA", ServerKind.Global)]
+    [TestCase("MS2_CMS2_DATA", ServerKind.Chinese)]
     public void TheVersionComesFromTheFiles(string variable, ServerKind kind)
     {
         if (Environment.GetEnvironmentVariable(variable) is not { Length: > 0 } data) { Assert.Ignore(variable + " is not set"); return; }

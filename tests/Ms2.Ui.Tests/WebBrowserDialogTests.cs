@@ -93,17 +93,20 @@ public class WebBrowserDialogTests
         var (c, pages, _) = Open();
         TestContext.Out.WriteLine($"size {c.Width}x{c.Height} min {c.MinWidth}x{c.MinHeight} max {c.MaxWidth}x{c.MaxHeight} "
             + $"texture {c.TextureSize} sizing {c.Resizable}");
-        Assert.That((c.MinWidth, c.MinHeight, c.MaxWidth, c.MaxHeight), Is.EqualTo((438, 708, 1700, 1003)));
-        Assert.That(c.TextureSize, Is.EqualTo(1662u));
-        Assert.That((c.Width, c.Height), Is.EqualTo((1700, 1003)), "onBrowserResize after setBrowserSize(max)");
+        Assert.That((c.MinWidth, c.MinHeight, c.MaxWidth, c.MaxHeight), Is.EqualTo(DataSets.Name == "cms2" ? (1050, 1000, 1074, 1003) : (438, 708, 1700, 1003)));
+        int texture = DataSets.Name == "cms2" ? 1662 : (int)c.MaxWidth - 38;   // the movie's own number
+        Assert.That(c.TextureSize, Is.EqualTo((uint)texture));
+        Assert.That((c.Width, c.Height), Is.EqualTo((c.MaxWidth, c.MaxHeight)), "onBrowserResize after setBrowserSize(max)");
         Assert.That(c.WindowType, Is.EqualTo(1));
-        Assert.That(Visible(c, "m_btnMinSize"), Is.True);
+        Assert.That(Rt.ToNumber(c.Host.Get(c.Host.Entity, "m_targetWidth")), Is.EqualTo(texture));
         Assert.That(Visible(c, "m_btnMaxSize"), Is.False);
-        Assert.That(Rt.ToNumber(c.Host.Get(c.Host.Entity, "m_targetWidth")), Is.EqualTo(1662));
+        // the movie of the Chinese files has one size and shows neither button
+        Assert.That(Visible(c, "m_btnMinSize"), Is.EqualTo(DataSets.Name != "cms2"));
+        if (DataSets.Name == "cms2") return;
 
         pages.Calls.Clear();
         Click(c, "m_btnMinSize");
-        Assert.That((c.Width, c.Height), Is.EqualTo((438, 708)));
+        Assert.That((c.Width, c.Height), Is.EqualTo((c.MinWidth, c.MinHeight)));
         Assert.That(c.WindowType, Is.EqualTo(2));
         Assert.That(Visible(c, "m_btnMinSize"), Is.False);
         Assert.That(Visible(c, "m_btnMaxSize"), Is.True);
@@ -112,7 +115,7 @@ public class WebBrowserDialogTests
 
         pages.Calls.Clear();
         Click(c, "m_btnMaxSize");
-        Assert.That((c.Width, c.Height), Is.EqualTo((1700, 1003)));
+        Assert.That((c.Width, c.Height), Is.EqualTo((c.MaxWidth, c.MaxHeight)));
         Assert.That(pages.Calls, Does.Contain("type 0 1"));
         Assert.That(pages.Calls[^1], Is.EqualTo("cmd 0 3"));
     }
@@ -247,16 +250,16 @@ public class WebBrowserDialogTests
         var c = new WebBrowserDialogController();
         c.Service.Pages = new Pages();
         var got = AlignSizes(c);
-        Assert.That(got, Is.EqualTo(new[] { "1700x1003" }), "load: setBrowserSize(m_nWidth, m_nHeight) before the alignment");
+        Assert.That(got, Is.EqualTo(new[] { $"{c.MaxWidth}x{c.MaxHeight}" }), "load: setBrowserSize(m_nWidth, m_nHeight) before the alignment");
 
         Click(c, "m_btnMinSize");
         got.Clear();
         c.Layout(1280, 720);
-        Assert.That(got, Is.EqualTo(new[] { "438x708" }), "a stage resize after the small size");
+        Assert.That(got, Is.EqualTo(new[] { $"{c.MinWidth}x{c.MinHeight}" }), "a stage resize after the small size");
 
         var popup = new WebBrowserPopupController();
         popup.Service.Pages = new Pages();
-        Assert.That(AlignSizes(popup), Is.EqualTo(new[] { "850x1003" }), "the popup inherits vfunc_43");
+        Assert.That(AlignSizes(popup), Is.EqualTo(new[] { DataSets.Name == "cms2" ? $"{popup.Width}x{popup.Height}" : "850x1003" }), "the popup inherits vfunc_43");
     }
 
     [Test, GameData]

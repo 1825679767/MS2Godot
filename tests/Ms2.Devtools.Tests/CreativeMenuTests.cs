@@ -113,7 +113,15 @@ public class CreativeMenuTests
         var classes = nameClasses();
         if (classes.Count == 0) return;     // no itemname file to cross-check against
         var byClass = DataIds(tables.Items).Where(id => classes.TryGetValue(id, out var cl) && cl is "hair" or "face" or "face mark" or "ear" or "skin").ToHashSet();
-        Assert.That(c.Removed.Select(r => r.Id).ToHashSet(), Is.EquivalentTo(byClass), "itemname's class names the same beauty items");
+        var removed = c.Removed.Select(r => r.Id).ToHashSet();
+        if (DataSets.Name == "cms2")
+        {
+            // six hair ids have no itemname row at all in the Chinese files, so no class to compare
+            var nameless = removed.Where(id => !classes.ContainsKey(id)).ToList();
+            Assert.That(nameless, Has.Count.EqualTo(6), string.Join(" ", nameless));
+            removed.ExceptWith(nameless);
+        }
+        Assert.That(removed, Is.EquivalentTo(byClass), "itemname's class names the same beauty items");
     }
 
     static Dictionary<int, string> nameClasses()

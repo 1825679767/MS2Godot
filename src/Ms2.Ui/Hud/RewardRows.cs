@@ -34,7 +34,8 @@ public sealed class RewardRows
 
     public void Clear() { lines.Clear(); slots.Clear(); linesEnd = 0; }
 
-    /// <summary>Adds a line; nothing for an amount of 0. <paramref name="note"/> stands behind the text (the share of a level).</summary>
+    /// <summary>Adds a line; nothing for an amount of 0. The text of the points carries its colour, which the painter
+    /// has itself. <paramref name="note"/> stands behind the text (the share of a level).</summary>
     public void Add(RewardKind kind, long amount, Func<string, string> translate, string note = null)
     {
         if (amount <= 0) return;
@@ -43,7 +44,7 @@ public sealed class RewardRows
         {
             RewardKind.Exp => ClientFormat.Format(translate("$s_quest_info_exp"), number),
             RewardKind.GuildExp => ClientFormat.Format(translate("$s_quest_info_guild_exp"), number),
-            RewardKind.Fame => "+" + ClientFormat.Format(translate("$s_talk_script_reward_fame"), amount),
+            RewardKind.Fame => Ms2.Formats.World.ReservedWords.StripTags(ClientFormat.Format(translate("s_alliance_quest_reward_fame_point"), amount)),
             _ => number,
         };
         if (!string.IsNullOrEmpty(note)) text += " " + note;

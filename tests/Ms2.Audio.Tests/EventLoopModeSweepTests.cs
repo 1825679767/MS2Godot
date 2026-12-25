@@ -21,7 +21,7 @@ public class EventLoopModeSweepTests
         var soundDir = Path.Combine(d, "Sound");
         if (!File.Exists(Path.Combine(soundDir, "MS2Sound.fev"))) Assert.Ignore($"no Sound/MS2Sound.fev under {variable}");
         packs = AudioData.Packs(d);
-        return new SoundLibrary(soundDir, AudioData.IsKr(packs) ? 0 : 2);
+        return new SoundLibrary(soundDir, DataSets.VoiceLanguage(soundDir));
     }
 
     static string Top(FevEvent ev)

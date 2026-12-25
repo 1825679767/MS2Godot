@@ -652,7 +652,7 @@ public sealed partial class ItemTooltip
             Data["itemSellPrice"] = Tables.Common(0x6f9) + " : " + PaymentText(h.MoneyType, price, true);
             return;
         }
-        if (!sellable) return;
+        if (!sellable || d.StandIn) return;      // an item without data: its price is the server's to tell
         Data["itemSellPrice"] = Common("s_word_sellprice") + " : " + MesoText(Tables.SellPrice(d, item.Rarity));  // 0x587
     }
 

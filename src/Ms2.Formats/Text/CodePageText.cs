@@ -26,7 +26,7 @@ public static class CodePageText
 
     /// <summary>The code page of a data region folder (<c>TablePath.Region</c> names "kr" 949 and "na" the English language 1252; the
     /// Japanese and Chinese languages have no data folder here, <see cref="ForLanguage"/> maps them).</summary>
-    public static int ForRegion(string region) => region == "na" ? ForLanguage(2) : ForLanguage(0);
+    public static int ForRegion(string region) => region switch { "na" => ForLanguage(2), "cn" => ForLanguage(3), _ => ForLanguage(0) };
 
     /// <summary>The text as the code page holds it: every character the page has stays, the others turn to '?' (the bytes of the
     /// narrow string, read back).</summary>

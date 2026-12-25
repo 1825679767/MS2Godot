@@ -31,7 +31,7 @@ public class MinigamesBDialogTests
 
     static IEnumerable<TestCaseData> Sets()
     {
-        yield return DataSets.Name == "kms" ? new TestCaseData("restore").SetName("Restore") : new TestCaseData("gms2").SetName("Gms2");
+        yield return DataSets.Name != "gms2" ? new TestCaseData("restore").SetName("Restore") : new TestCaseData("gms2").SetName("Gms2");
     }
 
     /// <summary>A MouseEvent.CLICK on a movie button (the game maker's buttons listen for it, not buttonClick).</summary>

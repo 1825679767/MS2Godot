@@ -74,6 +74,12 @@ public sealed partial class GameTables
 
     /// <summary>The client's locale this data is (<see cref="LobbyFeatures.LocaleOf"/>); "KR" for a table set without packs.</summary>
     public string Locale => LobbyFeatures.LocaleOf(packs);
+    /// <summary>The locale of the servers this data is played on. DEPARTURE: the Chinese files are played on servers for the Korean version
+    /// (README.md), which charge by the Korean formulas, so what a server charges is reckoned with this one: the Chinese
+    /// formulas would show other prices than are paid, and refuse a player who has enough.</summary>
+    public string ServerLocale => IsRegionCn ? "KR" : Locale;
+    /// <summary>CFeatureManager::IsRegionCN for this data: the Chinese client's files.</summary>
+    public bool IsRegionCn => string.Equals(Locale, "CN", StringComparison.OrdinalIgnoreCase);
 
     readonly int languageId = NumberText.DefaultLanguage;
     /// <summary>Client language id (GetLanguage @0x1406516a0, localepath.cpp:388: 0 KR, 1 JP, 2 EN, 3 CN, 4 FR, 5 DE,
@@ -467,6 +473,7 @@ public sealed partial class GameTables
         Mentoring = r.Mentoring;
         UserConditionEvents = r.UserConditionEvents;
         MentoringShowIcon = r.Mentoring.ShowIcon;
+        OldGuilds = r.OldGuilds;
         guildLevels = new(balance, set => new(r.GuildAccumExp, r.GuildProperties, set));
         // UIMessengerBrowser::LoadDefaultWindows (uimessenger.cpp:3149): DefaultMessenger0..99.xml in the default option folder
         for (int i = 0; i < 100; i++)
@@ -500,6 +507,7 @@ public sealed partial class GameTables
         /// <summary>CUserConditionEventData (Table/userConditionEvent.xml).</summary>
         public UserConditionEventTable UserConditionEvents = new();
         public Dictionary<int, int> GuildAccumExp = new();
+        public bool OldGuilds;
         public Dictionary<int, GuildProperty> GuildProperties = new();
         public Skills.JobTable Jobs;
     }
@@ -599,6 +607,8 @@ public sealed partial class GameTables
                 r.GuildAccumExp[level] = accumExp;
                 r.GuildProperties[level] = new GuildProperty(fundMax, donationMax, capacity);
             }
+        r.OldGuilds = LobbyFeatures.RegionOf(packs) == 2 && !LobbyFeatures.IsEnabled(packs, "GuildSystem01");
+        if (r.OldGuilds) r.GuildAccumExp = OldGuildLevels.Levels(Xml("table/guildexp.xml"));
         // JobTable::Load (jobtable.cpp:309): table/job.xml
         // (GMS2: and each job skill's requirements from its skill/<nn>/<id>.xml)
         TableXml Table(string path) => packs.Exists("Xml", path) ? Ms2.Formats.Text.TableXml.Read(packs, "Xml", path) : null;
@@ -721,10 +731,16 @@ public sealed partial class GameTables
 
     public string ItemName(int id)
     {
-        var key = id.ToString(CultureInfo.InvariantCulture);
-        if (!itemNames.TryGetValue(key, out var n) || n == null) return "";
-        return ReservedWords.ReplaceGenderForms(n);
+        // ours: an item the server named and the files do not know at all is called by its number, and so is one of the Chinese files
+        // with data and no name (some 900 that have a name in the Korean files, whose servers they are played on)
+        if (ItemNameInFiles(id) is { Length: > 0 } name) return name;
+        return Items?.Get(id) is { } d && (d.StandIn || IsRegionCn) ? id.ToString(CultureInfo.InvariantCulture) : "";
     }
+
+    /// <summary>The item name the files hold, "" without one: for lists of what the files know, and where another name is at hand.</summary>
+    public string ItemNameInFiles(int id) =>
+        itemNames.TryGetValue(id.ToString(CultureInfo.InvariantCulture), out var n) && n != null ? ReservedWords.ReplaceGenderForms(n) : "";
+
     /// <summary>GetItemDisplayName (@0x141425950, itemugcmesh.cpp:1014): the item name, but for a pet item (type 0xb) the name of its
     /// pet id (string table 1) as common 0xcd6 s_word_battle_pet for a type 1 pet of CPetDataTable, 0xcd5 s_word_pet for another
     /// one, and unformatted when the pet has no row; an id without item data keeps its name.</summary>
@@ -1267,6 +1283,9 @@ public sealed partial class GameTables
     public SortedDictionary<int, int> GuildAccumExp => (guildLevels?.Value ?? GuildLevels.None).AccumExp;
     /// <summary>CGuildXmlData::GetProperty (by guild level): the property's fundMax (f28) and donationMax (f30).</summary>
     public Dictionary<int, GuildProperty> GuildProperties => (guildLevels?.Value ?? GuildLevels.None).Properties;
+
+    /// <summary>The global client without feature GuildSystem01: the older guild levels (<see cref="OldGuildLevels"/>).</summary>
+    public readonly bool OldGuilds;
 
     readonly BalanceView<GuildLevels> guildLevels;
 

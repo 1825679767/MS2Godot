@@ -8,10 +8,10 @@ namespace Ms2Godot.Net;
 /// node's process (so after the AnimationPlayers stepped), one baked player in turn has each bone the bake draws compared
 /// with the bone the skeleton route would draw: its clip sampled at the AnimationPlayer's position. Only the bones whose
 /// chain the clip turns (a rotation track on the bone and every parent): a part with no track is where an earlier clip left
-/// it on the skeleton route and at the bake's fill on the bake, as on the npc bake. Outside the fades against the npc
-/// bake's mid-frame tolerance (2% of the body's longest side / 15 deg); in a fade the mixer's local blend of the two clips
+/// it on the skeleton route and at the bake's fill on the bake. Outside the fades against a
+/// mid-frame tolerance (2% of the body's longest side / 15 deg); in a fade the mixer's local blend of the two clips
 /// (at the bake's weight and positions) against the bake's skeleton-space one, reported apart (the bake blends in skinning
-/// space, as the npc bake). The census fails (<see cref="CheckFailure"/>) on a frame over the tolerance, too few frames
+/// space). The census fails (<see cref="CheckFailure"/>) on a frame over the tolerance, too few frames
 /// compared, or a swap over <see cref="CheckMaxSwapMs"/>.
 /// </summary>
 public sealed partial class RemoteBakes

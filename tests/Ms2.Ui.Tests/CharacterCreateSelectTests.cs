@@ -51,11 +51,12 @@ public class CharacterCreateSelectTests
     {
         var c = new CharacterCreateSelectController();
         c.Load(Packs(), "en");
-        if (LobbyFeatures.LocaleOf(Packs()) == "KR")
+        if (LobbyFeatures.LocaleOf(Packs()) != "NA")
         {
             // the restored client's job page: twelve tabs, only the beginner tab
             // disabled, a random start among six jobs
-            Assert.That(c.Jobs.Select(j => j.JobCode), Is.EqualTo(new[] { 10, 20, 30, 40, 50, 60, 70, 80, 90, 100, 110, 1 }));
+            Assert.That(c.Jobs.Select(j => j.JobCode), Is.EqualTo(DataSets.Name == "cms2"
+                ? new[] { 10, 20, 30, 40, 50, 60, 70, 80, 90, 110, 100, 1 } : new[] { 10, 20, 30, 40, 50, 60, 70, 80, 90, 100, 110, 1 }));
             Assert.That(c.Jobs.Where(j => !j.Enabled).Select(j => j.JobCode), Is.EqualTo(new[] { 1 }));
             Assert.That(c.RandomJobs, Is.EqualTo(new[] { 10, 20, 30, 40, 50, 80 }));
             Assert.That(c.SelectJob, Is.EqualTo(10));
@@ -131,11 +132,11 @@ public class CharacterCreateSelectTests
         var c = new CharacterCreateSelectController();
         c.Load(Packs(), "en");
         Assert.That(c.Jobs.Where(j => j.JobCode != 1).ToDictionary(j => j.JobCode, j => j.Bgm), Is.EqualTo(JobCues));
-        bool kr = LobbyFeatures.LocaleOf(Packs()) == "KR";
-        Assert.That(c.Jobs.Where(j => j.Voice.Length > 0).Select(j => j.JobCode), Is.EqualTo(kr ? JobCues.Keys.ToArray() : new[] { 110 }));
+        bool kr = LobbyFeatures.LocaleOf(Packs()) != "NA";
+        Assert.That(c.Jobs.Where(j => j.Voice.Length > 0).Select(j => j.JobCode), Is.EquivalentTo(kr ? JobCues.Keys.ToArray() : new[] { 110 }));
         var soundDir = Path.Combine(DataSets.Dir(), "Sound");
         if (!File.Exists(Path.Combine(soundDir, "MS2Sound.fev"))) Assert.Ignore("no sound bank");
-        var lib = new Ms2.Audio.SoundLibrary(soundDir, kr ? 0 : 2);
+        var lib = new Ms2.Audio.SoundLibrary(soundDir, DataSets.VoiceLanguage(soundDir));
         foreach (var j in c.Jobs)
         {
             if (j.Bgm != 0) Assert.That(lib.Fev.GetMusicCue(j.Bgm), Is.Not.Null, $"job {j.JobCode} cue {j.Bgm}");

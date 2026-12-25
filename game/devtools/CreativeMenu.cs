@@ -188,9 +188,10 @@ public partial class CreativeMenu : Control
     {
         string locale = LobbyFeatures.LocaleOf(packs);
         if (!string.Equals(locale, "KR", StringComparison.OrdinalIgnoreCase)
-            && !string.Equals(locale, "NA", StringComparison.OrdinalIgnoreCase))
+            && !string.Equals(locale, "NA", StringComparison.OrdinalIgnoreCase)
+            && !string.Equals(locale, "CN", StringComparison.OrdinalIgnoreCase))
         {
-            GD.Print($"creative: the data is {locale}, not KMS2 (KR) or GMS2 (NA); the item browser opens on those only");
+            GD.Print($"creative: the data is {locale}, not KMS2 (KR), GMS2 (NA) or CMS2 (CN); the item browser opens on those only");
             return false;
         }
         return true;

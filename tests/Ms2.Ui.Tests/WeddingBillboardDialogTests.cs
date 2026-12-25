@@ -37,7 +37,7 @@ public class WeddingBillboardDialogTests
     /// <summary>The case of the data set whose fixture is being built (Restore: the restored KMS data, Gms2: the GMS2 data).</summary>
     static IEnumerable<TestCaseData> Sets()
     {
-        yield return DataSets.Name == "kms" ? new TestCaseData("restore").SetName("Restore") : new TestCaseData("gms2").SetName("Gms2");
+        yield return DataSets.Name != "gms2" ? new TestCaseData("restore").SetName("Restore") : new TestCaseData("gms2").SetName("Gms2");
     }
 
     // package 1: hall 1 day field 2000001 night field 2000002 merat 100; hall 2 merat 300

@@ -104,15 +104,13 @@ public class DdsCensusTests
     {
         var dir = DataSets.Dir();
         using var packs = new PackSet(dir);
-        var root = Path.GetFullPath(dir);
         var counts = new SortedDictionary<string, int>(StringComparer.Ordinal);
         var shortChains = new List<string>();
         var extra = new List<string>();
         var notDds = new List<string>();
         var unknown = new List<string>();
-        foreach (var m2d in Directory.EnumerateFiles(root, "*.m2d", SearchOption.AllDirectories))
+        foreach (var archive in PackIndex.Archives(dir))
         {
-            var archive = Path.GetRelativePath(root, m2d)[..^4].Replace('\\', '/');
             foreach (var name in packs.List(archive).Where(n => n.EndsWith(".dds", StringComparison.OrdinalIgnoreCase)))
             {
                 var path = $"{archive}/{name}";

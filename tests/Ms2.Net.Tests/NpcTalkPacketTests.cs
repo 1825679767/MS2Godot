@@ -38,12 +38,13 @@ public class NpcTalkPacketTests {
         Assert.That((dlg.Dialog, dlg.Argument), Is.EqualTo(("JobChangeDialog", "10")));
     }
 
-    [Test] public void RewardItemOfAnUnknownIdReadsNoBody() {
+    [Test, NonParallelizable] public void ARewardWithoutDataHidesNoneAfterIt() {
         var was = ItemReader.Known;
         try {
             ItemReader.Known = id => id != 1;
-            var m = (NpcTalkMessage.RewardItems) Read(w => { w.WriteByte(3); w.WriteByte(5); w.WriteInt(1); w.WriteInt(1); w.WriteByte(1); w.WriteInt(10); });
-            Assert.That(m.Items, Is.Empty);
+            var m = (NpcTalkMessage.RewardItems) Read(w => { w.WriteByte(3); w.WriteByte(5); w.WriteInt(2);
+                foreach (int id in new[] { 1, 20000001 }) { w.WriteInt(id); w.WriteByte(1); w.WriteInt(10); ItemReader.WriteEmptyBody(w, 10); } });
+            Assert.That(m.Items, Is.EqualTo(new[] { (1, 1, 10), (20000001, 1, 10) }));
         } finally { ItemReader.Known = was; }
     }
 

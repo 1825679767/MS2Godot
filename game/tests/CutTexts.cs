@@ -10,22 +10,29 @@ static class CutTexts
 {
     const BindingFlags Private = BindingFlags.Instance | BindingFlags.NonPublic;
 
-    /// <summary>The names of the canvas's layers and parts with a cut text; those in a list with their number.</summary>
+    /// <summary>The names of the canvas's layers and parts with a cut text; those in a list with their number. A set of parts the canvas
+    /// keeps in a class of its own is looked into, a part that is not shown is not.</summary>
     public static List<string> Of(object canvas)
     {
         var used = typeof(DrawLayer).GetField("cutsUsed", Private)!;
         bool Has(DrawLayer l) => l != null && (int)used.GetValue(l)! > 0;
         var names = new List<string>();
-        foreach (var f in canvas.GetType().GetFields(Private))
-            switch (f.GetValue(canvas))
+        void Look(string name, object o)
+        {
+            if (o == null || o == canvas) return;
+            if (o is DrawLayer || o.GetType().GetField("Layer") != null)
             {
-                case DrawLayer l when Has(l): names.Add(f.Name); break;
-                case System.Collections.IEnumerable list and not string:
-                    int i = 0;
-                    foreach (var o in list) { if (Has(o as DrawLayer ?? LayerOf(o))) names.Add($"{f.Name} {i}"); i++; }
-                    break;
-                case { } o when Has(LayerOf(o)): names.Add(f.Name); break;
+                if (Has(o as DrawLayer ?? LayerOf(o)) && !(o.GetType().GetField("State") is { } state && state.GetValue(o) == null)) names.Add(name);
             }
+            else if (o is System.Collections.IEnumerable list and not string)
+            {
+                int i = 0;
+                foreach (var each in list) Look($"{name} {i++}", each);
+            }
+            else if (o.GetType() is { IsClass: true } type && type.DeclaringType == canvas.GetType() && !typeof(Delegate).IsAssignableFrom(type))
+                foreach (var f in type.GetFields(Private | BindingFlags.Public)) if (!f.Name.StartsWith('<')) Look($"{name}.{f.Name}", f.GetValue(o));
+        }
+        foreach (var f in canvas.GetType().GetFields(Private)) Look(f.Name, f.GetValue(canvas));
         return names;
     }
 

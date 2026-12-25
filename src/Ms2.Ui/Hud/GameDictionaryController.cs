@@ -162,7 +162,7 @@ public sealed class GameDictionaryController : UiController
             if (t.NpcNameWithTitle(d.Id) is { Length: > 0 } name)
                 entries.Add(new Entry(name, d.Id, 2, MobLevel(d.Id), d.InvisibleLevel, d.FieldId));
         foreach (var d in Words.DictionaryItems)
-            if (t.ItemName(d.Id) is { Length: > 0 } name) entries.Add(new Entry(name, d.Id, 3, d.Grade, 0, 0));
+            if (t.ItemNameInFiles(d.Id) is { Length: > 0 } name) entries.Add(new Entry(name, d.Id, 3, d.Grade, 0, 0));
         var sorted = entries.OrderBy(e => e.Name, StringComparer.Ordinal).ToList();
         entries.Clear();
         entries.AddRange(sorted);

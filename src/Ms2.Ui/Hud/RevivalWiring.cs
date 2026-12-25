@@ -43,8 +43,9 @@ public static class RevivalWiring
 {
     public static void Connect(RevivalEnvironment e, MyCharacter me, Func<int?> fieldId, Func<int, FieldData> fieldOf,
         Action<IOutPacket> send, Action<string> notice, Func<int, string> common, Func<int, string> mapName,
-        RevivalPaidInputs paid = null, RevivalRoomInputs room = null)
+        RevivalPaidInputs paid = null, RevivalRoomInputs room = null, string locale = "KR")
     {
+        e.Locale = () => locale;
         e.HasPlayer = () => me.ObjectId >= 0;
         e.IsDead = () => me.Dead;
         e.Level = () => me.User?.Level ?? 1;

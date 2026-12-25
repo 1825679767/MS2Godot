@@ -30,7 +30,7 @@ static class AudioData
     {
         string sound = Path.Combine(DataSets.Dir(), "Sound");
         if (!File.Exists(Path.Combine(sound, "MS2Sound.fev"))) NUnit.Framework.Assert.Ignore($"no Sound/MS2Sound.fev under {DataSets.Var}");
-        return new SoundLibrary(sound, File.Exists(Path.Combine(sound, "MS2Sound_Voice_Kor_def.fsb")) ? 0 : 2);
+        return new SoundLibrary(sound, DataSets.VoiceLanguage(sound));
     }
 
     /// <summary>A clip of the event at its own volume, whatever a play of it would pick; null when it has no sound.</summary>

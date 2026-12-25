@@ -85,7 +85,7 @@ public sealed partial class EffectPreload : Node
     public int LateFiles;
     public double LateCoveredMs, LatePlayMs, LatePlayMaxStepMs;
     /// <summary>The files queued in every preload in the tree: the field's loading screen stays up while some are
-    /// (FieldContents' settle, one hold with the npc bakes' wait, at most its SettleHoldMs), so the effects of what arrives
+    /// (FieldContents' settle, one hold with the npc models' wait, at most its SettleHoldMs), so the effects of what arrives
     /// with the field's entry (the own PC's skill book with its FieldAddUser, the server's npcs) are built behind it and
     /// not in the first frames of play.</summary>
     public static int Queued
@@ -687,7 +687,7 @@ public sealed partial class EffectPreload : Node
         if (queue.Count == 0) return;
         long t0 = Stopwatch.GetTimestamp();
         // the loading screen's fade-out shows the field: its frames get the in-play budget and count as play
-        // (FieldContents.CoverOpaque, as the npc bakes' covered share)
+        // (FieldContents.CoverOpaque)
         bool covered = World.FieldContents.CoverOpaque;
         double budget = World.FieldContents.SettleHeldForPreload ? HeldBudgetMs : covered ? CoveredBudgetMs : FrameBudgetMs;
         while (Stopwatch.GetElapsedTime(t0).TotalMilliseconds < budget)

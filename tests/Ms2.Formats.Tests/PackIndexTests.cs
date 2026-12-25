@@ -34,6 +34,7 @@ public class PackIndexTests
         var data = DataSets.Dir();
         // an install can hold an index the client does not open (KMS2_DEV: empty XmlDebug): it lists nothing and has no map to read (EmptyArchiveTests)
         var archives = PackIndex.Archives(data).Where(a => PackIndex.Opens(Path.Combine(data, a + ".m2h"))).ToList();
+        archives.RemoveAll(a => PackIndex.IsSplit(Path.Combine(data, a + ".m2h")));   // the package opens no archive of several files (SplitArchiveTests)
         Assert.That(archives, Does.Contain("Xml").And.Contain("Resource/Gfx"));
         using var packs = new PackSet(data);
         var rnd = new Random(5);

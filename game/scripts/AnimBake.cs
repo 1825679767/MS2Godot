@@ -34,7 +34,7 @@ namespace Ms2Godot;
 /// A model whose transforms are not a rotation and a uniform scale, or with a billboard mesh on a bone, is refused
 /// (<see cref="Refused"/>) and keeps the skeleton route.
 /// </summary>
-public sealed class AnimBake
+public sealed partial class AnimBake
 {
     /// <summary>A baked clip: its first row, frame count, duration and loop mode (0 loop, 1 hold the last frame, 2 ping-pong).</summary>
     public sealed class Clip
@@ -43,6 +43,8 @@ public sealed class AnimBake
         public float Duration;
         /// <summary>The pick's bound of each entry over this clip (<see cref="PickBounds"/>), made on the first pick.</summary>
         internal float[] PickBound;
+        /// <summary>The clip in the engine (<see cref="Live"/>), 0 for a baked one.</summary>
+        internal nint Native;
         /// <summary>Frames per second of clip time: (Frames - 1) / Duration.</summary>
         public float Fps => Duration > 0 ? (Frames - 1) / Duration : 0f;
     }
@@ -65,15 +67,15 @@ public sealed class AnimBake
     // bake-form: end
 
     /// <summary>
-    /// The bake's form: a change in what <see cref="Serialize"/> writes or in the sampling starts new cache files. The npc
-    /// bake cache (<see cref="NpcBakes"/>) is keyed by this and the Npc archive's stamps only, not by the game build: a game
-    /// update does not rebake the 2200+ models (about 160 s), so a change to the bake's output MUST bump this. The code the
+    /// The bake's form: a change in what <see cref="Serialize"/> writes or in the sampling starts new cache files. The
+    /// bake cache (<see cref="Net.RemoteBakes"/>) is keyed by this and the Character archive's stamps only, not by the game build: a
+    /// game update does not bake the bodies again, so a change to the bake's output MUST bump this. The code the
     /// output comes from is the text between the "bake-form: begin/end" marks in this file and in ModelBuilder.cs (the
     /// sampling helpers: ToGodot, SkinBindCount/SkinBindBone, JointMap, BindOf, FrameCount, SampleChannel), BoneTrackCodec.cs
     /// and the Formats nif, kfm and model readers it loads with (tests/Ms2.Formats.Tests/NpcBakeFormTests.cs lists them and
     /// holds their hash): that test fails on an edit there until the Version is bumped (the output changed) or the new hash
     /// is recorded (it did not). Code it calls outside those marks (a new helper) goes inside them. The nif.xml the readers
-    /// follow is in the key itself (<see cref="NpcBakes"/>).
+    /// follow is in the key itself.
     /// </summary>
     public const int Version = 6;
     public readonly ModelData Data;
@@ -202,11 +204,26 @@ public sealed class AnimBake
     {
         if (Refused != null || image != null) return;
         var sw = Stopwatch.StartNew();
+        PrepareMeshes();
+        // the texels' own bytes (RGBA16 is little-endian) straight into the engine's image, not a byte[] copy of them first
+        if (BitConverter.IsLittleEndian) image = PackedBytes.NewImage(TexWidth, TexHeight, Image.Format.Rgba16, MemoryMarshal.AsBytes(texels.AsSpan()));
+        else
+        {
+            var bytes = new byte[texels.Length * 2];
+            for (long k = 0; k < texels.LongLength; k++) (bytes[k * 2], bytes[k * 2 + 1]) = ((byte)texels[k], (byte)(texels[k] >> 8));
+            image = Image.CreateFromData(TexWidth, TexHeight, false, Image.Format.Rgba16, bytes);
+        }
+        PrepareMs = sw.Elapsed.TotalMilliseconds;
+    }
+
+    /// <summary>The baked meshes' arrays: the model's with palette joints.</summary>
+    void PrepareMeshes()
+    {
         var arrays = new Godot.Collections.Array[Data.Meshes.Count];
         for (int i = 0; i < Data.Meshes.Count; i++)
         {
             var map = MeshEntries[i];
-            if (map == null) continue;
+            if (map == null || Live != null && Meshes[i] != null) continue;
             var m = Data.Meshes[i];
             var a = ModelBuilder.MeshArrays(m, out _, uv2: ModelBuilder.DetailOnUv2(m));
             int nv = m.Positions.Length / 3;
@@ -224,15 +241,6 @@ public sealed class AnimBake
             arrays[i] = a;
         }
         meshArrays = arrays;
-        // the texels' own bytes (RGBA16 is little-endian) straight into the engine's image, not a byte[] copy of them first
-        if (BitConverter.IsLittleEndian) image = PackedBytes.NewImage(TexWidth, TexHeight, Image.Format.Rgba16, MemoryMarshal.AsBytes(texels.AsSpan()));
-        else
-        {
-            var bytes = new byte[texels.Length * 2];
-            for (long k = 0; k < texels.LongLength; k++) (bytes[k * 2], bytes[k * 2 + 1]) = ((byte)texels[k], (byte)(texels[k] >> 8));
-            image = Image.CreateFromData(TexWidth, TexHeight, false, Image.Format.Rgba16, bytes);
-        }
-        PrepareMs = sw.Elapsed.TotalMilliseconds;
     }
 
     Image image;
@@ -791,10 +799,11 @@ public sealed class AnimBake
     {
         int ne = Entries.Count;
         var bmin = EntryMin = new Vector3[ne]; var bmax = EntryMax = new Vector3[ne]; var any = EntryUsed = new bool[ne];
+        var read = EngineBoxes(bmin, bmax, any);
         for (int i = 0; i < Data.Meshes.Count; i++)
         {
             var map = MeshEntries[i];
-            if (map == null) continue;
+            if (map == null || read != null && read[i]) continue;
             var m = Data.Meshes[i];
             var compact = m.Skinned ? ModelBuilder.JointMap(m)?.Compact ?? m.Joints : null;
             int nv = m.Positions.Length / 3;
@@ -852,7 +861,9 @@ public sealed class AnimBake
         bakedCopies.Clear();
         if (Meshes != null) foreach (var m in Meshes) m?.Dispose();
         Meshes = null;
-        textureVar.Dispose();
+        if (StandIns != null) foreach (var m in StandIns.Values) m.Dispose();
+        StandIns = null;
+        if (Live == null) textureVar.Dispose();   // the live one is shared
         textureVar = default;
         Texture?.Dispose();
         Texture = null;
@@ -867,14 +878,18 @@ public sealed class AnimBake
     /// <summary>Mesh <paramref name="i"/> of the bake (none when the bake does not cover it). False when it refuses the bake.</summary>
     bool BuildMesh(ModelBuilder mb, int i)
     {
-        if (i >= Meshes.Length || meshArrays[i] == null) return true;
+        if (i >= Meshes.Length || Meshes[i] == null && meshArrays[i] == null) return true;
         var m = Data.Meshes[i];
-        // the custom formats BuildMesh gives a character mesh: none
-        var mesh = new ArrayMesh();
-        mesh.AddSurfaceFromArrays(Mesh.PrimitiveType.Triangles, meshArrays[i]);
-        meshArrays[i].Dispose();   // the mesh holds its own copy of the arrays
-        meshArrays[i] = null;
-        var baked = BakedCopy(mb.CharacterMaterial(m));
+        var mesh = Meshes[i];   // a worker made it already (MeshesOff)
+        if (mesh == null)
+        {
+            // the custom formats BuildMesh gives a character mesh: none
+            mesh = new ArrayMesh();
+            mesh.AddSurfaceFromArrays(Mesh.PrimitiveType.Triangles, meshArrays[i]);
+            meshArrays[i].Dispose();   // the mesh holds its own copy of the arrays
+            meshArrays[i] = null;
+        }
+        var baked = BakedCopy(Live != null ? StandIn(mb, m) : mb.CharacterMaterial(m));
         if (baked == null)
         {
             // refused part-way: the texture, the meshes already made and the arrays not yet used are let go now (they
@@ -920,6 +935,7 @@ public sealed class AnimBake
         ModelBuilder.InstanceMaterialMade(form, true);
         // one Variant of the texture for every copy (one made a call is a tracked wrapper the finalizer frees)
         if (textureVar.VariantType == Variant.Type.Nil && Texture != null) textureVar = Texture;
+        else if (Live != null) textureVar = NativePoses.Texture;
         c.SetShaderParameter(BakeTex, textureVar);
         c.SetShaderParameter(BakeLo, Lo);
         c.SetShaderParameter(BakeSpan, Span);
@@ -943,7 +959,10 @@ public sealed class AnimBake
     /// is left inactive (else it stays the clock of the instance, <see cref="BakedPlayer.Mirror"/>). Returns the player of the
     /// instance.
     /// </summary>
-    public BakedPlayer Apply(Node3D root, bool stopPlayer = false)
+    public BakedPlayer Apply(Node3D root, bool stopPlayer = false) => Apply(root, stopPlayer, null);
+
+    /// <param name="live">the body's place in the engine's poses, for a live model (<see cref="Live"/>)</param>
+    internal BakedPlayer Apply(Node3D root, bool stopPlayer, NativePoses.Slot live)
     {
         var skel = root.GetNode<Skeleton3D>($"Model/{ModelBuilder.SkeletonName}");
         var all = new List<MeshInstance3D>();
@@ -980,7 +999,7 @@ public sealed class AnimBake
             drawn.Add(g);
         }
         if (stopPlayer && root.GetNodeOrNull<AnimationPlayer>(PlayerPath) is { } player) player.Active = false;
-        var made = new BakedPlayer(this, rids.ToArray(), free?.ToArray(), hung?.ToArray());
+        var made = live != null ? new BakedPlayer(this, rids.ToArray(), live, drawn) : new BakedPlayer(this, rids.ToArray(), free?.ToArray(), hung?.ToArray());
         foreach (var g in drawn) BakedPlayer.Owners.AddOrUpdate(g, made);
         return made;
     }
@@ -1297,6 +1316,7 @@ public static class AnimClock
     {
         Now = now;
         RenderingServer.GlobalShaderParameterSet(Name, (float)(now % Wrap));
+        NativePoses.Clock(now);
     }
 }
 
@@ -1305,7 +1325,7 @@ public static class AnimClock
 /// idle do on the skeleton route, as the three instance uniforms of ms2_bake_skin. The fading-out clip goes on playing at the
 /// same speed through the fade, as the player's does; a speed change scales the fade's length as the player's does.
 /// </summary>
-public sealed class BakedPlayer
+public sealed partial class BakedPlayer
 {
     readonly AnimBake bake;
     readonly Rid[] rids;
@@ -1345,6 +1365,13 @@ public sealed class BakedPlayer
         PushFree();
     }
 
+    /// <summary>A body of a live model at its place <paramref name="slot"/> in the engine's poses.</summary>
+    internal BakedPlayer(AnimBake bake, Rid[] rids, NativePoses.Slot slot, List<MeshInstance3D> meshes)
+    {
+        this.bake = bake; this.rids = rids; this.slot = slot;
+        StartLive(meshes);
+    }
+
     /// <summary>The free clip's values on its meshes and their copies: it plays at its own speed from <see cref="freeAt"/>.</summary>
     void PushFree()
     {
@@ -1370,15 +1397,6 @@ public sealed class BakedPlayer
             if (GodotObject.IsInstanceValid(mesh)) mesh.Transform = BoneGlobal(bone, now) * back;
     }
 
-    /// <summary>The free clip goes on from <paramref name="position"/> seconds of it (a body that played it on its skeleton
-    /// until now).</summary>
-    public void FreeFrom(double position)
-    {
-        if (freeClip == null) return;
-        freeAt = AnimClock.Now - position;
-        PushFree();
-    }
-
     double FreePhase(double now) => freeClip.Fps * (now - freeAt);
 
     public AnimBake Bake => bake;
@@ -1395,8 +1413,8 @@ public sealed class BakedPlayer
     /// <paramref name="then"/>: the clip that follows a clip that holds (the queued idle). False without that clip.</summary>
     public bool Play(int seqId, double now, float fade = 0.12f, float speedScale = 1f, bool restart = false, int then = -1)
     {
-        if (!bake.Clips.TryGetValue(seqId, out var clip)) return false;
-        queued = then >= 0 && bake.Clips.TryGetValue(then, out var q) && q != clip ? q : null;
+        if (!bake.TryClip(seqId, out var clip)) return false;
+        queued = then >= 0 && bake.TryClip(then, out var q) && q != clip ? q : null;
         if (clip == cur && !restart) { SetSpeed(speedScale, now); return true; }
         if (cur != null && fade > 0)
         {
@@ -1476,6 +1494,7 @@ public sealed class BakedPlayer
     void Push()
     {
         posedAt = double.NaN;
+        if (slot != null) { PushLive(); return; }
         var a = new Vector4(cur.Row * 4 + curLoop, cur.Frames, (float)phaseA, (float)RateOf(cur));
         var b = prev == null ? new Vector4(0, 1, 0, 0) : new Vector4(prev.Row * 4 + prevLoop, prev.Frames, (float)phaseB, (float)PrevRate);
         var t = new Vector4(Wrapped(t0A), Wrapped(t0B), Wrapped(fadeStart), prev == null ? 0f : (float)fadeLen);
@@ -1554,8 +1573,8 @@ public sealed class BakedPlayer
     /// <summary>The frame pair of the playing clip at <paramref name="now"/>.</summary>
     public (int A, int B, float F) FramesAt(double now) => Frames(cur, curLoop, PhaseA(now));
 
-    /// <summary>True when a clip is playing and <paramref name="bone"/> is in the bake's bone table (guards <see cref="BoneGlobal"/> before the first Play/Mirror).</summary>
-    public bool CanPoseBone(int bone) => cur != null && bake != null && (uint)bone < (uint)bake.BoneEntry.Length;
+    /// <summary>True when a clip is playing and <paramref name="bone"/> is in the bake's bone table (guards <see cref="BoneGlobal"/> before the first Play/Mirror; a live body has its rest pose then).</summary>
+    public bool CanPoseBone(int bone) => (cur != null || slot != null) && bake != null && (uint)bone < (uint)bake.BoneEntry.Length;
 
     /// <summary>Whether <paramref name="bone"/> is posed by the free clip (<see cref="AnimBake.FreeBone"/>).</summary>
     public bool Free(int bone) => freeClip != null && bake.FreeBone[bone];
@@ -1565,6 +1584,7 @@ public sealed class BakedPlayer
     public Transform3D BoneGlobal(int bone, double now)
     {
         if (!CanPoseBone(bone)) return Transform3D.Identity;
+        if (slot != null) return LiveBone(bone, now);
         int e = bake.BoneEntry[bone];
         if (Free(bone))
         {
@@ -1600,7 +1620,7 @@ public sealed class BakedPlayer
     /// </summary>
     public bool Mirror(int seqId, double posSec, float speedScale, bool playing, double now, float fade, int loop = -1, bool held = false)
     {
-        if (!bake.Clips.TryGetValue(seqId, out var clip)) return false;
+        if (!bake.TryClip(seqId, out var clip)) return false;
         queued = null;
         if (loop < 0) loop = clip.Loop;
         float s = playing ? speedScale : 0f;
@@ -1675,6 +1695,7 @@ public sealed class BakedPlayer
     void PoseAll(Skeleton3D sk, double now)
     {
         int n = Math.Min(sk.GetBoneCount(), bake.BoneEntry.Length);
+        if (slot != null) { PoseLive(sk, n, LiveBones(now)); Poses++; return; }
         var g = globalsScratch ??= new Transform3D[n];
         for (int b = 0; b < n; b++) g[b] = BoneGlobal(b, now);
         for (int b = 0; b < n; b++)
