@@ -170,7 +170,7 @@ public partial class PadKeyRebindDriver : Node
         // a keyboard key on the third key: the notice, and the slot keeps its pad key
         await Frames(30);
         Check(hud.BeginKeyEditScripted(Jump, 2), "the edit starts again");
-        Check(dialog.OnKeyId(KeyboardA) == false && BoxShown, "a keyboard key on the third key brings the notice");
+        Check(dialog.OnKeyId(KeyboardA) && BoxShown, "a keyboard key on the third key brings the notice");
         await Frames(20);
         Shot("keys_pad_refused");
         MessageBoxLayer.Instance.Click(0);

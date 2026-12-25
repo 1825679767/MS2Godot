@@ -38,10 +38,22 @@ public sealed class SettingsFile
         return f;
     }
 
-    /// <summary>Writes the values back. An error leaves the file on disk as it was.</summary>
-    public Error Save()
+    /// <summary>How many writes of files with settings failed since the start, this one's and <see cref="GameOptions"/>'.</summary>
+    public static int FailedWrites { get; internal set; }
+
+    /// <summary>Writes the values back. An error leaves the file on disk as it was. A check scene does not write the player's file
+    /// (<see cref="CheckProfile"/>; <paramref name="quiet"/> for a write the game does by itself).</summary>
+    public Error Save(bool quiet = false)
+    {
+        var err = Write(quiet);
+        if (err != Error.Ok) FailedWrites++;
+        return err;
+    }
+
+    Error Write(bool quiet)
     {
         if (unread) return Error.FileCantRead;
+        if (CheckProfile.Refuses(path, quiet)) return Error.Unauthorized;
         try
         {
             if (damaged)

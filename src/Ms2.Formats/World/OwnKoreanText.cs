@@ -186,5 +186,18 @@ public static class OwnKoreanText
         ["$s_ms2godot_setup_opening"] = "\uAC8C\uC784 \uCC3D\uC744 \uC5EC\uB294 \uC911",
         ["$s_ms2godot_setup_field"] = "\uD544\uB4DC \uBD88\uB7EC\uC624\uB294 \uC911",
         ["$s_ms2godot_setup_frames"] = "\uD544\uB4DC \uADF8\uB798\uD53D \uCEF4\uD30C\uC77C \uC911: \uC9C0\uAE08\uAE4C\uC9C0 {0}\uD504\uB808\uC784",
+        ["$s_ms2godot_option_in_game"] = "\uAC8C\uC784\uC5D0 \uC811\uC18D\uD55C \uD6C4 \uC0AC\uC6A9\uD560 \uC218 \uC788\uC2B5\uB2C8\uB2E4",
+        ["$s_ms2godot_option_keep"] = "\uCDE8\uC18C",
+        ["$s_ms2godot_option_reset_row"] = "\uC774 \uC635\uC158\uC744 \uAE30\uBCF8\uAC12\uC73C\uB85C \uB418\uB3CC\uB9AC\uC2DC\uACA0\uC2B5\uB2C8\uAE4C?",
+        ["$s_ms2godot_option_results"] = "\uAC80\uC0C9 \uACB0\uACFC",
+        ["$s_ms2godot_option_no_match"] = "\uAC80\uC0C9 \uACB0\uACFC\uAC00 \uC5C6\uC2B5\uB2C8\uB2E4",
+        ["$s_ms2godot_option_one_match"] = "\uAC80\uC0C9 \uACB0\uACFC 1\uAC1C",
+        ["$s_ms2godot_option_matches"] = "\uAC80\uC0C9 \uACB0\uACFC {0}\uAC1C",
+        ["$s_ms2godot_option_first_match"] = "\uCCAB \uBC88\uC9F8 \uACB0\uACFC\uB85C \uC774\uB3D9",
+        ["$s_ms2godot_option_filter_keys"] = "\uD0A4 \uAC80\uC0C9...",
+        ["$s_ms2godot_option_filter_clear"] = "\uAC80\uC0C9\uC5B4 \uC9C0\uC6B0\uAE30",
+        ["$s_ms2godot_option_unbind"] = "\uD0A4 \uD574\uC81C",
+        ["$s_ms2godot_options_next_map"] = "\uC77C\uBD80 \uBCC0\uACBD \uC0AC\uD56D\uC740 \uB2E4\uC74C \uB9F5\uBD80\uD130 \uC801\uC6A9\uB429\uB2C8\uB2E4.",
+        ["$s_ms2godot_options_not_saved"] = "\uC124\uC815\uC744 \uC800\uC7A5\uD558\uC9C0 \uBABB\uD588\uC2B5\uB2C8\uB2E4. \uAC8C\uC784\uC744 \uC885\uB8CC\uD558\uBA74 \uC0AC\uB77C\uC9D1\uB2C8\uB2E4.",
     };
 }

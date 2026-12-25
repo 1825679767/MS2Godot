@@ -39,7 +39,7 @@ public partial class RopeResponsiveCheck : Node3D
     Player pc;
     MethodInfo takeRope;
     Action<double> step;
-    FieldInfo prevInput, ropeAngle, ropeSub;
+    FieldInfo prevKeys, ropeAngle, ropeSub;
     int[] fields;
     int fieldIndex, wait, ropes, built, jumped, hung, bothJumped;
     Node3D world;
@@ -68,7 +68,7 @@ public partial class RopeResponsiveCheck : Node3D
         const BindingFlags inst = BindingFlags.Instance | BindingFlags.NonPublic;
         step = (Action<double>)typeof(Player).GetMethod("Step", inst).CreateDelegate(typeof(Action<double>), pc);
         takeRope = typeof(Player).GetMethod("TryRope", inst);
-        prevInput = typeof(Player).GetField("prevInput", inst);
+        prevKeys = typeof(Player).GetField("prevKeys", inst);
         ropeAngle = typeof(Player).GetField("ropeAngle", inst);
         ropeSub = typeof(Player).GetField("rsub", inst);
         var env = System.Environment.GetEnvironmentVariable("MS2_ROPE_FIELDS");
@@ -138,7 +138,7 @@ public partial class RopeResponsiveCheck : Node3D
         pc.EnterIdleOrFall(false);
         pc.GlobalPosition = at;
         pc.ResetMotion();
-        prevInput.SetValue(pc, held);
+        prevKeys.SetValue(pc, held);
     }
 
     bool TakeRope(string what, Climbables.Climb l)
@@ -214,7 +214,7 @@ public partial class RopeResponsiveCheck : Node3D
         Steps(0.1f);   // settle on the ground
         if (!pc.Grounded || pc.State != Player.MoveState.Idle) return null;
         pc.Input2 = new Vector2(0, 1);
-        prevInput.SetValue(pc, pc.Input2);   // held since before: no press
+        prevKeys.SetValue(pc, pc.Input2);   // held since before: no press
         pc.JumpHeld = true;
         step(dt); pc.Anim.Advance(dt);
         pc.JumpHeld = false;

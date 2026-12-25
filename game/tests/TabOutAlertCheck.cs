@@ -64,6 +64,7 @@ public partial class TabOutAlertDriver : Node
         await Frames(30);
 
         var assets = UiAssets.Shared(PackSet.Shared(Settings.DataDir));
+        Settings.OriginalInventory = true;      // it reads the original window's own objects
         var options = new FrontEndOptions(assets, 0);
         AddChild(options);
         options.Open();

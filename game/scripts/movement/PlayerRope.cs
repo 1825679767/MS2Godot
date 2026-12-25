@@ -16,7 +16,7 @@ public partial class Player
     float ropeAngle;                      // m_fAngle (radians, the client's negated yaw)
     float ropeTake, ropeTakeDur, ropeKeyT, ropeTurnT = -1;
     float ropeStepT = -1, ropeStepDur, ropeStepPrev;   // m_timerA0
-    bool ropeBegan, ropeRestart, ropeEndDone;   // ropeEndDone: this playback's EndOfSequence has run
+    bool ropeEndDone;                     // this playback's EndOfSequence has run
     bool ropeUpLatch;                     // responsive rope: set on the rope; a held Up takes none until it is let go off it
 
     /// <summary>MyPC::TryUseChairOrBed (@0x1415248d0, mypc.cpp:1734-1759): takes a ladder (0xbadf0a13) or rope (0xc13e30c8),
@@ -56,7 +56,6 @@ public partial class Player
         ropeKeyT = 0;
         ropeTurnT = -1;
         ropeStepT = -1;
-        ropeRestart = false;
         ropeFrom = GlobalPosition;
         ropeBase = r.Position;
         // the rope in front of the facing plane: keep the facing; behind: turn to it
@@ -88,6 +87,7 @@ public partial class Player
         // StateRope::vfunc_8: up / down after 100 ms; left / right once held 500 ms since the press
         var input = Vector2.Zero;
         ropeKeyT += dt;
+        ropeCycleT += dt;
         if (ropeKeyT >= MoveConfig.RopeKeyDelay) input.Y = rawInput.Y > 0 ? 1 : rawInput.Y < 0 ? -1 : 0;
         bool sidePressed = rawInput.X != 0 && prevRawInput.X != rawInput.X;
         if (sidePressed) ropeTurnT = 0;
@@ -205,33 +205,37 @@ public partial class Player
         if (target != GlobalPosition && !Overlaps(target)) GlobalPosition = target;
     }
 
-    /// <summary>TextKeyEvent ("begin" of a climb cycle starts the 400 ms step) and EndOfSequence.</summary>
+    /// <summary>EndOfSequence of the turn and the take: back to the idle hands. A climb cycle's own end is <see cref="RopeCycleStopped"/>.</summary>
     void RopeSequenceEvents()
     {
-        bool climbSeq = CurrentAnim == Anims?.Name(Act.PoleUp) || CurrentAnim == Anims?.Name(Act.PoleDown);
-        if (climbSeq && !ropeBegan)
-        {
-            float begin = Anims.TextKey(CurrentAnim, "begin");
-            if (begin < 0 || Anim.CurrentAnimationPosition >= begin)
-            {
-                ropeBegan = true;
-                ropeStepT = 0;
-                ropeStepPrev = 0;
-                ropeStepDur = MoveConfig.RopeStepTime;
-            }
-        }
-        if (!ropePass.Ended(Anim) || ropeEndDone) return;
+        if (ropeEndDone || !ropePass.Ended(Anim)) return;
+        if (CurrentAnim != Anims?.Name(Act.PoleTurn) && CurrentAnim != Anims?.Name(Act.PoleTake)) return;
         ropeEndDone = true;
-        if (climbSeq) { rsub = RopeSub.Ended; ropeRestart = true; }
-        else if (CurrentAnim == Anims?.Name(Act.PoleTurn) || CurrentAnim == Anims?.Name(Act.PoleTake)) rsub = RopeSub.Idle;
+        rsub = RopeSub.Idle;
     }
 
     /// <summary>The rope sequence's EndOfSequence: a clamp's end, a loop's first pass (Pole_Turn_A is a LOOP kf, and the
     /// turn still returns to the idle at its first end).</summary>
     SequencePass ropePass;
+    float ropeCycleT, ropeCycleLen;   // the climb cycle's time, and when the next may start
+
+    /// <summary>EndOfSequence of a climb cycle (sub 0x36, StopAnimation) and vfunc_3's next one with the key still held, two of the
+    /// original's frames later as on the ladder (<see cref="MoveConfig.LadderCycleGap"/>): 150 units in 0.433 s.</summary>
+    /// <returns>whether the hands' sequence is a stopped climb cycle</returns>
+    bool RopeCycleStopped()
+    {
+        if (CurrentAnim != Anims?.Name(Act.PoleUp) && CurrentAnim != Anims?.Name(Act.PoleDown)) return false;
+        if (ropeEndDone) return true;
+        if (rsub is not (RopeSub.Up or RopeSub.Down) || ropeCycleT < ropeCycleLen - 1e-4f) return false;
+        rsub = moveDir.Y > 0 ? RopeSub.Up : moveDir.Y < 0 ? RopeSub.Down : RopeSub.Ended;
+        return ropeEndDone = true;
+    }
 
     void RopeAnimation()
     {
+        bool ended = ropeEndDone, stopped = RopeCycleStopped();
+        // what a frame ran past the cycle's end belongs to the next cycle
+        float over = stopped && !ended ? Mathf.Max(ropeCycleT - ropeCycleLen, 0) : 0;
         // StateRope::vfunc_9
         Act? a = rsub switch
         {
@@ -243,14 +247,20 @@ public partial class Player
             _ => null,
         };
         if (a == null) return;
-        bool restart = ropeRestart && a is Act.PoleUp or Act.PoleDown;
-        if (restart || Anims?.Name(a.Value) != CurrentAnim)
-        {
-            ropeRestart = false;
-            ropeEndDone = false;
-            ropePass.Start();
-            if (a is Act.PoleUp or Act.PoleDown) ropeBegan = false;
-        }
-        PlayAct(a.Value, restart: restart);
+        string name = Anims?.Name(a.Value);
+        if (name == null || (name == CurrentAnim && !stopped)) return;
+        // NiActorManager::Update plays a running transition to its end before the next sequence starts (NiActorManager.cpp:452-775):
+        // the first pull waits for the hands' blend into the idle
+        if (blendHold >= 0 && !stopped) return;
+        if (SkillSequencePlaying() || !Anim.HasAnimation(name)) return;
+        PlaySequence(name, 1f, restart: stopped, forced: stopped);   // a stopped sequence leaves nothing to blend from
+        ropeEndDone = false;
+        ropePass.Start();
+        if (a is not (Act.PoleUp or Act.PoleDown)) return;
+        // TextKeyEvent: the "begin" key of a climb cycle, at its first frame, starts the 400 ms step also while the blend holds that frame
+        ropeCycleT = ropeStepT = over;
+        ropeStepPrev = 0;
+        ropeStepDur = MoveConfig.RopeStepTime;
+        ropeCycleLen = Mathf.Max(blendHold, 0) + (float)Anim.CurrentAnimationLength + MoveConfig.LadderCycleGap;
     }
 }

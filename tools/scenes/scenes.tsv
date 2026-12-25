@@ -20,11 +20,11 @@ color_map	-	MS2_PERF_SYNCCHECK=1
 gc_recorder_finalize	-	MS2_GCLOG=@TMP@/gc.tsv	
 camera_pull	-		--options-file @OPTS@ --field 02010086_bf --spawn 4350,2250,1200 --no-npcs
 device_textures	headless	MS2_NO_BC=1 XDG_DATA_HOME=@TMP@/data	
-camera_option	-		--options-file @OPTS@ --field 52000100_qd --no-npcs ;; --options-file @OPTS@ --field 52000100_qd --no-npcs --camopt-phase restart
+camera_option	-	SEED_UIGEN=1 XDG_DATA_HOME=@TMP@/xdg	--options-file @OPTS@ --field 52000100_qd --no-npcs ;; --options-file @OPTS@ --field 52000100_qd --no-npcs --camopt-phase restart
 multisample_option	-		--options-file @OPTS@
 option_window	-		--options-file @OPTS@
 character_order	-		--options-file @OPTS@
-character_window	-		--options-file @OPTS@ --window-ui=native --part open ;; --options-file @OPTS@ --window-ui=native --part drag ;; --options-file @OPTS@ --window-ui=native --part keys ;; --options-file @OPTS@ --window-ui=native --part look ;; --options-file @OPTS@ --window-ui=classic --part open ;; --options-file @OPTS@ --window-ui=classic --part drag ;; --options-file @OPTS@ --window-ui=classic --part keys ;; --options-file @OPTS@ --window-ui=classic --part look ;; --options-file @OPTS@ --window-ui=native --part release
+character_window	-	SEED_UIGEN=1 XDG_DATA_HOME=@TMP@/xdg	--options-file @OPTS@ --window-ui=native --part open ;; --options-file @OPTS@ --window-ui=native --part drag ;; --options-file @OPTS@ --window-ui=native --part keys ;; --options-file @OPTS@ --window-ui=native --part look ;; --options-file @OPTS@ --window-ui=classic --part open ;; --options-file @OPTS@ --window-ui=classic --part drag ;; --options-file @OPTS@ --window-ui=classic --part keys ;; --options-file @OPTS@ --window-ui=classic --part look ;; --options-file @OPTS@ --window-ui=native --part release
 enchant_window	-		--options-file @OPTS@ --window-ui=native ;; --options-file @OPTS@ --window-ui=classic	420
 quest_window	-		--options-file @OPTS@ ;; --options-file @OPTS@ --part align,texts,life	420
 community_window	-		--options-file @OPTS@ ;; --options-file @OPTS@ --part align,texts,reopen ;; --options-file @OPTS@ --part sounds	600
@@ -33,13 +33,13 @@ mail_window	-		--options-file @OPTS@ --window-ui=native ;; --options-file @OPTS@
 trade_window	-		--options-file @OPTS@ --window-ui=native ;; --options-file @OPTS@ --window-ui=native --text 150	300
 party_search_window	-		--options-file @OPTS@ --window-ui=native ;; --options-file @OPTS@ --window-ui=native --text 150	300
 talk_window	-		--size 1280x720		--fixed-fps 60
-front_end_options	-		--options-file @OPTS@
+front_end_options	-	SEED_UIGEN=1 XDG_DATA_HOME=@TMP@/xdg	--options-file @OPTS@
 music_route	-		--options-file @OPTS@
 music_switch	-		--options-file @OPTS@
 options_threads	-		--options-file @OPTS@
 pad_input	-		--options-file @OPTS@
 pad_device	-		--options-file @OPTS@
-pad_key_rebind	-		--options-file @OPTS@
+pad_key_rebind	-	SEED_UIGEN=1 XDG_DATA_HOME=@TMP@/xdg	--options-file @OPTS@
 key_preset_move	-		--options-file @OPTS@
 # rt_ao: the off run checks that no occlusion object, pass or structure exists; that the off render is byte for byte the
 #   render before the option needs a shot of the same GPU and driver, so it is taken by hand with --ref (a base build's
@@ -80,16 +80,16 @@ own_dash_cancel	-		--options-file @OPTS@ --no-npcs
 plot_cubes	-		--dir @TMP@ --frames 8	
 closed_retention	-			900
 cube_dup	-		--dir @TMP@ --frames 40	
-language_pick	-	NO_LOAD_ERRORS=1	--options-file @OPTS@ ;; --options-file @OPTS@ --language de --pick-phase arg
+language_pick	-	NO_LOAD_ERRORS=1 SEED_UIGEN=1 XDG_DATA_HOME=@TMP@/xdg	--options-file @OPTS@ ;; --options-file @OPTS@ --language de --pick-phase arg
 language_tables	-	NO_LOAD_ERRORS=1	--options-file @OPTS@
 window_compare	-		--rounds 1 --heavy 1	
 cut_scene_movie_subtitle	-		--movie=common/KiliansTruth.usm ;; --movie=common/Customize_Intro.usm --captions
-display_keep	-		--options-file @OPTS@
+display_keep	-	SEED_UIGEN=1 XDG_DATA_HOME=@TMP@/xdg	--options-file @OPTS@
 no_sequence_motion	-		--options-file @OPTS@
 pad_radial	-		--options-file @OPTS@
 pad_rebind_hold	-		--options-file @OPTS@
 pad_windows	-		--options-file @OPTS@ --size 1280x720
-shadow_option	-		--options-file @OPTS@
+shadow_option	-	SEED_UIGEN=1 XDG_DATA_HOME=@TMP@/xdg	--options-file @OPTS@
 wheel_key	-		--options-file @OPTS@
 tabout_alert_check	-	MS2_ALERT_LOG=@TMP@/alert.log	
 update_check_scene	-	XDG_DATA_HOME=@TMP@/xdg XDG_CONFIG_HOME=@TMP@/cfg MS2_SHELL_OPEN_LOG=@TMP@/open.log	
@@ -109,6 +109,7 @@ dialog_close_all	headless			1500	--fixed-fps 60
 phone_page	-		--size 3120x1440 --shot-dir @TMP@ ;; --size 3120x1440 --text 150 --shot-dir @TMP@		
 phone_enchant	-	MS2_TOUCH_DPI=512 MS2_TOUCH_SAFE=145,0,0,0	--phone --size 3120x1440 --options-file @OPTS@ --shot-dir @TMP@ ;; --phone --size 3120x1440 --text 150 --options-file @OPTS@ --shot-dir @TMP@	600
 phone_quests	-	MS2_TOUCH_DPI=512 MS2_TOUCH_SAFE=145,0,0,0	--size 3120x1440 --shot-dir @TMP@ ;; --size 3120x1440 --text 150 --shot-dir @TMP@	600
+option_native	bare>=3200x1500	SEED_UIGEN=1 XDG_DATA_HOME=@TMP@/xdg@RUN@ MS2_TOUCH_DPI=512 MS2_TOUCH_SAFE=145,0,0,0	--options-file @OPTS@ --part pages,align,window --text 100,150 --size 1920x1080 --shot-dir @TMP@ ;; --options-file @OPTS@ --part phone --text 100,150 --size 3120x1440 --shot-dir @TMP@ ;; --options-file @OPTS@ --language de --part align --window-ui=native --size 1920x1080	900
 phone_friends	-	MS2_TOUCH_DPI=512 MS2_TOUCH_SAFE=145,0,0,0	--size 3120x1440 --part 1 --shot-dir @TMP@ ;; --size 3120x1440 --part 2 --shot-dir @TMP@ ;; --size 3120x1440 --part 3 --shot-dir @TMP@ ;; --size 3120x1440 --part 4 --shot-dir @TMP@ ;; --size 3120x1440 --text 150 --part 1 --shot-dir @TMP@	600
 phone_guild	-	MS2_TOUCH_DPI=512 MS2_TOUCH_SAFE=145,0,0,0	--size 3120x1440 --part 1 --shot-dir @TMP@ ;; --size 3120x1440 --part 2 --shot-dir @TMP@ ;; --size 3120x1440 --part 3 --shot-dir @TMP@ ;; --size 3120x1440 --part 4 --shot-dir @TMP@ ;; --size 3120x1440 --part 5 --shot-dir @TMP@ ;; --size 3120x1440 --part 6 --shot-dir @TMP@ ;; --size 3120x1440 --text 150 --part 1 --shot-dir @TMP@	900
 phone_map	-	MS2_TOUCH_DPI=512 MS2_TOUCH_SAFE=145,0,0,0	--size 3120x1440 --shot-dir @TMP@ ;; --size 3120x1440 --text 150 --shot-dir @TMP@	600
@@ -123,6 +124,11 @@ talk_phone	-		--size 3120x1440 --shot-dir @TMP@ ;; --size 3120x1440 --text 150 -
 minimap_align	-		--options-file @OPTS@	2400
 black_market_window	-		--options-file @OPTS@ --window-ui=native --size 1600x1000 --shot-dir @TMP@ ;; --options-file @OPTS@ --window-ui=native --size 1600x1000 --text 150 --shot-dir @TMP@	600
 skill_window	-		--window-ui=native ;; --window-ui=classic
+# These save settings, options or keys (CheckProfile refuses it in the user folder shared with the game).
+front_end_pad_lazy	-	SEED_UIGEN=1 XDG_DATA_HOME=@TMP@/xdg	
+name_tag_enemy_option	-	SEED_UIGEN=1 XDG_DATA_HOME=@TMP@/xdg	
+own_window	-	SEED_UIGEN=1 XDG_DATA_HOME=@TMP@/xdg	
+settings_file	-	SEED_UIGEN=1 XDG_DATA_HOME=@TMP@/xdg	
 phone_chat	bare>=3200x1500	SEED_UIGEN=1 XDG_DATA_HOME=@TMP@/xdg@RUN@	--options-file @OPTS@ --size 3120x1440 --safe 145,0,0,0 --groupchat-fixture		--fixed-fps 60
 phone_trade	-	MS2_TOUCH_DPI=512 MS2_TOUCH_SAFE=145,0,0,0	--size 3120x1440 --shot-dir @TMP@ ;; --size 3120x1440 --text 150 --shot-dir @TMP@	600
 phone_party_search	-	MS2_TOUCH_DPI=512 MS2_TOUCH_SAFE=145,0,0,0	--size 3120x1440 --shot-dir @TMP@ ;; --size 3120x1440 --text 150 --shot-dir @TMP@	600

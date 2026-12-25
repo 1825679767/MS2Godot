@@ -82,7 +82,20 @@ these keys (the KMS data has the Limit Break rows, for example) keeps its own te
 | `$s_ms2godot_setup_field` | The same cover, second line after that: the field loads |
 | `$s_ms2godot_setup_frames` | The same cover, second line after that: `{0}` = the frames drawn while the graphics compile |
 | `$s_ms2godot_language_preparing` | Line at the top of the window while the texts of a language chosen at login or character select are prepared |
+| `$s_ms2godot_option_in_game` | The options on a phone, at login: why a page that is off cannot be opened |
+| `$s_ms2godot_option_go_there` | The options on a phone: the button of the text size row on the page of the touch controls; it opens the page the setting is on |
+| `$s_ms2godot_option_keep` | The options on a phone: the answer that leaves a row as it is |
+| `$s_ms2godot_option_reset_row` | The options on a phone, after a finger was held on a row: the question before it goes back to its default |
 | `$s_ms2godot_options_next_map` | Notice on OK / Apply in the options when a changed setting takes effect on the next map |
+| `$s_ms2godot_options_not_saved` | Notice on OK / Apply in the options when the file with the settings could not be written (read-only, or the disk is full) |
+| `$s_ms2godot_option_results` | The search of the options: the head of the list of matches before anything is typed |
+| `$s_ms2godot_option_no_match` | The search of the options: nothing matches |
+| `$s_ms2godot_option_one_match` | The search of the options: one row matches |
+| `$s_ms2godot_option_matches` | The search of the options: how many rows match; `{0}` is the number |
+| `$s_ms2godot_option_first_match` | The search of the options: the hover text of the button that goes to the first match |
+| `$s_ms2godot_option_filter_keys` | The key list of the options: what stands in the empty filter field |
+| `$s_ms2godot_option_filter_clear` | The key list of the options: the hover text of the button that empties the filter field |
+| `$s_ms2godot_option_unbind` | The key list of the options: takes the keys off an action |
 | `$s_ms2godot_pad_ok` | Windows used with a gamepad: "OK", confirm on a button or tab |
 | `$s_ms2godot_pad_restock` | Windows used with a gamepad: "Get new products now?", the question of the shop's restock button |
 | `$s_ms2godot_pad_no` | Windows used with a gamepad: "No", the answer of a question that changes nothing |

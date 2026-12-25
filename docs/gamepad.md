@@ -4,11 +4,11 @@ Turn the gamepad on in the options (Controls > Game Pad); as in the original cli
 windows with the pad's mouse cursor. MS2Godot keeps that cursor and adds a second way: a mark on one place of a window, moved by the
 D-pad. The bag, the character window, shops, the bank and storages, the skill window, the quest journal, the world map, the mailbox,
 the window a letter is written in, the friends window, the guild window and its house, the black market, trades, the windows for enchanting
-and for changing attributes, the party search and the question boxes have it. A window that opens while the pad is in use has the mark at once; the character still walks with the left stick.
+and for changing attributes, the party search, the options and the question boxes have it. A window that opens while the pad is in use has the mark at once; the character still walks with the left stick.
 
 | Button (Xbox names) | In a window |
 |---|---|
-| D-pad | the next place in that direction; a list scrolls along, and at the end it goes on at the other side. Left and right on a number change it: a count by one, money by its first digit |
+| D-pad | the next place in that direction; a list scrolls along, and at the end it goes on at the other side. Left and right on a number change it: a count by one, money by its first digit; on a slider they move it |
 | A | what a click or double click does: use, equip, buy, sell, choose |
 | B | puts a carried item back, closes a list, then the window with the mark |
 | X | picks an item up, and puts it down at another place; in a question it does nothing |
@@ -31,6 +31,8 @@ that one here too; if it is A, then B confirms.
   begins on yes.
 - A window or a question that opens by itself takes no confirm for the first third of a second. The same goes for a place where another
   item, letter or player has just come: the press was meant for what was there before.
+- In the options the page scrolls to the row with the mark. Y on a row takes it back to its default after a question, Y on a key takes the
+  key off. A on a pad's key waits for the button that shall do it from then on, B on a list closes the list.
 - In the friends window A on a player opens what the right mouse button shows: whisper, visit, invite and so on. In the mailbox the list
   on Y has the same lines for the sender.
 - Items for a trade or for the black market come from the bag, as with the mouse: the right stick pressed goes there, A on an item offers
