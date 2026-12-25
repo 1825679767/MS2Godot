@@ -389,6 +389,22 @@ public class GuildWindowTests
         Assert.That((b.W.Popup, b.Sent.Count), Is.EqualTo((GuildPopup.None, 0)));
     }
 
+    /// <summary>A press on the bar gives the number the original window gives there; the limits between two numbers were measured on it.</summary>
+    [Test, GameData]
+    public void APressOnTheSliderGivesTheOriginalsNumber()
+    {
+        var b = new Box(Guild(false));
+        b.Book.Property = _ => new GuildProperty(100_000, 10, 60);
+        b.Click(GuildSpot.Donate);
+        Assert.That(b.W.DonateMax, Is.EqualTo(10));
+        var box = b.W.PopupBox;
+        foreach (var (x, count) in new[] { (51, 1), (52, 2), (83, 2), (84, 3), (273, 8), (274, 9), (305, 9), (306, 10) })
+        {
+            b.W.MouseDown(box.X + x, box.Y + GuildWindow.SliderY); b.W.MouseUp(box.X + x, box.Y + GuildWindow.SliderY, false);
+            Assert.That(b.W.DonateCount, Is.EqualTo(count), $"at {x}");
+        }
+    }
+
     [Test, GameData]
     public void TheGradesAreSentWithTheRightsThatWereTicked()
     {

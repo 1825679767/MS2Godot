@@ -467,7 +467,9 @@ public sealed class GuildWindow : GuildWindowState, IDrawnWindow
     };
     public (double X, double Y, double Width, double Height) PopupBox => PopupPlace(Popup) is var (x, y, w, h) ? (x + PopupShiftX, y + PopupShiftY, w, h) : default;
 
-    public const double RightsX = 155.5, RightsY = 161.5, RightsStep = 31, SliderX = 39, SliderY = 134, SliderWidth = 282;
+    public const double RightsX = 155.5, RightsY = 161.5, RightsStep = 31, SliderX = 39, SliderY = 134, SliderWidth = 285;
+    /// <summary>A press on the bar counts from a little left of its start, measured on the original window.</summary>
+    const double SliderPress = SliderX - 3;
     public const double LetterX = 119, LetterY = 105, LetterWidth = 292, LetterHeight = 246;
 
     /// <summary>A typed field's box in the window, empty while its small window is closed. The host takes a field away that <see cref="Covered"/> says a list lies over.</summary>
@@ -727,7 +729,7 @@ public sealed class GuildWindow : GuildWindowState, IDrawnWindow
 
     void Slide(double x)
     {
-        if (DonateMax > 1) PickDonateCount(1 + (int)Math.Round((x - PopupBox.X - SliderX) / SliderWidth * (DonateMax - 1)));
+        if (DonateMax > 1) PickDonateCount(1 + (int)Math.Round((x - PopupBox.X - SliderPress) / SliderWidth * (DonateMax - 1)));
     }
 
     void MovePopup(double dx, double dy)

@@ -177,8 +177,8 @@ public sealed partial class GuildCanvas : GuildCanvasBase
         Bar(p.Layer, corner + At(38, 130), 285, 8, SliderEdge);
         Bar(p.Layer, corner + At(39, 131), 283, 6, SliderGround);
         double x = GuildWindow.SliderX + GuildWindow.SliderWidth * (win.DonateMax > 1 ? (win.DonateCount - 1.0) / (win.DonateMax - 1) : 1);
-        Bar(p.Layer, corner + At(39, 131), x - 39, 6, SliderFill);
-        DrawPicture(p.Layer, pics.Get(p.Symbol, p.Frame), corner + At(x - 18, 124));
+        Bar(p.Layer, corner + At(39, 131), Math.Min(x - 39, 283), 6, SliderFill);
+        DrawPicture(p.Layer, pics.Get(p.Symbol, p.Frame), corner + At(x - 12, 124));
     }
 
     // ---- layers, from the back to the front
