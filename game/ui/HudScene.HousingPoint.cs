@@ -11,8 +11,7 @@ namespace Ms2Godot.Ui;
 /// is in neither mode 3 nor mode 2 (uiservice.cpp:759-765; the resize window 0x4f7e takes mode 3). It follows the server's 0x27
 /// (<see cref="Net.LiveSession.HousingGradeChanged"/>, RefreshInfo), the resize answers (vfunc_84) and the cube adds and removes
 /// (the item event flush, vfunc_34).
-/// <para>The place counts stand for FUN_1410d27c0 over the field's placed cubes against the field's UGC map group 1: the cube map
-/// service's per-group cell sets (fd8) are not ported, so the count is of every placed cube rather than of the group's columns.</para>
+/// <para>The place counts are FUN_1410d27c0's, over the own plot's columns alone (<see cref="CubePlaceLimits.CountOf"/>).</para>
 /// </summary>
 public partial class HudScene
 {
@@ -116,19 +115,11 @@ public partial class HudScene
         return housingCategoryCounts = counts;
     }
 
-    /// <summary>FUN_1410d27c0(account, mode) as far as it is ported: the field's UGC map group 1 gives the limit, the placed cubes
-    /// whose install object passes <see cref="HousingPointDialogController.PlaceKind"/> the count; 0 / 0 without the map.</summary>
-    (int, int) HousingPlaceCount(Net.LiveSession live, GameTables tables, int mode)
-    {
-        if (live.FieldId is not int field || live.UgcMaps()?.GroupOf(field, 1) is not { } group) return (0, 0);
-        int count = 0;
-        if (player?.Cubes?.Cells is { } cells)
-            foreach (int key in cells.PlacedKeys)
-                if (cells.TryCubeItemAtKey(key, out var item) && tables.Items.Get(item.ItemId) is { } data
-                    && HousingPointDialogController.PlaceKind(mode, data, tables.ObjectDataOf(data.InstallObjCode)?.Cube))
-                    count++;
-        return (count, HousingPointDialogController.PlaceLimit(mode, group));
-    }
+    /// <summary>FUN_1410d27c0(own account, mode): the own plot's maids (1), trigger tools (2) or install npcs (4) and their
+    /// limit; 0 / 0 on another's plot (<see cref="CubePlaceLimits.CountOf"/>).</summary>
+    (int, int) HousingPlaceCount(Net.LiveSession live, GameTables tables, int mode) => live.FieldId is not int field ? (0, 0)
+        : CubePlaceLimits.CountOf(player?.Cubes?.Cells, live.UgcMaps(), live.OwnAccountId, field, live.CubeMap?.MapId ?? field,
+            live.CurrentFieldIsIndoor, tables.Items.Get, tables.ObjectDataOf, mode);
 
     Ms2.Formats.World.MasteryInteriorTable masteryInterior;
     bool masteryInteriorTried;

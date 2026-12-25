@@ -674,6 +674,28 @@ public class CubeBuildValidatorTests
         Assert.That(c.Limits.HasRoom(c, CubePlaceLimits.Maid), Is.False);
     }
 
+    // the housing window's numbers (uiugchousingpointdialog.cpp:335-337) are the same walk, not every cube of the field: a maid
+    // on another plot and one above the build height do not count
+    [TestCase("maid")]
+    [TestCase("trigger tool")]
+    [TestCase("install npc")]
+    public void TheHousingWindowCountsTheOwnPlotAlone(string kind)
+    {
+        int id = Limited(kind);
+        HouseLimits(3);
+        int mode = kind switch { "maid" => CubePlaceLimits.Maid, "trigger tool" => CubePlaceLimits.TriggerTool, _ => CubePlaceLimits.InstallNpc };
+        map.AddMapCube((40, 40, 0), new Vector3(6000, 6000, 0), new CubeTraits { Kind = 1, Group = 2 });
+        Place((5, 5, 1), id);
+        Place((6, 5, 1), id);
+        Place((5, 5, 9), id);
+        Place((40, 40, 1), id);
+        (int, int) Of(long account) => CubePlaceLimits.CountOf(map, c.UgcMaps, account, c.FieldId, c.CubeMapId, c.IsIndoor, c.ItemDataOf, c.ObjectDataOf, mode);
+        Assert.That(map.PlacedKeys, Has.Count.EqualTo(4));
+        Assert.That(Of(Acct), Is.EqualTo((2, 3)));
+        Assert.That(Of(Other), Is.EqualTo((0, 0)), "a visitor has no plot here");
+        Assert.That(CubePlaceLimits.CountOf(null, c.UgcMaps, Acct, c.FieldId, c.CubeMapId, true, c.ItemDataOf, c.ObjectDataOf, mode), Is.EqualTo((0, 0)));
+    }
+
     [Test]
     public void AMaidNeedsTheGroundRightUnderIt()
     {
