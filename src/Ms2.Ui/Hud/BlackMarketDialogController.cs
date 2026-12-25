@@ -1719,7 +1719,8 @@ public sealed partial class BlackMarketDialogController : UiController, IBlackMa
             if (d.Book.FindSearchProduct(id) is not { Item: not null } e) return;
             int st = e.GetState(false, d.ServerTime());
             if (!string.Equals(state, StateName(st), StringComparison.OrdinalIgnoreCase)) UpdateItem(e, st);
-            if (st == 4) { d.Notice(d.Common(0x87)); return; }
+            // the drawn window shows a listing with nothing left as sold out, so a press says the same
+            if (st == 4 || d.Native != null && e.Remain <= 0) { d.Notice(d.Common(0x87)); return; }
             if (st == 3) { d.Notice(d.CommonKey("s_blackmarket_error_buy_expired")); return; }
             if (e.Product.SellerAccountId == d.OwnAccountId())
             {

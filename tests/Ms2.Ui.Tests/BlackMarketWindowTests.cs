@@ -410,12 +410,13 @@ public partial class BlackMarketWindowTests
     }
 
     [Test, GameData]
-    public void GoodsThatAreSoldOutSaySoAndSendNothing()
+    public void GoodsThatAreSoldOutSaySoAndSendNothing([Values] bool boughtUpHere)
     {
         var r = new Rig();
-        r.Search(r.Product(1, 0));
+        r.Search(r.Product(1, boughtUpHere ? 1 : 0));
+        if (boughtUpHere) r.Book.OnBlackMarket(new BlackMarketMessage.Bought(1, 1) { Mode = 5 });
         r.Shown.Clear();
-        Assert.That(r.W.RowEnabled(0), Is.True, "the original's button stays");
+        Assert.That((r.W.GoodsAt(0)!.State, r.W.RowEnabled(0)), Is.EqualTo((4, true)), "the original's button stays");
         r.W.PickButton(0);
         Assert.That((r.Shown.Count, r.Boxes.Count, r.Sent.Count, r.W.Waiting), Is.EqualTo((1, 0, 0, false)));
     }
