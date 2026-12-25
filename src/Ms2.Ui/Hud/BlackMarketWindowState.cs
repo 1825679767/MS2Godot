@@ -447,8 +447,8 @@ public abstract class BlackMarketWindowState : IBlackMarketWindow
         CloseList();
         if (!SearchEnabled) return;
         LeaveField();
-        Actions.Search(Query());
         sortBefore = null;
+        Actions.Search(Query());
     }
 
     public void ClearName() { Put(MarketField.Name, ""); if (OpenList == MarketList.Names) CloseList(); }
@@ -477,13 +477,12 @@ public abstract class BlackMarketWindowState : IBlackMarketWindow
         if (Page != 0 || !SearchEnabled) return;
         bool level = column == "level", up = !(level ? levelUp : priceUp);
         if (!Actions.SortBy(column, up)) return;
-        if (level) levelUp = up; else priceUp = up;
         sortBefore = (SortColumn, SortUp, levelUp, priceUp);
+        if (level) levelUp = up; else priceUp = up;
         (SortColumn, SortUp) = (column, up);
         Mark(MarketDirty.Rows);
     }
 
-    // ---- the rows and pages of every list
     (string Column, bool Up, bool LevelUp, bool PriceUp)? sortBefore;
     /// <summary>The goods are still in the order they were in: the titles say so.</summary>
     public void SearchRefused()
@@ -494,6 +493,7 @@ public abstract class BlackMarketWindowState : IBlackMarketWindow
         Mark(MarketDirty.Rows);
     }
 
+    // ---- the rows and pages of every list
 
     IReadOnlyList<MarketGoods> own = Array.Empty<MarketGoods>();
     IReadOnlyList<MarketMesos> ownMesos = Array.Empty<MarketMesos>(), saleMesos = Array.Empty<MarketMesos>();

@@ -48,11 +48,11 @@ public sealed partial class BlackMarketDialogController : IBlackMarketActions
         Native.SetPage(firstPage);
         ChangeTab(firstPage);
         firstPage = 0;
+        GoOnWaiting();
     }
 
     // ---- one request at a time
 
-        GoOnWaiting();
     enum Waits { No, Items, Mesos }
     Waits waiting;
     /// <summary>The server owes an answer to a purchase, a sale or a listing taken back.</summary>
@@ -123,10 +123,6 @@ public sealed partial class BlackMarketDialogController : IBlackMarketActions
         if (waiting == Waits.Mesos && m is MesoMarketMessage.Result or MesoMarketMessage.BuyResult or MesoMarketMessage.Registered or MesoMarketMessage.OwnRemoved) WaitFor(Waits.No);
     }
 
-    // ---- the window shows in another form
-
-    int firstPage;
-    /// <summary>The goods found stay for the view that comes.</summary>
     // ---- the open question
 
     MessageBoxData question;
@@ -142,6 +138,10 @@ public sealed partial class BlackMarketDialogController : IBlackMarketActions
         question = null;
     }
 
+    // ---- the window shows in another form
+
+    int firstPage;
+    /// <summary>The goods found stay for the view that comes.</summary>
     bool KeepsSearch;
 
     /// <summary>The window's view goes, another one comes; the market itself stays open. A drawn window begins on the page the old
@@ -220,15 +220,15 @@ public sealed partial class BlackMarketDialogController : IBlackMarketActions
         int shownPage, wantedPage = -1;
         bool ended;             // the server has no more goods for this search
         long asked;
+        int askedOrder;
         string typedName = "";
         const int SearchAnswerMs = 10000;
-
-        IReadOnlyList<BlackMarketEntry> Found => held != null ? d.Book.SearchProducts : Array.Empty<BlackMarketEntry>();
-        int askedOrder;
-
-        public List<MarketChoice> KindsIn(int category) => Choices(SubTabs(category));
         /// <summary>The search whose goods show, with the page it was last asked for; null before the first answer.</summary>
         BlackMarketSearch held;
+
+        IReadOnlyList<BlackMarketEntry> Found => held != null ? d.Book.SearchProducts : Array.Empty<BlackMarketEntry>();
+
+        public List<MarketChoice> KindsIn(int category) => Choices(SubTabs(category));
 
         public List<string> NamesWith(string text)
         {
@@ -332,15 +332,15 @@ public sealed partial class BlackMarketDialogController : IBlackMarketActions
         void Refused()
         {
             pending = 0;
-            wantedPage = -1;
-            ShowNotice();
-        }
-    }
             sendPending = false;
-
+            wantedPage = -1;
             cond = held?.Copy();
             d.Book.KeepSearch();
             d.Native.SearchRefused();
+            ShowNotice();
+        }
+    }
+
     sealed partial class RegisterPage
     {
         readonly List<BlackMarketEntry> shownOwn = new();

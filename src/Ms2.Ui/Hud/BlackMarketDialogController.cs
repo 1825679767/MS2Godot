@@ -146,9 +146,9 @@ public sealed partial class BlackMarketDialogController : UiController, IBlackMa
     /// <summary>vfunc_65 (@0x1418cf620) after the base open succeeds: SendBlackMarketMode1, then SendMesoMarket.</summary>
     public void Opened()
     {
+        if (AnswerAwaited) Probe();      // from before the market closed, or showed in another form
         Book.SendOwnList();
         MesoBook?.SendLoad();
-        if (AnswerAwaited) Probe();      // from before the market closed, or showed in another form
     }
 
     /// <summary>vfunc_72: dead while open → the dead notice and close.</summary>
@@ -180,9 +180,9 @@ public sealed partial class BlackMarketDialogController : UiController, IBlackMa
         mesoRegister.OnInit();
         mesoSingle.OnInit();
         Host.Invoke("initData");
+        GoOnWaiting();
     }
 
-        GoOnWaiting();
     object detailButton;
     Func<object[], object> detailHandler;
 
@@ -1399,10 +1399,10 @@ public sealed partial class BlackMarketDialogController : UiController, IBlackMa
             d.Book.SendSearch(cond);
             tick = (uint)d.Milliseconds();
             asked = d.Milliseconds();
+            askedOrder = ++d.order;
             sendPending = false;
         }
 
-            askedOrder = ++d.order;
         public bool OnCallback(string name, object[] a)
         {
             switch (name.ToLowerInvariant())
@@ -1670,11 +1670,11 @@ public sealed partial class BlackMarketDialogController : UiController, IBlackMa
         {
             if (Host?.Entity == null || cond == null || cond.MajorCategory != pending) return;
             pending = 0;
+            held = cond.Copy();
+            ended = d.Book.LastAnswer < Batch;
             if (d.Native != null) { ShowAnswer(first); return; }
             int total = d.Book.SearchProducts.Count;
             bool added = first < total;
-            held = cond.Copy();
-            ended = d.Book.LastAnswer < Batch;
             var rows = added ? Rows(first, end, tail + 1) : new List<object>();
             Host.Invoke("buildItemList", rows, added ? total : 0, first == 0);
             if (!added && first > 0) Host.Invoke(page, "offsetTotalItemCount", total);
@@ -1707,9 +1707,9 @@ public sealed partial class BlackMarketDialogController : UiController, IBlackMa
             }
             else if (type == 4)
             {
+                if (d.Native != null) { Refused(); return; }
                 pending = 0;
                 sendPending = false;
-                if (d.Native != null) { Refused(); return; }
                 Host.Invoke("errorSearchFromDelay");
             }
         }
