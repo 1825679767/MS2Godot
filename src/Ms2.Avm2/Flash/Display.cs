@@ -456,6 +456,13 @@ public class AsDisplayObject : AsEventDispatcher
         return boundsMemo;
     }
 
+    /// <summary>The stage point is in the object's bounds and in those of its script mask. From the kept bounds, without a shape test.</summary>
+    public bool CoversPoint(double gx, double gy)
+    {
+        var (lx, ly) = GlobalToLocal(gx, gy);
+        return MemoBounds().Contains(lx, ly) && (MaskObject is not { } m || m.CoversPoint(gx, gy));
+    }
+
     /// <summary>Ends the kept bounds of this object and of every ancestor holding them (the parent, or the button whose
     /// state this is, and both when a state object also has a parent).</summary>
     internal void BoundsChanged()

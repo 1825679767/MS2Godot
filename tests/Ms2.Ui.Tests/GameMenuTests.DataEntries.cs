@@ -184,4 +184,44 @@ public partial class GameMenuTests
         }
         Assert.That(problems, Is.Empty);
     }
+
+    /// <summary>A submenu's row names its key after a mouse and not after a finger, without a new build of the menu: the press that
+    /// switches may be the one on the menu.</summary>
+    [Test]
+    [NonParallelizable]
+    [GameData]
+    public void ASubmenusRowsNameNoKeyAfterAFinger()
+    {
+        var model = NewModel();
+        model.Keys = new KeyTable(packs, "en");
+        var (h, c) = Load(model);
+        List<string> Captions()
+        {
+            var all = new List<string>();
+            foreach (var top in c.Table.TopItems().Where(i => i.Children.Count > 0))
+            {
+                var dp = h.Get(h.Invoke(h.Invoke(h.Child("m_menus"), "getChildByName", c.Table.Find(top.Id).Name), "getChildByName", "m_button"), "dataProvider");
+                for (int i = 0; i < (int)Rt.ToNumber(h.Get(dp, "length")); i++) all.Add(Rt.ToString(h.Get(h.Invoke(dp, "requestItemAt", i), "tooltipName")));
+            }
+            return all;
+        }
+        var mouse = Captions();
+        Assert.That(mouse.Any(t => t.EndsWith(']')), "no row names a key");
+        try
+        {
+            int builds = c.Builds;
+            Ms2.Formats.World.TouchWords.On = true;
+            c.Update();
+            var finger = Captions();
+            Assert.That(finger, Has.None.EndsWith("]"));
+            Assert.That(finger, Is.EqualTo(mouse.Select(t => t.EndsWith(']') ? t[..t.LastIndexOf(" [", StringComparison.Ordinal)] : t)));
+            c.RefreshMenu();
+            Assert.That(Captions(), Is.EqualTo(finger), "after a new build");
+            Ms2.Formats.World.TouchWords.On = false;
+            c.Update();
+            Assert.That(Captions(), Is.EqualTo(mouse));
+            Assert.That(c.Builds, Is.EqualTo(builds + 1), "the switch built the menu again");
+        }
+        finally { Ms2.Formats.World.TouchWords.On = false; }
+    }
 }

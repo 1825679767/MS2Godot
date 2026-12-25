@@ -60,7 +60,7 @@ public sealed class SkillWindowHost : NativeWindowHost
     protected override WindowLook? Finds(double x, double y)
     {
         var h = Window.HitTest(x, y);
-        if (!Window.Enabled(h)) return new(FingerHit.None, FingerSpot.Plain);
+        if (!Window.Enabled(h)) return new(FingerHit.None, FingerSpot.Plain, Off: true);
         return h.Part switch
         {
             SkillPart.Skill => new(FingerHit.Target, FingerSpot.Slot, Right: Window.CanPutOnBar(h.Index)),
