@@ -375,7 +375,7 @@ public partial class BlackMarketWindowTests
         Assert.That((r.W.PageNumber, r.Sent.Count, r.W.IdAt(0)), Is.EqualTo((10, 0, 64L)));
         r.W.PickPage(true); r.W.PickPage(true);
         r.Pass(1200);
-        Assert.That(r.Take().OfType<BlackMarketSearchRequest>().Single().Condition.Page, Is.EqualTo(2));
+        Assert.That(r.Take().OfType<BlackMarketSearchRequest>().Single().Condition.Page, Is.EqualTo(11), "the server counts pages of seven");
         r.Book.OnBlackMarket(new BlackMarketMessage.SearchResult(new[] { r.Product(71) }));
         r.C.ReplyReceived(4);
         Assert.That((r.W.PageNumber, r.W.IdAt(0), r.W.CanGoOn), Is.EqualTo((11, 71L, false)));

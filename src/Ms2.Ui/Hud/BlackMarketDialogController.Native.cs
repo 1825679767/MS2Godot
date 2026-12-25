@@ -199,19 +199,19 @@ public sealed partial class BlackMarketDialogController : IBlackMarketActions
         /// <summary>A page of the goods the client holds shows at once; past them the server is asked for the next ones.</summary>
         public void TurnPage(bool on)
         {
-            if (pending != 0 || on ? pending != 0 || !CanGoOn : shownPage == 0) return;
+            if (pending != 0 || (on ? !CanGoOn : shownPage == 0)) return;
             int page = shownPage + (on ? 1 : -1);
             if (page * PageRows < Found.Count) { shownPage = page; ShowRows(); return; }
             if (cond == null) return;
-            cond.Page = Found.Count / Batch + 1;
+            // an answer holds ten pages, and the server counts in pages: the eleventh comes after the first
+            cond.Page += Batch / PageRows;
             wantedPage = page;
             Ask();
         }
 
         void ShowAnswer(int first)
         {
-            int added = Found.Count - first;
-            ended = added < Batch;
+            ended = d.Book.LastAnswer < Batch;
             if (first == 0) shownPage = 0;
             else if (wantedPage * PageRows < Found.Count && wantedPage >= 0) shownPage = wantedPage;
             wantedPage = -1;
