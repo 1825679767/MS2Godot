@@ -94,9 +94,12 @@ public class SessionLeaveSiteTests
         var migrate = Block(File.ReadAllText(Path.Combine(game, "net", "LiveSession.Migration.cs")), "async Task MigrateAsync(");
         Assert.That(Block(migrate, "catch (MoveRefusedException"), Does.Contain("ReturnToLoginScene();"));
         Assert.That(Block(migrate, "catch (Exception e)"), Does.Contain("ShowDisconnect("));
+        // the server's own words: their box after the return, whose reset closes the open boxes
+        Assert.That(Block(migrate, "catch (EntryNoticeException"), Does.Match(@"(?s)ReturnToLoginScene\(\);.*MessageBoxQueue\.Show\(said\);"));
         var quit = File.ReadAllText(Path.Combine(game, "net", "LiveSession.Quit.cs"));
         Assert.That(Block(quit, "catch (MoveRefusedException"), Does.Contain("ReturnToLoginScene();"));
         Assert.That(Block(quit, "catch (System.Exception e)"), Does.Contain("ShowDisconnect("));
+        Assert.That(Block(quit, "catch (EntryNoticeException"), Does.Match(@"(?s)ReturnToLoginScene\(\);.*MessageBoxQueue\.Show\(said\);"));
     }
 
     /// <summary>
