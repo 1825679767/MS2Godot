@@ -981,6 +981,7 @@ public partial class Player : CharacterBody3D
             // a moveType 2 / 3 skill's input move is a second vfunc_68 (stateskill.cpp:2866-2874, bNoVelocity 0)
             if (skill && skillInputMoves) IntegrateStep(dt, skillInputStep, SkillIgnoreGroups, inputPass: true);
             if (State == MoveState.Dash) DashAfterMove(before, dt);
+            else if (State == MoveState.Hit) HitAfterMove();
             else if (glideMoves) GlideAfterMove();
         }
         else wallHit = false;
@@ -1277,6 +1278,9 @@ public partial class Player : CharacterBody3D
         // a moveType 2 / 3 skill's second vfunc_68 (:2866-2874, inputPass) runs the controller step a second time, as the client's
         bool skillCast = SkillSequencePlaying();
         if (skillCast && skillMotion.NoMove) { Velocity = Vector3.Zero; return; }
+        // a push after the last frame's state (Push.Tick, a controller move without a time of its own) took the body off its
+        // ground and started the fall timer (:287-288): it has run for this frame by now
+        if (!inputPass && fallTimerRunning && airTime == 0f) airTime = dt;
         if (skillCast && !jumping) { v.X = 0; v.Z = 0; }
         bool skillNoVelocity = skillCast && !inputPass && skillMotion.NoVelocity;
         var push = ForcePush(dt, out bool lifted, out bool pushed);
