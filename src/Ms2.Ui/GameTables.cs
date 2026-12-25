@@ -724,7 +724,8 @@ public sealed partial class GameTables
     public string ItemName(int id)
     {
         var key = id.ToString(CultureInfo.InvariantCulture);
-        if (!itemNames.TryGetValue(key, out var n) || n == null) return "";
+        // ours: an item the server named and the files do not know at all is called by its number
+        if (!itemNames.TryGetValue(key, out var n) || n == null) return Items?.Get(id) is { StandIn: true } ? key : "";
         return ReservedWords.ReplaceGenderForms(n);
     }
     /// <summary>GetItemDisplayName (@0x141425950, itemugcmesh.cpp:1014): the item name, but for a pet item (type 0xb) the name of its

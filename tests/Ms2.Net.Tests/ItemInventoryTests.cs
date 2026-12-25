@@ -150,20 +150,80 @@ public class ItemInventoryTests {
             Is.EqualTo(Enumerable.Range(0, 15).Append(ItemBook.InstrumentTab).Append(ItemBook.ScoreTab)));
     }
 
-    // CItem::FUN_140523c40 (item.cpp:2759) fails for an item without data: no body is read and nothing is added.
-    [Test] public void UnknownItemIdReadsNoBodyAndIsNotAdded() {
+    // CItem::FUN_140523c40 (item.cpp:2759) fails for an item without data and the client shows nothing after it; the server writes its
+    // body all the same, so here it and everything after it is read.
+    [Test, NonParallelizable] public void AnItemWithoutDataHidesNothing() {
         ItemReader.Known = id => id != 20000002;
         try {
             var book = new ItemBook();
-            var w = new ByteWriter(); w.WriteByte(6); w.WriteShort(3); Item(w, 20000001, 11, 1, 1); Item(w, 20000002, 12, 2, 1); Item(w, 20000003, 13, 3, 1);
+            var w = new ByteWriter(); w.WriteByte(6); w.WriteShort(3); Item(w, 20000001, 11, 1, 1); Item(w, 20000002, 12, 2, 4); Item(w, 20000003, 13, 3, 1);
             var r = new ByteReader(w.Buffer.AsSpan(0, w.Length).ToArray());
             var m = (ItemMessage.Load) ItemMessage.Read(r, book.Get); book.Apply(m);
-            Assert.That(m.Items.Select(i => i.Uid), Is.EqualTo(new long[] { 11 }));
-            Assert.That(r.Available, Is.EqualTo(BodyLen + 3 * 0 + BodyLen + 18));                // the unknown record's body and the rest stay unread
-            var w2 = new ByteWriter(); w2.WriteByte(0); Item(w2, 20000002, 14, 1, 1);
-            var r2 = new ByteReader(w2.Buffer.AsSpan(0, w2.Length).ToArray());
-            book.Apply(ItemMessage.Read(r2, book.Get)); Assert.That(book.Get(14), Is.Null); Assert.That(r2.Available, Is.EqualTo(BodyLen));
+            Assert.That(m.Items.Select(i => (i.Uid, i.Amount)), Is.EqualTo(new[] { (11L, 1), (12L, 4), (13L, 1) }));
+            Assert.That(r.Available, Is.Zero);
+            var w2 = new ByteWriter(); w2.WriteByte(0); Item(w2, 20000002, 14, 5, 1);
+            book.Apply(ItemMessage.Read(new ByteReader(w2.Buffer.AsSpan(0, w2.Length).ToArray()), book.Get));
+            Assert.That(book.Get(14)?.InventorySlot, Is.EqualTo(5));
         } finally { ItemReader.Known = null; }
+    }
+
+    // The gem of 701xxxxx carries a gem block: without the id's range the next record would start inside it.
+    [Test, NonParallelizable] public void AGemWithoutDataIsReadWithItsGemBlock() {
+        ItemReader.Known = id => id != 70100999;
+        try {
+            var gem = new ByteWriter(); Item(gem, 70100999, 12, 2, 1);
+            var bytes = gem.Buffer.AsSpan(0, gem.Length).ToArray();
+            const int Tail = 36;                                            // the transfer, the socket, the couple and the binding follow the gem block
+            var w = new ByteWriter(); w.WriteByte(6); w.WriteShort(2);
+            w.WriteBytes(bytes[..^Tail]); w.WriteBool(true); w.WriteByte(3); w.WriteInt(70100999); w.WriteBytes(bytes[^Tail..]);
+            Item(w, 20000003, 13, 3, 1);
+            var m = (ItemMessage.Load) ItemMessage.Read(new ByteReader(w.Buffer.AsSpan(0, w.Length).ToArray()), _ => null);
+            Assert.That(m.Items.Select(i => (i.Id, i.Uid, i.GemType)), Is.EqualTo(new[] { (70100999, 12L, (byte) 3), (20000003, 13L, (byte) 0) }));
+        } finally { ItemReader.Known = null; }
+    }
+
+    // A body that does not read keeps what came before it, where one bad record would have cost the whole list.
+    [Test, NonParallelizable] public void ABrokenRecordAfterAnItemWithoutDataKeepsTheRest() {
+        ItemReader.Known = id => id != 20000002;
+        try {
+            var w = new ByteWriter(); w.WriteByte(6); w.WriteShort(3); Item(w, 20000001, 11, 1, 1); Item(w, 20000002, 12, 2, 1); w.WriteInt(20000003);
+            var m = (ItemMessage.Load) ItemMessage.Read(new ByteReader(w.Buffer.AsSpan(0, w.Length).ToArray()), _ => null);
+            Assert.That(m.Items.Select(i => i.Uid), Is.EqualTo(new long[] { 11, 12 }));
+            var all = new ByteWriter(); all.WriteByte(6); all.WriteShort(2); Item(all, 20000001, 11, 1, 1); all.WriteInt(20000003);
+            Assert.That(() => ItemMessage.Read(new ByteReader(all.Buffer.AsSpan(0, all.Length).ToArray()), _ => null), Throws.Exception, "a list of known items still says so");
+        } finally { ItemReader.Known = null; }
+    }
+
+    // An item without data has no tab of its own: it stands where the server's list put it, and never hides another one.
+    [Test] public void AnItemWithoutDataStandsInTheTabTheServerPutItIn() {
+        const int Odd = 11400999, Known1 = 30000001;
+        var book = new ItemBook { Unlisted = id => id == Odd, TabOf = id => id == Odd ? 1 : 7, BaseSlots = _ => 48 };
+        EquipItem It(int id, long uid, short slot) => new() { Id = id, Uid = uid, InventorySlot = slot, Rarity = 1, Amount = 1 };
+        // Reset and ExpandCount name the tab, the Load after them does not
+        book.Apply(new ItemMessage.Reset(0)); book.Apply(new ItemMessage.ExpandCount(0, 0)); book.Apply(new ItemMessage.Load(new[] { It(Odd, 1, 5) }));
+        Assert.That((book.TabOf(Odd), book.Get(1) != null), Is.EqualTo((0, true)));
+        // sorted: the tab is reset and loaded by its number
+        book.Apply(new ItemMessage.Reset(0)); Assert.That(book.Get(1), Is.Null);
+        book.Apply(new ItemMessage.LoadTab(0, new[] { It(Odd, 1, 0) })); Assert.That(book.Get(1).InventorySlot, Is.Zero);
+        // a list of another tab has it: it moves there
+        book.Apply(new ItemMessage.LoadTab(7, new[] { It(Odd, 1, 3) })); Assert.That((book.TabOf(Odd), book.All.Count), Is.EqualTo((7, 1)));
+        book.Clear(); Assert.That(book.TabOf(Odd), Is.EqualTo(1), "a new character starts over");
+    }
+
+    [Test] public void AGuessedTabNeverHidesAnItem() {
+        const int Odd = 20100999;
+        var book = new ItemBook { Unlisted = id => id == Odd, TabOf = _ => 7, BaseSlots = _ => 48 };
+        EquipItem It(int id, long uid, short slot) => new() { Id = id, Uid = uid, InventorySlot = slot, Rarity = 1, Amount = 1 };
+        book.Apply(new ItemMessage.Add(It(30000001, 1, 0)));
+        book.Apply(new ItemMessage.Add(It(Odd, 2, 0)));                     // its likely tab has that cell taken: another tab shows it
+        Assert.That((book.Get(2) != null, book.TabOf(Odd)), Is.EqualTo((true, 0)));
+        book.Clear();
+        book.Apply(new ItemMessage.Add(It(Odd, 2, 0))); Assert.That(book.TabOf(Odd), Is.EqualTo(7));
+        book.Apply(new ItemMessage.Add(It(30000001, 1, 0)));                // the server puts a known item there: the guess gives way
+        Assert.That((book.Get(1) != null, book.Get(2) != null, book.TabOf(Odd)), Is.EqualTo((true, true, 0)));
+        book.Clear();
+        book.Apply(new ItemMessage.Add(It(Odd, 2, 4))); book.Apply(new ItemMessage.Add(It(30000001, 1, 0)));
+        book.Apply(new ItemMessage.Move(0, 0, 1, 4)); Assert.That(book.TabOf(Odd), Is.Zero, "also when an item is moved there");
     }
 
     [Test] public void PutOnOrOffModesFollowTheClientReader() {

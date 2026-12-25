@@ -389,7 +389,7 @@ public class RcPcDataLayoutTests {
                         b[name + 2] = (byte) slot[0]; b[name + 4] = (byte) slot[1];
                         try {
                             var rd = new ByteReader(b[(name - 12)..]);
-                            ItemReader.ReadKnownEquip(rd, ProtocolProfile.Gms2);
+                            ItemReader.ReadEquip(rd, ProtocolProfile.Gms2);
                             int end = b.Length - rd.Available;
                             if (k + 1 == at.Count || at[k + 1] == end + 12) { found = true; break; }
                         } catch (Exception) { }

@@ -802,6 +802,21 @@ public partial class TalkCinematicTests
         Assert.That(c.Model.ItemSlots.ContainsKey("TalkCinematic_2"), Is.False);
     }
 
+    /// <summary>A reward the files have no row for (two quests of the Chinese files) is on the page like any other.</summary>
+    [Test]
+    [GameData]
+    public void TheCompletePageShowsARewardWithoutData()
+    {
+        const int NoRow = 20109999;
+        var (h, c, p, rt) = Load(new() { Script = "Well done.", QuestId = Quest }, 7, x =>
+        {
+            x.QuestOf = q => q == Quest ? new("A New Path", 10, "_epic") : null;
+            x.QuestRewardOf = q => q == Quest ? new() { ChoiceRewards = { (NoRow, 1, 3) } } : null;
+        });
+        Assert.That(c.Model.ItemSlots.TryGetValue("TalkCinematic_0", out var slot), Is.True);
+        Assert.That((slot.Item.ItemId, slot.Item.Count), Is.EqualTo((NoRow, 3u)));
+    }
+
     [Test]
     [GameData]
     public void TheCompletePageShowsTheQuestRewardAndCompletes()

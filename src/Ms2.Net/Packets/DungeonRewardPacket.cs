@@ -31,7 +31,7 @@ public sealed class DungeonRewardInfo {
         }
         int itemCount = r.ReadInt();
         for (int i = 0; i < itemCount; i++)
-            info.items.Add(new DungeonRewardItem(r.ReadInt(), r.ReadInt(), r.ReadInt(), r.ReadBool(), r.ReadBool(), r.ReadBool()));
+            info.items.Add(new DungeonRewardItem(ItemReader.Name(r.ReadInt()), r.ReadInt(), r.ReadInt(), r.ReadBool(), r.ReadBool(), r.ReadBool()));
         return info;
     }
 
