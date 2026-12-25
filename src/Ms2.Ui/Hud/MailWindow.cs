@@ -188,7 +188,7 @@ public sealed class MailWindow : MailWindowState, IDrawnWindow
             int row = (int)((y - ListY) / RowHeight);
             if (row >= Rows.Count) return new(MailSpot.Body);
             double top = ListY + row * RowHeight;
-            return new(CanMark(row) && In(x, y, ListX + MarkX, top + MarkY, MarkSize, MarkSize) ? MailSpot.Mark 
+            return new(CanMark(row) && In(x, y, ListX + MarkX, top + MarkY, MarkSize, MarkSize) ? MailSpot.Mark
                 : In(x, y, ListX + SenderX, top, SenderWidth, RowHeight) ? MailSpot.Sender : In(x, y, ListX + LeftX, top, LeftWidth, RowHeight) ? MailSpot.Left : MailSpot.Row, row);
         }
         if (Letter == null) return new(MailSpot.Body);
