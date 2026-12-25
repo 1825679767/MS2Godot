@@ -111,7 +111,7 @@ public sealed partial class GuildWindow
         }
     }
 
-    static long Number(string text) => text == null ? 0 : text.GetHashCode() | 1L << 32;
+    static long Number(string text) => text == null ? 0 : Number(text.GetHashCode());
     static long Number(int number) => (uint)number | 1L << 32;
 
     /// <summary>What a part stands for as a number, as <see cref="KeyOf"/> does for a press, 0 for one that is always the same. A row

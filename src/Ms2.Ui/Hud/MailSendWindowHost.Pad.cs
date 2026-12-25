@@ -64,7 +64,7 @@ public sealed partial class MailSendWindowHost
     protected override void PadPlaces(PadParts into) => Window.PadPlaces(into);
     // a reply knows its receiver
     protected override (int Kind, int Index) PadFirst => ((int)(Window.Receiver.Length == 0 ? MailSendSpot.Receiver : MailSendSpot.Content), 0);
-    protected override long PadThing(in PadPart p) => (MailSendSpot)p.Kind == MailSendSpot.Name ? Window.Names[p.Index].GetHashCode() | 1L << 32 : 0;
+    protected override long PadThing(in PadPart p) => (MailSendSpot)p.Kind == MailSendSpot.Name ? (uint)Window.Names[p.Index].GetHashCode() | 1L << 32 : 0;
     protected override void PadLight(in PadPart p) => Window.Light(HitOf(p), p.MiddleX, p.MiddleY);
 
     protected override string PadWord(in PadPart p) => (MailSendSpot)p.Kind switch
