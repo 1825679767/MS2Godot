@@ -274,7 +274,7 @@ public sealed partial class PhoneGuildWindow
         Cards(rows.Count, top, (i, box) =>
         {
             var m = rows[i];
-            Card("member " + i, box, m == chosen, () => { detail.List.Scroll.Jump(0); Guild.PickMember(m.Name); }, m.Name, Joined(GradeOf(m)?.Name, Plain(m.Info)), m.Photo, gray: m.Offline,
+            Card("member " + i, box, m == chosen, () => { detail.List.Scroll.Jump(0); Guild.PickMember(m.Name); }, m.Name, Plain(m.Info), m.Photo, gray: m.Offline,
                 amount: Number(m.Contribution), sign: SortSign((int)GuildSort.Contribution), key: m.Name, crown: m.Master);
         });
         var foot = FootOf(list);

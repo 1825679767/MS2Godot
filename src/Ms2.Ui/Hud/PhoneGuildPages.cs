@@ -43,11 +43,19 @@ public abstract class PhoneGuildPages : PhoneWindow
     /// <summary>A picture that a text names, as this window knows it.</summary>
     protected virtual string SignOf(string icon) => icon;
 
+    int tabShown = -1;
+    /// <summary>Lays the tabs out; one that becomes the open one is scrolled into view.</summary>
     protected void BuildTabs(PhoneKit.Cell[] cells, int active)
     {
         if (cells.Length == 0) return;
         var view = tabs.Box.Less(M.S(3));
         Kit.Column(tabs, "tabs", view, Math.Max(Math.Max(M.Button, M.Tap + M.RowGap), (view.H + M.RowGap) / cells.Length), cells, active);
+        if (tabShown == active) return;
+        tabShown = active;
+        if ((uint)active >= (uint)cells.Length) return;
+        var (box, scroll, room) = (tabs.List.Parts[active].Box, tabs.List.Scroll, tabs.List.View.H);
+        if (box.Y < scroll.Offset) scroll.Jump(box.Y);
+        else if (box.Bottom > scroll.Offset + room) scroll.Jump(box.Bottom - room);
     }
 
     // ---- what is chosen in the list

@@ -303,6 +303,36 @@ public class PhoneGuildWindowTests
         Assert.That((p.C.IsClosed, p.Sent.Count), Is.EqualTo((true, 0)));
     }
 
+    /// <summary>A leader's tabs are more than the column shows: the open one is in view when the page opens, and a swipe away from it is kept.</summary>
+    [Test, GameData]
+    public void TheOpenTabIsInView()
+    {
+        var p = new Page(GuildWindowTests.Guild(true));
+        p.Tab("Manager");
+        var was = p.W;
+        var (w, _) = p.Lay(1.5);
+        w.TakeOver(was, true);
+        w.Settle();
+        var list = w.Tabs.List;
+        Assert.That(list.Scroll.Max, Is.GreaterThan(0), "the column scrolls");
+        var open = list.Parts[w.Guild.Category].Box;
+        Assert.That((open.Y >= list.Scroll.Offset, open.Bottom <= list.Scroll.Offset + list.View.H), Is.EqualTo((true, true)));
+        list.Scroll.Jump(0);
+        p.Book.Apply(new GuildMessage(0x55) { GuildRequests = new List<GuildJoinRequestForGuild> { new() { Id = 900, GuildId = 7, CharId = 300, Name = "Asks", JobCode = 10, Level = 20, Time = 1_700_000_000 } } });
+        w.Settle();
+        Assert.That(list.Scroll.Offset, Is.EqualTo(0));
+    }
+
+    /// <summary>A row of the leader's list says what the original's line says, where the rank stands behind the job, and not the rank again.</summary>
+    [Test, GameData]
+    public void ARankIsNamedOnceInARow()
+    {
+        var p = new Page(GuildWindowTests.Guild(true));
+        p.Tab("Manager");
+        var m = p.Guild.Managed[1];
+        Assert.That(p.Part(p.W.List, "member 1").Texts.Select(t => t.Text), Is.EquivalentTo(new[] { m.Name, m.Info, m.Contribution.ToString() }));
+    }
+
     /// <summary>The phone turned over or the text made larger: the tab, the chosen member and the letter go on in the new window.</summary>
     [Test, GameData]
     public void AnotherScreenGoesOnWhereTheLastOneWas()
