@@ -623,6 +623,7 @@ public sealed partial class ShopController : UiController, Hud.IMessageBoxListen
     {
         if (e == null) return;
         EnableShop(true);
+        Refused?.Invoke();
         switch (IsGms2 && e.Error >= 7 ? e.Error + 1 : e.Error)
         {
             case 8: case 9: case 29: break;

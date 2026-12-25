@@ -84,6 +84,7 @@ public sealed partial class PhoneShopWindow : PhoneWindow
         Edges();
         Shop.Changed = Changes;
         Shop.EnabledChanged = () => { Mark(Details); Mark(Goods); };
+        controller.Refused = Refused;
         Shop.RowChanged = _ => { Mark(Details); Mark(Goods); };
     }
 
@@ -116,6 +117,7 @@ public sealed partial class PhoneShopWindow : PhoneWindow
     public void Follow(PhoneShopWindow before)
     {
         (kind, serial, count, startSelling) = (before.kind, before.serial, before.count, before.Selling);
+        foreach (var (item, sale) in before.sales) sales[item] = sale;       // still on their way
         follow = (before.Shop.SelectedTab, before.Shop.SelectedLine, before.Shop.SearchText, before.Shop.UsableOnly);
     }
     bool startSelling;
@@ -128,6 +130,7 @@ public sealed partial class PhoneShopWindow : PhoneWindow
         ClosePopup();
         ShutBag?.Invoke();
         Bag = null;
+        if (controller.Refused == Refused) controller.Refused = null;
     }
 
     // ---- what is shown
@@ -142,9 +145,10 @@ public sealed partial class PhoneShopWindow : PhoneWindow
     long uid;                 // the chosen item of the bag
     int count = 1;
     int sheetTab;
-    long sent;                // the item a sale was sent for, until the bag says so
-    double sentUntil;
-    const double SaleSeconds = 3;
+    // the items a sale was sent for, with what the bag had of them then and how long an answer is waited for
+    readonly Dictionary<long, (long Count, double Until)> sales = new();
+    bool waits;               // the details say that a sale is waited for
+    const double SaleSeconds = 8;
 
     /// <summary>The place of the chosen product in the list, -1 for none.</summary>
     public int ChosenRow
@@ -298,7 +302,7 @@ public sealed partial class PhoneShopWindow : PhoneWindow
         {
             if (Bag != bag || !Selling) return;
             MarkSlot(Goods, i);
-            if (i == ChosenSlot || ChosenSlot < 0) { sent = 0; Mark(Details); }
+            if (i == ChosenSlot || ChosenSlot < 0) Mark(Details);
         };
     }
 
@@ -419,7 +423,7 @@ public sealed partial class PhoneShopWindow : PhoneWindow
     public void Watch(double dt)
     {
         if (Doll != null) TurnEnded();
-        if (sent != 0 && Clock() > sentUntil) { sent = 0; Mark(Details); }
+        if (waits && !Sold(Bag?.Controller.FindItem(uid))) { waits = false; Mark(Details); }
         if ((moneyWait -= dt) <= 0)
         {
             moneyWait = MoneySeconds;

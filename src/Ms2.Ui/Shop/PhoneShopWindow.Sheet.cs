@@ -68,7 +68,7 @@ public sealed partial class PhoneShopWindow
     // ---- buying
 
     /// <summary>What the chosen product was shown with: a button drawn for another price does nothing.</summary>
-    string OfferKey(ShopOffer o) => FormattableString.Invariant($"{Group} {kind} {serial} {count} {o.Price} {o.Currency}");
+    string OfferKey(ShopOffer o) => FormattableString.Invariant($"{Group} {kind} {serial} {count} {o.Price} {o.Currency} {o.CurrencyItem} {o.Bundle}");
 
     void BuySheet()
     {
@@ -135,8 +135,8 @@ public sealed partial class PhoneShopWindow
         {
             if (!Shop.Enabled) { Say(Wait); return; }
             if (ChosenRow is not (>= 0 and var now) || controller.OfferOf(kind, serial, count) is not { } again) { Say(Own("not_now")); return; }
-            if (OfferKey(again) != key) { Say(Own("price_changed")); return; }
-            if (!again.Open) { Say(Flat(again.Why)); return; }
+            if (!again.Open) { Mark(Details); Say(Flat(again.Why)); return; }
+            if (OfferKey(again) != key) { Mark(Details); Say(Own("price_changed")); return; }
             controller.BuyCount(serial, count, now);
         }));
     }
@@ -161,26 +161,42 @@ public sealed partial class PhoneShopWindow
         int have = (int)Math.Max(1, item.Count);
         count = Math.Clamp(count, 1, have);
         whyShown = controller.WhyNotSell(item);
-        string why = whyShown.Length > 0 ? Flat(whyShown) : sent == uid ? Wait : null;
+        waits = Sold(item);
+        string why = whyShown.Length > 0 ? Flat(whyShown) : waits ? Wait : null;
         long id = uid, one = bag.SellPrice(item);
         var deal = new Deal(have, have, Common(0x47e), Own("you_get"), controller.PurseOf(1, 0), one * count, false, why);
         int n = count;
         Lay(deal, () => SellChosen(id, n));
     }
 
+    /// <summary>A sale of this item is on its way: the bag has not counted it yet. Without an answer it is over after a while.</summary>
+    bool Sold(Item item) => item != null && sales.TryGetValue(item.Uid, out var s) && s.Count == item.Count && Clock() <= s.Until;
+
+    /// <summary>The shop refused something: whatever was sent can be tried again.</summary>
+    void Refused()
+    {
+        sales.Clear();
+        Mark(Details);
+    }
+
     void SellChosen(long id, int n)
     {
-        if (!Shop.Enabled || sent == id || uid != id || count != n || Bag?.Controller is not { } bag || bag.FindItem(id) is not { } item) return;
+        if (!Shop.Enabled || uid != id || count != n || Bag?.Controller is not { } bag || bag.FindItem(id) is not { } item || Sold(item)) return;
+        long one = bag.SellPrice(item);
         if (controller.WhyNotSell(item) is { Length: > 0 } why) { Mark(Details); Say(Flat(why)); return; }
         void Send()
         {
-            if (sent == id || Bag?.Controller is not { } now || now.FindItem(id) == null) { Say(Own("not_now")); return; }
-            // the bag answers with the slot's change; until then, or for a while, the button waits
-            if (now.SellNow(id, n)) (sent, sentUntil) = (id, Clock() + SaleSeconds);
             Mark(Details);
+            if (!Shop.Enabled) { Say(Wait); return; }
+            if (Bag?.Controller is not { } now || now.FindItem(id) is not { } still || Sold(still)) { Say(Own("not_now")); return; }
+            if (controller.WhyNotSell(still) is { Length: > 0 } no) { Say(Flat(no)); return; }
+            if (now.SellPrice(still) != one) { Say(Own("price_changed")); return; }
+            // the bag answers with another count or without the item; until then the button waits
+            long have = still.Count;
+            if (now.SellNow(id, n)) sales[id] = (have, Clock() + SaleSeconds);
         }
         if (bag.SellQuestion(item, n) is not { } ask) { Send(); return; }
-        string text = PhoneMarkup.Text(ask) + "\n" + Named(item, n) + "\n" + Amount("you_get", bag.SellPrice(item) * n, controller.PurseOf(1, 0));
+        string text = PhoneMarkup.Text(ask) + "\n" + Named(item, n) + "\n" + Amount("you_get", one * n, controller.PurseOf(1, 0));
         AskQuestion(new PhoneQuestion(Common(0x460), text, Common(0x47e), No, Send, Danger: true));
     }
 
@@ -228,11 +244,14 @@ public sealed partial class PhoneShopWindow
             bottom -= g;
             if (d.Why is { } reason && wait == null)
             {
-                int size = M.S(38);
-                var (lines, fitted) = Kit.Fit(reason, size, c.W - 2 * M.TextMargin, 2 * PhoneKit.LinePitch(size), 2);
+                // the whole reason: this is the place where it is read, a card can cut it
+                int fitted = M.S(38);
+                List<string> Lines() => Kit.Wrap(new[] { new PhoneRun(reason, PhoneKit.Bad) }, fitted, c.W - 2 * M.TextMargin).ConvertAll(l => string.Concat(l.Select(r => r.Text)));
+                var lines = Lines();
+                if (lines.Count > 2 && M.Least < fitted) { fitted = M.Least; lines = Lines(); }
                 int pitch = PhoneKit.LinePitch(fitted);
-                bottom -= lines.Length * pitch;
-                for (int i = 0; i < lines.Length; i++) a.Parts.Add(Kit.Text("reason " + i, lines[i], fitted, PhoneKit.Bad, c.X + M.TextMargin, bottom + i * pitch + pitch / 2));
+                bottom -= lines.Count * pitch;
+                for (int i = 0; i < lines.Count; i++) a.Parts.Add(Kit.Text("reason " + i, lines[i], fitted, PhoneKit.Bad, c.X + M.TextMargin, bottom + i * pitch + pitch / 2));
                 bottom -= g;
             }
             if (d.Allowed > 1) { bottom -= M.Button; LayCount(new PhoneRect(c.X, bottom, c.W, M.Button), d); bottom -= g; }

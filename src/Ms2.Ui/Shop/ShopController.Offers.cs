@@ -83,7 +83,7 @@ public sealed partial class ShopController
         long price = p.Record.Price;
         if (group == 1) return new(WhyNot(() => MayBuyBack(p)), Pc.Mesos < price, 1, 1, price, 1, 0, 1, Pc.Mesos, askedMoney);
         int currency = CurrencyOf(p.Record.Currency), item = p.Record.CurrencyItemId;
-        int allowed = Math.Max(1, MaxBuyCount(p)), most = Math.Clamp(MaxAffordableCount(p), 1, allowed);
+        int allowed = price > 0 ? Math.Max(1, MaxBuyCount(p)) : 1, most = Math.Clamp(MaxAffordableCount(p), 1, allowed);
         return new(WhyNot(() => MayBuyCount(p, count)), !HasEnoughCurrency(currency, price * count, item), most, allowed, price, currency, item,
             Math.Max(1, p.Record.Bundle), GetCurrencyAmount(currency, price, item), askedMoney);
     }
@@ -181,7 +181,20 @@ public sealed partial class ShopController
     public bool AsksBeforeBuying(int serial, int count) => group != 1 && FindCurrentProduct(serial) is { } p && AsksToBuy(p, count);
 
     bool MayBuyCount(Product p, int count)
-        => StarShopOpen() && CheckGuildTrophy(p, true) && MayBuy(p, count) && p.Item != null && !SurvivalRefused(p.Item.ItemId);
+        => StarShopOpen() && CheckGuildTrophy(p, true) && MayBuy(p, count) && p.Item != null && !SurvivalRefused(p.Item.ItemId) && EnoughFor(p, count);
+
+    /// <summary>The bill box never offers more than the shop has and the money reaches. The check of the money alone
+    /// (<see cref="CanPayProduct"/>) looks at 32 bits of the total, so a large one can pass it.</summary>
+    bool EnoughFor(Product p, int count)
+    {
+        if (count <= Math.Max(1, MaxAffordableCount(p))) return true;
+        if (count <= MaxBuyCount(p)) ShowLackCurrency(p.Record.Currency, p.Record.CurrencyItemId, (long)p.Record.Price * count);
+        else Notice(Own("not_now"));
+        return false;
+    }
+
+    /// <summary>The shop answered with an error: nothing that was sent before is on its way any more.</summary>
+    public Action Refused;
 
     bool StarShopOpen()
     {
@@ -227,7 +240,6 @@ public sealed partial class ShopController
             return true;
         }
         if (!MayBuyCount(p, count)) return false;
-        if (count > Math.Max(1, MaxAffordableCount(p))) return false;
         selection.Set(serial, rowIndex, 4);
         if (NeedsAgreement(p)) { AskUgcAgreement(serial, count); return true; }
         if (!SendPurchase(serial, count)) return false;

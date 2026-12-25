@@ -47,7 +47,7 @@ public sealed partial class PhoneShopWindow
         {
             var l = lines[i];
             string name = PhoneMarkup.Text(T(l.Name));
-            cells.Add(new("category " + i, l.Depth > 0 ? "\u00b7 " + name : name, () => PickLine(l.Row)));
+            cells.Add(new("category " + i, name, () => PickLine(l.Row)));
         }
         Kit.Column(Kinds, "categories", view, Math.Max(M.S(150), M.Button) + M.RowGap, cells, Shop.SelectedLine);
     }
@@ -226,7 +226,7 @@ public sealed partial class PhoneShopWindow
         }
         else if (Shop.Notice.Length > 0)
         {
-            string notice = PhoneMarkup.Text(T(Shop.Notice));
+            string notice = PhoneMarkup.Lines(T(Shop.Notice));
             cells.Add(new("notice", Flat(T(Shop.Notice)), () => Say(notice)));
         }
         if (Shop.GuideShown) cells.Add(new("guide", Bags("guide"), () => Shop.GuideAsked?.Invoke()));
@@ -246,8 +246,8 @@ public sealed partial class PhoneShopWindow
 
     void SayTime()
     {
-        string s = PhoneMarkup.Text(controller.RestockTimeText() ?? "");
-        Say(s.Length > 0 ? s : PhoneMarkup.Text(T(Shop.ResetLine?.Notice ?? "")) is { Length: > 0 } note ? note : TimeLeft());
+        string s = PhoneMarkup.Lines(controller.RestockTimeText() ?? "");
+        Say(s.Length > 0 ? s : PhoneMarkup.Lines(T(Shop.ResetLine?.Notice ?? "")) is { Length: > 0 } note ? note : TimeLeft());
     }
 
     /// <summary>A restock replaces the goods and can cost something: it is asked for with its price, and the price is looked at again.</summary>
@@ -255,12 +255,15 @@ public sealed partial class PhoneShopWindow
     {
         long price = controller.RestockPrice;
         var purse = controller.RestockPurse;
-        string text = controller.GetTooltip(new object[] { "m_resetListButton" }) is { } tip && tip.TryGetValue("text", out object said) ? PhoneMarkup.Text(said as string) : "";
-        text = (text.Length > 0 ? text + "\n" : "") + Amount("price", price, purse);
-        AskQuestion(new PhoneQuestion(T("$s_shop_reset"), text, T("$s_shop_reset"), No, () =>
+        string title = T("$s_shop_reset"), text = controller.GetTooltip(new object[] { "m_resetListButton" }) is { } tip && tip.TryGetValue("text", out object said) ? PhoneMarkup.Lines(said as string) : "";
+        // the tip has a heading of its own, which is the question's title already
+        if (text.StartsWith(title + "\n", StringComparison.Ordinal)) text = text[(title.Length + 1)..];
+        if (price > 0) text += (text.Length > 0 ? "\n" : "") + Amount("price", price, purse);
+        AskQuestion(new PhoneQuestion(title, text, title, No, () =>
         {
-            if (!Shop.Enabled) return;
-            if (controller.RestockPrice != price) { Say(Own("price_changed")); return; }
+            if (!Shop.Enabled) { Say(Wait); return; }
+            var now = controller.RestockPurse;
+            if (controller.RestockPrice != price || (now.Currency, now.ItemId) != (purse.Currency, purse.ItemId)) { Mark(Goods); Say(Own("price_changed")); return; }
             if (controller.WhyNotRestock() is { Length: > 0 } why) { Say(Flat(why)); return; }
             Shop.Restock();
         }));
