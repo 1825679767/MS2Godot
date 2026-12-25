@@ -121,6 +121,9 @@ public sealed class TableXml : IDisposable
         return this;
     }
 
+    /// <summary>The bytes the lists and the text take.</summary>
+    internal long Held => items.LongLength * System.Runtime.CompilerServices.Unsafe.SizeOf<Item>() + attrs.LongLength * System.Runtime.CompilerServices.Unsafe.SizeOf<Attr>() + text.LongLength;
+
     int length;  // how much of text is used
 
     static TableXml Read(byte[] data, int length, bool lent)
