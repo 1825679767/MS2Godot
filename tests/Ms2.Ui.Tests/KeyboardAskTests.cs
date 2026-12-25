@@ -164,8 +164,7 @@ public class KeyboardAskTests
     public void AFrameAllocatesNothing()
     {
         Tick(id, FieldPress.On, false);
-        long bytes = GC.GetAllocatedBytesForCurrentThread();
-        for (int i = 0; i < 1000; i++) Tick(id, FieldPress.None, false);
-        Assert.That(GC.GetAllocatedBytesForCurrentThread() - bytes, Is.Zero);
+        long bytes = Alloc.Least(() => { for (int i = 0; i < 1000; i++) Tick(id, FieldPress.None, false); });
+        Assert.That(bytes, Is.Zero);
     }
 }

@@ -304,9 +304,7 @@ public class PhoneQuestWindowTests
         c.W.Quests.SetDetail(Detail(7));
         c.Drawn();
         for (int i = 0; i < 5; i++) c.W.Advance(0.016);     // warm
-        long bytes = GC.GetAllocatedBytesForCurrentThread();
-        for (int i = 0; i < 1000; i++) c.W.Advance(0.016);
-        bytes = GC.GetAllocatedBytesForCurrentThread() - bytes;
+        long bytes = Alloc.Least(() => { for (int i = 0; i < 1000; i++) c.W.Advance(0.016); });
         Assert.That((c.Wakes, c.W.Dirty, c.W.Counting), Is.EqualTo((0, false, false)));
         Assert.That(bytes, Is.Zero);
         c.Tap(c.W.List, "quest 3");

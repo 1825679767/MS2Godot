@@ -44,6 +44,7 @@ public partial class HudTests
             const int n = 3000;
             (double Bytes, long Touches) Measure()
             {
+                // alloc-window: a per-frame average over 3000 frames of the running minimap against a budget of hundreds of bytes a frame
                 long touches = h.RT.Touches, a0 = GC.GetAllocatedBytesForCurrentThread();
                 for (int i = 0; i < n; i++) Frame();
                 return ((GC.GetAllocatedBytesForCurrentThread() - a0) / (double)n, h.RT.Touches - touches);

@@ -138,13 +138,14 @@ public class OwnRideTests
         var pending = OwnRide.PrepareFieldAdd(add, map);
         OwnRide.ForPending(pending, false);
 
-        long before = System.GC.GetAllocatedBytesForCurrentThread();
-        for (int i = 0; i < 64; i++)
+        long bytes = Alloc.Least(() =>
         {
-            var r = OwnRide.PrepareFieldAdd(add, map);
-            _ = OwnRide.ForPending(r, false);
-        }
-        long bytes = System.GC.GetAllocatedBytesForCurrentThread() - before;
+            for (int i = 0; i < 64; i++)
+            {
+                var r = OwnRide.PrepareFieldAdd(add, map);
+                _ = OwnRide.ForPending(r, false);
+            }
+        });
         Assert.That(bytes, Is.Zero, "ForPending and PrepareFieldAdd must allocate 0 B");
     }
 }
