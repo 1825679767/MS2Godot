@@ -81,12 +81,13 @@ public sealed partial class RemoteLayer
     {
         if (heldUsers.Count == 0 || !heldUsers.TryGetValue(objectId, out var h)) return false;
         long hp = h.Add.User.Stats[2].Health;
-        bool dead = hp == 0;
+        bool dead = hp == 0, down = false;   // down: in the death state 12, where a death sets no dead flag (RemotePcStates.Die)
         foreach (var ev in h.Pending)
             switch (ev)
             {
+                case UserStateEvent us when us.State is 12 or 0x18 || !dead && hp != 0: down = us.State == 12; break;
                 case UserStatEvent st when st.Stat.TryGet(PcStat.Health, out long _, out long cur): hp = cur; break;
-                case UserDeadEvent: dead |= hp == 0; break;
+                case UserDeadEvent: dead |= hp == 0 && !down; break;
                 case UserRevivalEvent: dead = false; break;
             }
         return dead;

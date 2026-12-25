@@ -195,6 +195,14 @@ public partial class RemoteGearPrepCheck : Node3D
         layer.Tracker.Events.Enqueue(new UserRevivalEvent(0, 92, 0));
         await Frame();
         Check(!layer.HasUser(92) && !layer.PcDead(92), "a held player revived behind its add is still dead");
+        // the death state before the death: the dress finds the player in state 12, where the death sets no flag
+        Check(layer.HeldUsers == 3, $"held {layer.HeldUsers} players before the death state");
+        layer.Tracker.Events.Enqueue(new UserStateEvent(0, 91, 12));
+        layer.Tracker.Events.Enqueue(new UserStatEvent(0, new PcStat(91, new Dictionary<byte, long[]> { [PcStat.Health] = new long[] { 100, 100, 0 } })));
+        layer.Tracker.Events.Enqueue(new UserDeadEvent(0, 91, false));
+        await Frame();
+        bool heldDead = layer.PcDead(91);
+        Check(!layer.HasUser(91), "player 91 is not held any more");
         RemoteLayer.GearPrepPaused = false;
         await Settle(layer);
         Check(layer.HasUser(80), "player 80 was not shown once its prep was ready");
