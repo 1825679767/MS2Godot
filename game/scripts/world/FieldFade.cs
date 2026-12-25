@@ -1098,7 +1098,7 @@ public partial class FieldFade : Node
                 var one = new MultiMesh { TransformFormat = MultiMesh.TransformFormatEnum.Transform3D, UseColors = true, Mesh = mesh, InstanceCount = 1 };
                 one.SetInstanceTransform(0, xf);
                 one.SetInstanceColor(0, InstanceRows.Color(d.Mm, d.Index));
-                var node = new MultiMeshInstance3D { Name = "fade", Multimesh = one, MaterialOverride = shell, CastShadow = GeometryInstance3D.ShadowCastingSetting.Off };
+                var node = new MultiMeshInstance3D { Name = "fade", Multimesh = one, Layers = 1u | Field.KeyLit(d.Mesh), MaterialOverride = shell, CastShadow = GeometryInstance3D.ShadowCastingSetting.Off };
                 if (d.NotReceiving) node.SetInstanceShaderParameter(ReceiveParam, 0f);   // the copy's own draw takes no shadow (FieldBuilder)
                 if (d.LightOff != 0) node.SetInstanceShaderParameter(LightOffParam, (float)d.LightOff);   // nor the lights its draw does not take
                 d.Parent.AddChild(node);

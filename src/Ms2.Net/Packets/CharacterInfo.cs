@@ -102,10 +102,23 @@ public sealed class StatPointBook {
 }
 
 /// <summary>Outbound AttributePoint (SendOp 0x99) mode 2, CStatPointManager::RequestAdd (statpointmanager.cpp:134-137): u8 2,
-/// u8 the stat key, i32 the points.</summary>
-public sealed record AttributePointAddRequest(byte Stat, int Amount) : IOutPacket {
+/// u8 the stat key, i32 the points. The global client's RequestAdd (@0x1406babf0 in its exe) has no points argument: u8 2, u8 the
+/// stat key, and the server adds one point per packet.</summary>
+public sealed record AttributePointAddRequest(byte Stat, int Amount) : IProfileOutPacket {
     public Outbound Op => Outbound.AttributePoint;
-    public void Write(ByteWriter w) { w.WriteByte(2); w.WriteByte(Stat); w.WriteInt(Amount); }
+    public void Write(ByteWriter w) => Write(w, ProtocolProfile.Kms2525);
+    public void Write(ByteWriter w, ProtocolProfile profile) {
+        w.WriteByte(2); w.WriteByte(Stat);
+        if (!profile.IsGms2) w.WriteInt(Amount);
+    }
+
+    /// <summary>The packets that ask for <see cref="Amount"/> points under <paramref name="profile"/>: one, or on the global protocol
+    /// one per point. A deviation from the global client, whose held plus button counts the points up on screen and then sends one
+    /// packet, so that only one of them is given; here every point the player saw go out is asked for.</summary>
+    public IEnumerable<IOutPacket> For(ProtocolProfile profile) {
+        if (!profile.IsGms2 || Amount <= 1) { yield return this; yield break; }
+        for (int i = 0; i < Amount; i++) yield return this with { Amount = 1 };
+    }
 }
 
 /// <summary>Outbound AttributePoint (SendOp 0x99) mode 3, CStatPointManager::RequestReset (statpointmanager.cpp:148-150): u8 3.</summary>

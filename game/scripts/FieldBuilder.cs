@@ -1902,7 +1902,7 @@ public sealed partial class FieldBuilder
                             InstanceRows.SetColor(om, i, InstanceColor(obj[i]));
                             AddFadeDraw(obj[i], om, i, xf, mesh, visuals, noRecv, lightOff);
                         }
-                        var on = new MultiMeshInstance3D { Name = $"{ents[0].ModelName}{mi}_o{k}", Multimesh = om, Layers = LampShadows.StaticLayers, CastShadow = GeometryInstance3D.ShadowCastingSetting.Off };
+                        var on = new MultiMeshInstance3D { Name = $"{ents[0].ModelName}{mi}_o{k}", Multimesh = om, Layers = LampShadows.StaticLayers | Field.KeyLit(mesh), CastShadow = GeometryInstance3D.ShadowCastingSetting.Off };
                         NoteBoardDecal(om, on);
                         if (noRecv) { on.SetInstanceShaderParameter(ReceiveParam, 0f); NotReceivingDraws++; NotReceivingBlended++; }
                         MaskLights(on, lightOff);
@@ -1963,7 +1963,7 @@ public sealed partial class FieldBuilder
                 // STILL-OPEN: the client's shadow culling keeps a blended mesh whose own material alpha is 1
                 // (ShadowCullingProcess::Process, unit_141753550.cpp:114-115, as ModelBuilder.ShadowCullingKeeps); 1471 of the
                 // 3846 blended map meshes in the restore data are such, and here they cast nothing.
-                var node = new MultiMeshInstance3D { Name = $"{ents[0].ModelName}{mi++}", Multimesh = mm, Layers = LampShadows.StaticLayers, CastShadow = GeometryInstance3D.ShadowCastingSetting.Off };
+                var node = new MultiMeshInstance3D { Name = $"{ents[0].ModelName}{mi++}", Multimesh = mm, Layers = LampShadows.StaticLayers | Field.KeyLit(mesh), CastShadow = GeometryInstance3D.ShadowCastingSetting.Off };
                 NoteBoardDecal(mm, node);
                 if (noRecv) { node.SetInstanceShaderParameter(ReceiveParam, 0f); NotReceivingDraws++; NotReceivingBlended++; }
                 MaskLights(node, lightOff);
@@ -2129,7 +2129,7 @@ public sealed partial class FieldBuilder
                 InstanceRows.SetColor(mm, i, InstanceColor(list[i]));
                 AddFadeDraw(list[i], mm, i, xf, mesh, parent, noRecv, lightOff);
             }
-            var node = new MultiMeshInstance3D { Name = $"{name}_c{c}", Multimesh = mm, Layers = LampShadows.StaticLayers, CastShadow = GeometryInstance3D.ShadowCastingSetting.Off };
+            var node = new MultiMeshInstance3D { Name = $"{name}_c{c}", Multimesh = mm, Layers = LampShadows.StaticLayers | Field.KeyLit(mesh), CastShadow = GeometryInstance3D.ShadowCastingSetting.Off };
             NoteBoardDecal(mm, node);
             if (noRecv) { node.SetInstanceShaderParameter(ReceiveParam, 0f); NotReceivingDraws++; }
             MaskLights(node, lightOff);

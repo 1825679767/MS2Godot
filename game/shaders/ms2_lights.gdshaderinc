@@ -1,6 +1,6 @@
-// The field's point and spot lights, as the client's light fragments evaluate each one per pixel: MS2Light for field
-// meshes (ms2materialnodelibrary.cpp:23-358); for characters MS2CharacterLight (:1084-1440), MS2CharacterSkinLight (:2084)
-// with LambSkin (:3244-3446) and MS2CharacterHairLight (:2853), in character_lit.gdshader. With the engine's constants (NiD3DShaderConstantManager, NiD3DShaderConstantMap.cpp:3187-3530):
+// The field's point and spot lights, as the client's light fragments evaluate each one per pixel: MS2Light for the
+// standard materials (ms2materialnodelibrary.cpp:23-358); for the character materials MS2CharacterLight (:1084-1440), MS2CharacterSkinLight (:2084)
+// with LambSkin (:3244-3446) and MS2CharacterHairLight (:2853), in ms2_char_light.gdshaderinc. With the engine's constants (NiD3DShaderConstantManager, NiD3DShaderConstantMap.cpp:3187-3530):
 //   LightDiffuse / LightAmbient / LightSpecular = the light's colour * dimmer
 //   LightAttenuation = (constant, linear, quadratic); "Range is not implemented": the range only picks the receivers
 //   LightSpotAttenuation = (cos inner, cos outer, exponent), the angles being half angles in degrees (NiSpotLight.inl:23-48)
@@ -13,7 +13,7 @@
 //   2 ambient * dimmer, linear                              3 specular * dimmer, quadratic
 //   4 direction.xyz, cos outer                              5 cos inner, exponent
 // Godot has no array global uniforms, so each row is its own and the loops over the lights are written out per light
-// (ms2_point_lights here, ms2_char_lights and ms2_std_lights in character_lit), each stopping at ms2_light_count.
+// (ms2_point_lights here, ms2_char_lights in ms2_char_light.gdshaderinc, ms2_std_lights in character_lit), each stopping at ms2_light_count.
 global uniform float ms2_light_count;
 global uniform vec4 ms2_l0_0;
 global uniform vec4 ms2_l0_1;

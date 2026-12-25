@@ -169,7 +169,7 @@ public sealed class ItemMergeOptionDialogController : UiController
         base.OnLoadComplete();
         SetPhase(IsGms2 ? 1 : 0);
         ResetMergeItems();
-        ShowMergePrice();
+        ShowMergePrice(false);
         if (!IsGms2) Send(ItemMergeRequest.Info());
         PickFirst();
     }
@@ -316,7 +316,7 @@ public sealed class ItemMergeOptionDialogController : UiController
         RefreshSelectedIngredient();
         ApplyMergeItem();
         ShowOptionPreview();
-        ShowMergePrice();
+        ShowMergePrice(true);
     }
 
     /// <summary>FUN_1419d1490 (mode 4 and the previous-option path): the old option text next to the new one, then onMerge; phase 4.</summary>
@@ -520,12 +520,12 @@ public sealed class ItemMergeOptionDialogController : UiController
     public ItemMergeResultTalkRequest ResultTalk() => new(TalkActive(), TalkNpcId(), TalkConstant, (short)TalkId);
 
     /// <summary>onResetDialog (uiitemmergeoptiondialog.cpp:565): the bags rebuilt, the button's price written again, phase 1. The
-    /// last preview stays, so the button keeps its price until the next one.</summary>
+    /// last preview stays, so the Korean button keeps its price until the next one; the global one goes back to 0.</summary>
     public void ResetDialog()
     {
         mergeSent = false;
         ResetMergeItems();
-        ShowMergePrice();
+        ShowMergePrice(false);
         SetPhase(1);
         PickFirst();
     }
@@ -815,11 +815,12 @@ public sealed class ItemMergeOptionDialogController : UiController
     }
 
     /// <summary>ShowMergePrice (uiitemmergeoptiondialog.cpp:794): the merge button's label is the meso cost text. ASButton::FUN_1422cdfb0
-    /// (asbutton.cpp:68) sets the button's "label" member; the button has no setLabel method.</summary>
-    public void ShowMergePrice()
+    /// (asbutton.cpp:68) sets the button's "label" member; the button has no setLabel method. Without an item the
+    /// global client writes 0 (@0x140da5940 in its exe), the Korean one the last preview's price.</summary>
+    public void ShowMergePrice(bool hasItem)
     {
         if (Host?.Entity == null) return;
         if (Host.Child("m_merge") is { } b)
-            Host.Set(b, "label", ClientFormat.Format(T("s_item_merge_option_consume_meso"), Proxy.Meso.ToString("N0", CultureInfo.InvariantCulture)));
+            Host.Set(b, "label", ClientFormat.Format(T("s_item_merge_option_consume_meso"), (IsGms2 && !hasItem ? 0 : Proxy.Meso).ToString("N0", CultureInfo.InvariantCulture)));
     }
 }

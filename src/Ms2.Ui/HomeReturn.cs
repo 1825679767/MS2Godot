@@ -118,17 +118,19 @@ public static class HomeReturn
     /// changes (FUN_1410d5530) the save box by key, mode 3, else mode 3 right away. Otherwise with a place to go back to (MyPC m_n1640,
     /// set by ResponseCube 0x22, scenestategame.cpp:10395-10402) box 0x876 with that map's name, mode 3; else box 0x877, whose
     /// answer sends RequestMoveField u8 1.
+    /// The global client (0x140e66b40) has no mode 1 question: f330 2 asks box 0x877 and no mode box 0x876, both formatted with the
+    /// return map's name and answered with mode 3 (0x141b14510). The two design modes are the same on both.
     /// </summary>
-    public static Leave? LeaveHome(bool hasPlayer, int plotMode, bool designChanged, int returnMap)
+    public static Leave? LeaveHome(bool global, bool hasPlayer, int plotMode, bool designChanged, int returnMap)
     {
         if (!hasPlayer) return null;
-        if (plotMode == 2) return new Leave(ConfirmLastPlace, null, 0, 3, false, false);
+        if (plotMode == 2) return new Leave(ConfirmLastPlace, null, global ? returnMap : 0, 3, false, false);
         if (plotMode is 1 or 3)
         {
             if (!designChanged) return new Leave(0, null, 0, 3, true, false);
             return new Leave(0, plotMode == 1 ? "s_home_info_exit_messagebox_save" : "s_home_info_exit_blueprint_messagebox_save", 0, 3, false, true);
         }
-        if (returnMap != 0) return new Leave(ConfirmPlace, null, returnMap, 3, false, false);
+        if (global || returnMap != 0) return new Leave(ConfirmPlace, null, returnMap, 3, false, false);
         return new Leave(ConfirmLastPlace, null, 0, 1, false, false);
     }
 
@@ -137,11 +139,11 @@ public static class HomeReturn
     /// The Korean client hands it to <see cref="LeaveHome"/>. The global client (0x140a07cf0) always asks and always sends mode 3:
     /// box 0x877 with f330 2, else box 0x876, both formatted with the name of the map ResponseCube 0x22 gave the dialog (+0x17c),
     /// button preset 1; its answer (0x1412c7aa0) sends SendRequestMoveFieldMode3 for button 0 when there is a local player. It asks
-    /// nothing about design changes. The system menu's leave button keeps <see cref="LeaveHome"/> on both.
+    /// nothing about design changes. The system menu's leave button runs <see cref="LeaveHome"/> on both.
     /// </summary>
     public static Leave? LeaveFromHomeInfo(bool global, bool hasPlayer, int plotMode, bool designChanged, int returnMap)
         => global ? new Leave(plotMode == 2 ? ConfirmLastPlace : ConfirmPlace, null, returnMap, 3, false, false)
-            : LeaveHome(hasPlayer, plotMode, designChanged, returnMap);
+            : LeaveHome(false, hasPlayer, plotMode, designChanged, returnMap);
 
     /// <summary>The text of a <see cref="Leave"/> box: a place name in the text's mark, empty for no map, as the string table gives for
     /// map 0. The global client formats both texts so; a text without a mark stays as it is.</summary>

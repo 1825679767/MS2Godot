@@ -273,6 +273,7 @@ public sealed partial class FieldCubes
             node.AddChild(new MultiMeshInstance3D
             {
                 Multimesh = mm,
+                Layers = 1u | Field.KeyLit(mesh),
                 CastShadow = GeometryInstance3D.ShadowCastingSetting.Off,
                 Transparency = 1f - CubeGuidePose.Alpha,
             });

@@ -403,6 +403,7 @@ public sealed class FieldProps
             if (!casts || m.NoShadow || m.Shimmer) inst.CastShadow = GeometryInstance3D.ShadowCastingSetting.Off;
             // a shimmer mesh (its field_lit SHIMMER form) draws only on the shimmer layer, as the scene's offset, never as colour
             if (m.Shimmer) { inst.Layers = Field.ShimmerLayer; ShimmerPass.Watch(inst, inst.GetAabb()); }
+            else inst.Layers |= Field.KeyLit(m);
             if (!receives) inst.SetInstanceShaderParameter(ReceiveParam, 0f);
             if (lightOff != 0) inst.SetInstanceShaderParameter(LightOffParam, (float)lightOff);
             var skin = m.Skinned ? ModelBuilder.SkinOf(md, m) : null;

@@ -26,6 +26,10 @@ public sealed partial class ShopController
     /// <summary>The weapon filter of the player now (<see cref="ShopAvatarPreview.WeaponFilter"/>), for the packages the avatar tries on.</summary>
     public Func<MeratWeaponFilter> WeaponFilter = () => default;
 
+    /// <summary>GetRegion (localepath.cpp:394, the data's region): the global client's avatar keeps the earlier items of a slot in its list
+    /// (<see cref="ShopAvatarPreview.KeepsEarlierItems"/>).</summary>
+    public Func<int> Region = () => 0;
+
     /// <summary>UIAvatarPC::vfunc_1's CLimitCharRotate; null: no limit.</summary>
     public AvatarRotateLimit RotateLimit;
 
@@ -50,7 +54,7 @@ public sealed partial class ShopController
     {
         // the client makes the preview only while there is none (uishopdialog.cpp:888, m_spPreview == 0)
         if (Preview != null || info.ShopType != 4 || shop == null || !Model.HasLocalPlayer) return;
-        Preview = new ShopAvatarPreview(Model.Tables.ItemModels, Model.Tables) { Gender = () => Pc.Gender, Job = () => Pc.JobGroup, Now = ServerTime, WeaponFilter = WeaponFilter };
+        Preview = new ShopAvatarPreview(Model.Tables.ItemModels, Model.Tables) { Gender = () => Pc.Gender, Job = () => Pc.JobGroup, Now = ServerTime, WeaponFilter = WeaponFilter, KeepsEarlierItems = Region() == 2 };
         Preview.Changed += OnPreviewChanged;
         Avatar = new AvatarControl(RotateLimit ?? new AvatarRotateLimit(0, 360), 0, 0, AvatarControl.PlayerStartZ);
         Preview.CameraReset += Avatar.ResetCamera;
@@ -119,7 +123,8 @@ public sealed partial class ShopController
     /// its slot is the item's, a dual-wield item's the one GetHandSlot gives; a slot of 0 is FUN_140ec1950's class; then
     /// UIEquipIconContainer::EquipItem (@0x140e2a090): a new icon (equipItem, :149) or the slot's icon changed (changeEquipItem, :170);
     /// the icon's tooltip is OnEquipmentTooltip.
-    /// STILL-OPEN: OnEquipmentChanged, the clip's change handler.
+    /// The clip's change handler has nothing to do: OnEquipmentChanged looks up a package's first item it can show and does not use it
+    /// (global client 0x141b03d50, uishopdialog.cpp:3510).
     /// </summary>
     void AddPreviewIcon(Item item)
     {

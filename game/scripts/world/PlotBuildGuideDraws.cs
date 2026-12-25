@@ -60,7 +60,7 @@ public sealed partial class PlotBuildGuideDraws : Node
                 InstanceRows.SetTransform(mm, i, xfs[i]);
                 InstanceRows.SetColor(mm, i, new Color(0, 0, 0, 0));   // no MaterialColor: the NIF material's own colours
             }
-            holder.AddChild(new MultiMeshInstance3D { Multimesh = mm, CastShadow = GeometryInstance3D.ShadowCastingSetting.Off });
+            holder.AddChild(new MultiMeshInstance3D { Multimesh = mm, Layers = 1u | Field.KeyLit(mesh), CastShadow = GeometryInstance3D.ShadowCastingSetting.Off });
             if (built.Glow != null)
                 holder.AddChild(new MultiMeshInstance3D { Multimesh = mm, Layers = GlowPass.Bit, MaterialOverride = built.Glow, CastShadow = GeometryInstance3D.ShadowCastingSetting.Off });
         }

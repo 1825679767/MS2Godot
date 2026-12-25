@@ -1,3 +1,5 @@
+using System.Globalization;
+using System.Xml.Linq;
 using Ms2.Formats.Nif;
 
 namespace Ms2.Formats.Model;
@@ -13,6 +15,21 @@ namespace Ms2.Formats.Model;
 public static class CapPlacementMath
 {
     public const string MorphMeshName = "Editable Mesh";
+
+    /// <summary>
+    /// How a cap sits on the hair, from its model's customize: 0 its own free place (FUN_1411ef2e0), 1 the hair's cap transform and
+    /// then the ray fit to the hair, any other value the hair's cap transform alone. The Korean data has the switch customize@capAttach
+    /// (ItemModelHead::IsCapAttach: 0 or 1); the global data the number customize/CP@attach, and the global client's
+    /// CEquipment::FUN_1411e5c10 (0x140987960) takes the free place for 0 only and the ray for 1 only.
+    /// </summary>
+    public static int AttachMode(XElement customize)
+    {
+        if ((string)customize?.Attribute("capAttach") == "1") return 1;
+        return int.TryParse((string)customize?.Element("CP")?.Attribute("attach"), NumberStyles.Integer, CultureInfo.InvariantCulture, out int mode) ? mode : 0;
+    }
+
+    /// <summary>The <see cref="AttachMode"/> whose caps the ray fits to the hair.</summary>
+    public const int AttachByRay = 1;
 
     /// <summary>
     /// Computes the Gamebryo local delta transform kDelta of CEquipment::FUN_1411ef2e0 (equipment.cpp:2466-2478) from a

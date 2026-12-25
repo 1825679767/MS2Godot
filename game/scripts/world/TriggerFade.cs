@@ -280,7 +280,7 @@ public sealed partial class TriggerFade : Node
             var one = new MultiMesh { TransformFormat = MultiMesh.TransformFormatEnum.Transform3D, UseColors = true, Mesh = mesh, InstanceCount = 1 };
             one.SetInstanceTransform(0, xf);
             one.SetInstanceColor(0, InstanceRows.Color(d.Mm, d.Index));
-            var node = new MultiMeshInstance3D { Name = CopyName, Multimesh = one, MaterialOverride = mat, CastShadow = GeometryInstance3D.ShadowCastingSetting.Off };
+            var node = new MultiMeshInstance3D { Name = CopyName, Multimesh = one, Layers = 1u | Field.KeyLit(d.Mesh), MaterialOverride = mat, CastShadow = GeometryInstance3D.ShadowCastingSetting.Off };
             if (d.NotReceiving) node.SetInstanceShaderParameter(ReceiveParam, 0f);
             if (d.LightOff != 0) node.SetInstanceShaderParameter(LightOffParam, (float)d.LightOff);   // nor the lights its draw does not take (as FieldFade's copy)
             if (d.Haze) node.Layers = Field.ShimmerLayer;
