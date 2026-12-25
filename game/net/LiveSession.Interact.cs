@@ -2320,7 +2320,6 @@ public partial class LiveSession
 
         public void OnGuideTrigger(int triggerType, int rowId) => s.guide?.AddTrigger((Ms2.Ui.Guide.GuideTrigger)triggerType, rowId);
 
-        public void StillOpen(string what) => GD.Print($"live: STILL-OPEN {what}; nothing sent");
         public void OpenGuildPosterUpload(string name, int housePosterId)
         {
             if (LiveCheck) GD.Print($"live: guild poster '{name}' upload, poster {housePosterId}");

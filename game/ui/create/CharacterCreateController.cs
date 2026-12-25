@@ -12,8 +12,8 @@ namespace Ms2Godot.Ui.Create;
 /// Customize object's edit item is the item the open category last selected (Customize::SelectSlot / SelectId).
 /// The edit item's part is dragged, turned and sized on the character by the controller the beauty shop uses
 /// (<see cref="ItemPartDrag"/>); the page's sliders follow it (vfunc_1..3).
-/// Not ported: the camera edit dialog's per-category camera (m_pCamera, FUN_1418de980), the weapon emote 0x54 (the page lists no
-/// weapons) and the mouse guide dialog (0x4ea7), which the host gets as <see cref="GuideAsked"/>.
+/// A category has no camera of its own: FUN_1418de980 only turns the character to its spawn yaw (<see cref="FaceAsked"/>). The
+/// weapon pose 0x54 never comes up, as the page lists no weapons. The guide movie (0x4ea7) is the host's (<see cref="GuideAsked"/>).
 /// </summary>
 public sealed class CharacterCreateController : UiController, IItemDragEdit, IItemDragListener
 {

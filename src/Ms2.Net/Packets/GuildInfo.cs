@@ -65,9 +65,8 @@ public sealed class GuildMember {
 }
 
 /// <summary>
-/// CGuildInfo::Read up to the grades and skills (members, grades and skills are what the dialog's pages show). The custom
-/// events, the guild npcs, the npc shop and the storage that follow are not read (STILL-OPEN). Field names follow the
-/// client's: id (f18), code (the mark), b1 the capacity (f50), s190 the notice, s188 (f188), the master ids (f48, f50) and name,
+/// CGuildInfo::Read: the members, grades and skills, then the custom events, the guild npcs, the npc shop and the storage.
+/// Field names follow the client's: id (f18), code (the mark), b1 the capacity (f50), s190 the notice, s188 (f188), the master ids (f48, f50) and name,
 /// the creation time (f40), then the nine i32 + the pvp state byte etc. kept as <see cref="Counters"/>.
 /// </summary>
 public sealed class GuildInfo {

@@ -321,13 +321,13 @@ public interface IBuffMotionEffects
 /// <summary>
 /// A PC's or an npc's AdditionalCliList (additionalcli_2.cpp) as OnBuff (scenestategame.cpp:7591) and the FieldAddUser /
 /// FieldAddNpc lists fill it. Ported: the buff strip parts and the motion effects (<see cref="Effects"/>, run each frame by
-/// <see cref="UpdateEffects"/>); the costume sets, tail effects, skill sets, guild buffs and the shield bar are not.
+/// <see cref="UpdateEffects"/>), the skill sets, the guild skill notice and the shield bar; the costume sets and tail effects are
+/// the body's (LiveSession and RemoteLayer.BuffBody).
 /// STILL-OPEN in the effects: a portrait PC's list (IsPortraitOwner) is never made here; AdditionalCli::Update's battle riding
 /// suspension is ported (m_bSuspended, <see cref="IBuffBody.IsBattleRiding"/>); FUN_14096db40's immediateActiveRequireSkill disable is ported (<see cref="CurrentSkillId"/>); the optimal hide
 /// (<see cref="IBuffMotionEffects.OptimalHidden"/>: PlayStartEffect and PlayInvokeEffect skip a hidden caster, every effect is
 /// refused its parts without ignoreOptimize for a hidden owner unless the level's IgnoreOptimalHideStartEffect is set) is wired
-/// through the service; the hidden state is the "optimalHide" game option's, which the port does not apply yet, so nothing is
-/// skipped in the game (the client's state with the option off).
+/// through the service; the hidden state is the "optimalHide" game option's (<see cref="Ms2.Ui.Hud.PlayerOptimizer"/>).
 /// Kept as the client has them: a keep effect that never spawns (its xml missing, every part refused, the owner not shown) is
 /// tried again each frame, an overlap keep's start row inserted again with each try (AdditionalCli::Update,
 /// additionalcli_1.cpp:269); a keep is not culled by the view (m_b30), so a far owner is not such a case. A Modify of a key not

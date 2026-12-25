@@ -8,9 +8,8 @@ namespace Ms2.Ui;
 /// What UIRpsEventDialog (0x4f5f, client/ms2/uirpseventdialog.cpp) reads outside its movie: the held rock paper scissors event (CGameRule::GetRps)
 /// and the character's user values of it (attend table list 0, DAT_143ab2fc0, under the event's key m_48): 0x708 the play count, 0x709 the
 /// received reward indexes, comma separated.
-/// STILL-OPEN: the banner minigame itself (the avatar's banner component, the player action state 0x1e / 0x3b / 0x3c and the Microgame
-/// packets of the game) is the minigame feature; the three checks of "onOpenBanner" and the banner component's open flag are hooks that
-/// default to "not in the game".
+/// The banner minigame itself is the live session's (LiveSession.MicroGameRps); the three checks of "onOpenBanner" and the banner
+/// component's open flag are hooks the HUD sets, "not in the game" without them.
 /// </summary>
 public sealed class RpsBoard
 {
