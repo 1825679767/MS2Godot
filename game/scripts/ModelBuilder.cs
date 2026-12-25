@@ -389,8 +389,7 @@ public sealed class ModelBuilder
     public Node3D BuildEffect(ModelData md, string name, string nifEntry, Dictionary<ModelMesh, ArrayMesh> meshes = null)
     {
         var was = effectNifDir;
-        int slash = nifEntry.Replace('\\', '/').LastIndexOf('/');
-        effectNifDir = slash < 0 ? "" : nifEntry[..(slash + 1)].Replace('\\', '/').ToLowerInvariant();
+        effectNifDir = EffectDir(nifEntry);
         try
         {
             var root = meshes == null ? Build(md, name) : Build(md, name, meshes);
@@ -398,6 +397,13 @@ public sealed class ModelBuilder
             return root;
         }
         finally { effectNifDir = was; }
+    }
+
+    /// <summary>The folder of an effect nif entry, lower case with its slash ("" for none).</summary>
+    internal static string EffectDir(string nifEntry)
+    {
+        string n = nifEntry.Replace('\\', '/').ToLowerInvariant();
+        return n[..(n.LastIndexOf('/') + 1)];
     }
 
     /// <summary>The effect archive folder of the effect nif <see cref="BuildEffect"/> builds (null outside it). Main thread
@@ -455,6 +461,9 @@ public sealed class ModelBuilder
         finally { buildMeshes = was; buildGlowMats = wasGlow; }
     }
 
+    /// <summary>The builder keeps its models, meshes and materials itself (<see cref="Ui"/>).</summary>
+    public bool Keeps => keep != null;
+
     /// <summary>The mesh table of the <see cref="Build"/> running (null: none).</summary>
     Dictionary<ModelMesh, ArrayMesh> buildMeshes;
     /// <summary>The glow twin material table of the <see cref="Build"/> running (null: none).</summary>
@@ -488,7 +497,13 @@ public sealed class ModelBuilder
 
     /// <summary>A model mesh's own mesh: <see cref="BuildMesh"/> with its defaults, or a shimmer mesh's
     /// <see cref="ShimmerMesh"/>.</summary>
-    ArrayMesh OwnMesh(ModelMesh m) => m.Shimmer ? ShimmerMesh(m) : BuildMesh(m, uv2: DetailOnUv2(m));
+    ArrayMesh OwnMesh(ModelMesh m)
+    {
+        SpawnCost.Enter(SpawnCost.Part.Mesh);
+        var mesh = m.Shimmer ? ShimmerMesh(m) : BuildMesh(m, uv2: DetailOnUv2(m));
+        SpawnCost.Leave();
+        return mesh;
+    }
 
     /// <summary>
     /// A shimmer mesh in its field_lit SHIMMER form (<see cref="FieldShader"/>), as field entities draw it: the vertex
@@ -638,8 +653,10 @@ public sealed class ModelBuilder
 
         var skel = new Skeleton3D { Name = SkeletonName };
         model.AddChild(skel);
+        SpawnCost.Enter(SpawnCost.Part.Skeleton);
         AddBones(skel, md);
         SetRests(skel, md);
+        SpawnCost.Leave();
 
         for (int mesh = 0; mesh < md.Meshes.Count; mesh++)
         {
@@ -648,7 +665,9 @@ public sealed class ModelBuilder
             mi.SetMeta(MeshIndexMeta, mesh);
             // a "NoShadow"-tagged subtree never gets the caster mark (ModelMesh.NoShadow)
             if (m.NoShadow) mi.CastShadow = GeometryInstance3D.ShadowCastingSetting.Off;
+            SpawnCost.Enter(SpawnCost.Part.Skin);
             var skin = m.Skinned ? SkinOf(md, m) : null;
+            SpawnCost.Leave();
             if (m.Skinned)
             {
                 skel.AddChild(mi);
@@ -704,7 +723,9 @@ public sealed class ModelBuilder
         var arrays = MeshArrays(m, out ulong format, skin, instanceColor, uv2, vertexColor, effectMorph, fieldColor);
         var mesh = new ArrayMesh();
         mesh.AddSurfaceFromArrays(Mesh.PrimitiveType.Triangles, arrays, null, null, (Mesh.ArrayFormat)format);
+        SpawnCost.Enter(SpawnCost.Part.Material);
         mesh.SurfaceSetMaterial(0, BuildMaterial(m, instanceColor));
+        SpawnCost.Leave();
         TagMaterialType(mesh, m);
         bool ownUv2 = !uv2 || DetailOnUv2(m);
         if (instanceColor && m.Billboard >= 0) mesh.CustomAabb = BillboardAabb(m);
@@ -2716,7 +2737,11 @@ public sealed class ModelBuilder
             // the decoded pixels let go once the texture has them (the texture keeps no reference to its image); pixels a
             // worker decoded for it (Stage) are taken in place of a read and decode here
             if (!staged.Remove(key, out var img)) { img = Decode(archive, entry); Decodes++; DecodedKeys?.Add(key); }
-            using (img) return img == null ? null : ImageTexture.CreateFromImage(img);
+            SpawnCost.Enter(SpawnCost.Part.Texture);
+            Texture2D made;
+            using (img) made = img == null ? null : ImageTexture.CreateFromImage(img);
+            SpawnCost.Leave();
+            return made;
         });
     }
 

@@ -527,7 +527,7 @@ public sealed partial class EffectPreload : Node
 
     /// <summary>Every texture file a scene's effect can load (EffectInstance's texture loads: the meshes' and the systems'
     /// maps, the lent maps, the flipbooks' frames and the systems' textures); a name it does not load costs only a decode.</summary>
-    static void TextureNames(EffectScene sc, HashSet<string> names)
+    internal static void TextureNames(EffectScene sc, HashSet<string> names)
     {
         void Mesh(EffectMesh em)
         {

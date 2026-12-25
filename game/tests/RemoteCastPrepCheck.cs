@@ -165,8 +165,10 @@ public partial class RemoteCastPrepCheck : Node3D
 
         int skipped0 = layer.CastSkillsSkipped;
         layer.Tracker.AddUser(new UserAddedEvent(0, User(10, gender, best.Job, levelled), false));
+        // by the clock: without a window 600 frames pass in less time than the workers need for the player's gear
         int n = 0;
-        while ((!layer.Tracker.Events.IsEmpty || layer.HeldUsers > 0 || !layer.HasUser(10)) && n++ < 600) await Frame();
+        ulong until = Time.GetTicksMsec() + 5000;
+        while ((!layer.Tracker.Events.IsEmpty || layer.HeldUsers > 0 || !layer.HasUser(10)) && (n++ < 600 || Time.GetTicksMsec() < until)) await Frame();
         Check(layer.HasUser(10), "the player was not shown");
         Check(layer.CastSkillsSkipped == skipped0, $"the prefetch left {layer.CastSkillsSkipped - skipped0} of the player's skills out (the scene picks them within the budgets)");
         n = 0;
@@ -197,7 +199,8 @@ public partial class RemoteCastPrepCheck : Node3D
         // the same job and skills on the other gender: its casts are new keys, the skills are walked already
         layer.Tracker.AddUser(new UserAddedEvent(0, User(11, 1 - gender, best.Job, levelled), false));
         n = 0;
-        while ((!layer.Tracker.Events.IsEmpty || layer.HeldUsers > 0 || !layer.HasUser(11)) && n++ < 600) await Frame();
+        until = Time.GetTicksMsec() + 5000;
+        while ((!layer.Tracker.Events.IsEmpty || layer.HeldUsers > 0 || !layer.HasUser(11)) && (n++ < 600 || Time.GetTicksMsec() < until)) await Frame();
         Check(layer.HasUser(11), "the second player was not shown");
         Check(preload.NpcFiles.Count == listed && preload.Pending == 0,
             $"a second player of the same skills listed {preload.NpcFiles.Count - listed} files again ({preload.Pending} pending)");
