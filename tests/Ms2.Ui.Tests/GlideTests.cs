@@ -515,81 +515,24 @@ public class GlideDataTests
     }
 }
 
-/// <summary>Per-install cache and session sharing for GMS2 per-skill glide rows.</summary>
-[NonParallelizable]
+/// <summary>A GMS2 glide skill's rows are read from its own file when it is asked for.</summary>
 [DataFixture]
-public class GlideDataCacheTests
+public class GlidePerSkillReadTests
 {
     [Test]
     [GameData("gms2")]
-    public void Gms2GlideTableUsesInstallCacheWithoutRescanning()
+    public void AGlideSkillReadsItsFileOnly()
     {
         var packs = new PackSet(DataSets.Dir());
-        var dir = Path.Combine(Path.GetTempPath(), "ms2-glidedata-" + Guid.NewGuid().ToString("N"));
-        var store = new CacheStore(dir);
-        var outcomes = new List<CacheStore.Outcome>();
-        var (of, logged) = (CacheStore.Of, CacheStore.Logged);
-        try
-        {
-            CacheStore.Of = p => p == packs ? store : null;
-            CacheStore.Logged = outcomes.Add;
-
-            var first = GlideDataTable.Load(packs);
-            var second = GlideDataTable.Load(packs);
-
-            Assert.That(first.Count, Is.EqualTo(168));
-            Assert.That(second.Count, Is.EqualTo(168));
-            Assert.That(outcomes.Select(o => (o.Piece, o.Source)).ToArray(),
-                Is.EqualTo(new[] { ("glidedata", "parse"), ("glidedata", "cache") }));
-            Assert.That(Snapshot.Diff(second, first), Is.Null);
-        }
-        finally
-        {
-            (CacheStore.Of, CacheStore.Logged) = (of, logged);
-            if (Directory.Exists(dir)) Directory.Delete(dir, true);
-        }
-    }
-
-    [Test]
-    [GameData]
-    public void BuildCacheAndSharedReuseTheSessionTable()
-    {
-        var packs = new PackSet(DataSets.Dir());
-        bool hasTable = packs.Exists("Xml", "table/glidedata.xml") || packs.Exists("Xml", "table/glideData.xml");
-        var dir = Path.Combine(Path.GetTempPath(), "ms2-glidedata-shared-" + Guid.NewGuid().ToString("N"));
-        var store = new CacheStore(dir);
-        var outcomes = new List<CacheStore.Outcome>();
-        var (of, logged) = (CacheStore.Of, CacheStore.Logged);
-        try
-        {
-            CacheStore.Of = p => p == packs ? store : null;
-            CacheStore.Logged = outcomes.Add;
-
-            if (hasTable)
-            {
-                Assert.That(GlideDataTable.BuildCache(packs, store), Is.False, "KMS table/glideData.xml needs no per-install cache");
-                var s1 = GlideDataTable.Shared(packs);
-                var s2 = GlideDataTable.Shared(packs);
-                Assert.That(ReferenceEquals(s1, s2), Is.True);
-                Assert.That(outcomes, Is.Empty);
-                return;
-            }
-
-            Assert.That(GlideDataTable.BuildCache(packs, store), Is.True, "first BuildCache writes the per-install cache");
-            Assert.That(GlideDataTable.BuildCache(packs, store), Is.False, "second BuildCache is a no-op");
-            var parsed = GlideDataTable.Load(new PackSet(DataSets.Dir()));   // uncached PackSet: fresh parse
-            var shared1 = GlideDataTable.Shared(packs);
-            var shared2 = GlideDataTable.Shared(packs);
-            Assert.That(ReferenceEquals(shared1, shared2), Is.True, "session PackCache reuses one instance");
-            Assert.That(outcomes.Select(o => (o.Piece, o.Source)).ToArray(),
-                Is.EqualTo(new[] { ("glidedata", "cache") }), "Shared reads the install cache once without rescanning");
-            Assert.That(shared1.Count, Is.EqualTo(168));
-            Assert.That(Snapshot.Diff(shared1, parsed), Is.Null);
-        }
-        finally
-        {
-            (CacheStore.Of, CacheStore.Logged) = (of, logged);
-            if (Directory.Exists(dir)) Directory.Delete(dir, true);
-        }
+        var all = GlideDataTable.Load(new PackSet(DataSets.Dir()));
+        Assert.That(all.Count, Is.EqualTo(168));
+        var one = GlideDataTable.Shared(packs);
+        Assert.That(GlideDataTable.Shared(packs), Is.SameAs(one));
+        foreach (var (skill, level, row) in all.LevelRows)
+            Assert.That(SameData.Diff(one.Find(0, skill, level), row), Is.Null, $"{skill} {level}");
+        Assert.That(one.Find(0, 80010001, 999), Is.Null, "a level the skill does not have");
+        Assert.That(one.Find(10000001), Is.Null, "a skill that does not glide");
+        Assert.That(one.Find(0), Is.Null);
+        Assert.That(one.Find(79999999), Is.Null, "a skill without a file");
     }
 }

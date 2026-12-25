@@ -11,7 +11,7 @@ namespace Ms2Godot;
 /// </summary>
 public partial class FieldAudio
 {
-    readonly Dictionary<long, (AudioStreamPlayer Player, long StartMs)> uiHandles = new();
+    readonly Dictionary<long, (MusicVoice Player, Ms2.Audio.SoundClip Clip, long StartMs)> uiHandles = new();
     long lastUiHandle;
     /// <summary>Each handle sound's event instance (<see cref="UiAudio.AdmitEvent"/>).</summary>
     readonly Dictionary<long, int> handleTickets = new();
@@ -24,20 +24,26 @@ public partial class FieldAudio
     public long PlayEventHandle(string path, string key = null)
     {
         key ??= path;
-        if (library?.ResolveEvent(path) is not { } clip) return 0;
-        int ticket = ui?.AdmitEvent(clip, clip.Volume, clip.Rate) ?? 0;   // the event's max playbacks, as for every UI sound
-        if (ui != null && ticket == 0) return 0;
-        var pcm = PlayDecodes.Decode(clip, "ui handle");
-        if (pcm == null) { ui?.EventLimits.Release(ticket); return 0; }
-        var player = new AudioStreamPlayer { Stream = EventStream(pcm, clip), VolumeDb = Mathf.LinearToDb(clip.Volume), PitchScale = clip.Rate, Bus = SoundBuses.Of(clip) };
+        if (ui?.IsInsideTree() != true || library?.ResolveEvent(path) is not { } clip) return 0;
+        int ticket = ui.AdmitEvent(clip, clip.Volume, clip.Rate);   // the event's max playbacks, as for every UI sound
+        if (ticket == 0) return 0;
+        var player = new MusicVoice { VolumeDb = Mathf.LinearToDb(clip.Volume), PitchScale = clip.Rate, Bus = SoundBuses.Of(clip) };
         AddChild(player);
         long handle = ++lastUiHandle;
-        uiHandles[handle] = (player, System.Environment.TickCount64);
-        if (ticket != 0) { handleTickets[handle] = ticket; ui.EventLimits.Bind(ticket, () => StopUi(handle)); }
-        player.Finished += () => StopUi(handle);
-        player.Play();
+        uiHandles[handle] = (player, clip, System.Environment.TickCount64);
+        handleTickets[handle] = ticket;
+        ui.EventLimits.Bind(ticket, () => StopUi(handle));
+        player.Ended += () => StopUi(handle);
+        ui.WithWave(clip, keep: false, wave => StartUiHandle(handle, wave));
         if (Ms2Godot.Net.LiveSession.LiveCheck) GD.Print($"audio: ui sound {key} handle {handle} -> {clip.Name}{(clip.Loops ? " loops" : "")}");
         return handle;
+    }
+
+    /// <summary>The handle's wave has landed: it starts, unless the handle was stopped meanwhile; a wave that cannot be decoded
+    /// ends it.</summary>
+    void StartUiHandle(long handle, UiAudio.Wave wave)
+    {
+        if (uiHandles.TryGetValue(handle, out var h) && !UiAudio.PlayOn(h.Player, wave, h.Clip)) StopUi(handle);
     }
 
     /// <summary>The stop by handle (FUN_1411a6060): the handle's sound stopped and its player freed; nothing for 0 or a sound already ended.</summary>
@@ -49,8 +55,8 @@ public partial class FieldAudio
         if (!IsInstanceValid(player)) return;
         if (Ms2Godot.Net.LiveSession.LiveCheck)
             GD.Print($"audio: ui sound handle {handle} stopped after {(System.Environment.TickCount64 - h.StartMs) / 1000.0:F1} s "
-                + $"(its sound {player.Stream?.GetLength() ?? 0:F1} s, playing {player.Playing})");
-        player.Stop();
+                + $"(its sound {player.Length:F1} s, playing {player.Playing})");
+        player.StopVoice();
         player.QueueFree();
     }
 
@@ -62,7 +68,7 @@ public partial class FieldAudio
         foreach (var t in handleTickets.Values) ui?.EventLimits.Release(t);
         handleTickets.Clear();
         foreach (var h in uiHandles.Values)
-            if (IsInstanceValid(h.Player)) h.Player.Stop();
+            if (IsInstanceValid(h.Player)) h.Player.StopVoice();
         uiHandles.Clear();
     }
 

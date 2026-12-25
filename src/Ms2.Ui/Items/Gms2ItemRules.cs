@@ -1,4 +1,4 @@
-using System.Xml.Linq;
+using Ms2.Formats.Text;
 
 namespace Ms2.Ui.Items;
 
@@ -32,16 +32,16 @@ public sealed class Gms2ItemRules
     /// globalTransferTypeNA (read inside the first feature's block, itemdatastruct.cpp:2866) and globalTradableCountNA (read beside it,
     /// :3352). <paramref name="transferType"/> holds the limit's transferType, its global form already taken.
     /// </summary>
-    internal static Gms2ItemRules Load(XElement env, bool globalTransferType, bool globalTransferTypeNA, ref int transferType)
+    internal static Gms2ItemRules Load(TableXml.Node env, bool globalTransferType, bool globalTransferTypeNA, ref int transferType)
     {
         var r = new Gms2ItemRules();
-        if (env.Element("limit") is { } l)
+        if (env.Element("limit") is { Exists: true } l)
         {
             if (globalTransferType && globalTransferTypeNA) ItemData.Int(l, "globalTransferTypeNA", ref transferType);
             ItemData.Int(l, "tradeLimitRank", ref r.TradeLimitRank);
             ItemData.Bool(l, "enableSocketTransfer", ref r.SocketTransfer);
         }
-        if (env.Element("property") is { } p)
+        if (env.Element("property") is { Exists: true } p)
         {
             ItemData.Int(p, "representOption", ref r.RepresentOption);
             if (r.RepresentOption == -1) r.RepresentOption = NoStat;

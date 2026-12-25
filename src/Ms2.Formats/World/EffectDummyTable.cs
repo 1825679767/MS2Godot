@@ -1,6 +1,5 @@
 using System.Globalization;
 using System.Numerics;
-using System.Xml.Linq;
 using Ms2.Formats.Pack;
 using Ms2.Formats.Text;
 
@@ -29,28 +28,29 @@ public sealed class EffectDummy
     /// &lt;transform translate rotation scale&gt; over the current values; an attribute that is absent or does not parse
     /// leaves its value as it was.
     /// </summary>
-    public void Parse(XElement dummy)
+    public void Parse(TableXml.Node dummy)
     {
-        if (dummy == null) return;
-        Name = (string)dummy.Attribute("name") ?? Name;
-        if (dummy.Element("attachInfo") is { } attach)
+        if (!dummy.Exists) return;
+        Name = dummy["name"] ?? Name;
+        if (dummy.Element("attachInfo") is { Exists: true } attach)
         {
-            ParentNode = (string)attach.Attribute("parentNode") ?? ParentNode;
+            ParentNode = attach["parentNode"] ?? ParentNode;
             ApplyWorldTransform = Bool(attach, "applyWorldTransform", ApplyWorldTransform);
             ApplyLocalScale = Bool(attach, "applyLocalScale", ApplyLocalScale);
         }
-        if (dummy.Element("transform") is { } xf)
+        if (dummy.Element("transform") is { Exists: true } xf)
         {
             Translate = Point(xf, "translate", Translate);
             Rotation = Point(xf, "rotation", Rotation);
-            if ((string)xf.Attribute("scale") is { } s && TryAtof(s, out double v)) Scale = (float)v;   // QueryDoubleAttribute: sscanf %lf, kept when nothing reads
+            if (xf["scale"] is { } s && TryAtof(s, out double v)) Scale = (float)v;   // QueryDoubleAttribute: sscanf %lf, kept when nothing reads
         }
     }
 
     /// <summary>TiXmlElement::QueryBoolAttribute: true / yes / 1 and false / no / 0, any case; anything else keeps the value.</summary>
-    internal static bool Bool(XElement e, string name, bool keep)
+    internal static bool Bool(TableXml.Node e, string name, bool keep) => Bool(e[name], keep);
+
+    internal static bool Bool(string s, bool keep)
     {
-        var s = (string)e.Attribute(name);
         if (s == null) return keep;
         if (s.Equals("true", StringComparison.OrdinalIgnoreCase) || s.Equals("yes", StringComparison.OrdinalIgnoreCase) || s == "1") return true;
         if (s.Equals("false", StringComparison.OrdinalIgnoreCase) || s.Equals("no", StringComparison.OrdinalIgnoreCase) || s == "0") return false;
@@ -58,9 +58,9 @@ public sealed class EffectDummy
     }
 
     /// <summary>XmlParsePoint: the comma-separated tokens (empty ones skipped); with fewer than three the value stays, else atof of the first three.</summary>
-    static Vector3 Point(XElement e, string name, Vector3 keep)
+    static Vector3 Point(TableXml.Node e, string name, Vector3 keep)
     {
-        var s = (string)e.Attribute(name);
+        var s = e[name];
         if (s == null) return keep;
         var t = s.Split(',', StringSplitOptions.RemoveEmptyEntries);
         if (t.Length < 3) return keep;
@@ -121,9 +121,10 @@ public sealed class EffectDummyTable
 
     static EffectDummyTable Read(PackSet packs)
     {
-        XElement Root(string entry) =>
-            packs.Exists("Xml", entry) ? PackXml.Parse(packs.Read("Xml", entry)).Root : null;
-        return new EffectDummyTable(ParseDefault(Root("table/defaulteffectdummy.xml")), ParsePc(Root("table/pceffectdummy.xml")));
+        using var common = File("table/defaulteffectdummy.xml");
+        using var pc = File("table/pceffectdummy.xml");
+        return new EffectDummyTable(ParseDefault(common?.Root ?? default), ParsePc(pc?.Root ?? default));
+        TableXml File(string entry) => packs.Exists("Xml", entry) ? TableXml.Read(packs, "Xml", entry) : null;
     }
 
     /// <summary>The player character's rows for a gender (CPCEffectDummy::Get), in file order; none for an unknown gender.</summary>
@@ -132,10 +133,9 @@ public sealed class EffectDummyTable
     /// <summary>
     /// EffectDummyGroup::ParseDummies: every &lt;dummy&gt; under &lt;ms2&gt;, each parsed into a fresh row.
     /// </summary>
-    public static List<EffectDummy> ParseDefault(XElement ms2)
+    public static List<EffectDummy> ParseDefault(TableXml.Node ms2)
     {
         var list = new List<EffectDummy>();
-        if (ms2 == null) return list;
         foreach (var d in ms2.Elements("dummy"))
         {
             var row = new EffectDummy();
@@ -149,15 +149,15 @@ public sealed class EffectDummyTable
     /// CPCEffectDummy::LoadFile: the &lt;dummy gender&gt; rows under &lt;ms2&gt;&lt;effectdummy&gt;, grouped by gender (absent = 0).
     /// The client parses every row into the same CEffectDummy, so an attribute a row leaves out keeps the previous row's value.
     /// </summary>
-    public static Dictionary<int, List<EffectDummy>> ParsePc(XElement ms2)
+    public static Dictionary<int, List<EffectDummy>> ParsePc(TableXml.Node ms2)
     {
         var rows = new Dictionary<int, List<EffectDummy>>();
-        var group = ms2?.Element("effectdummy");
-        if (group == null) return rows;
+        var group = ms2.Element("effectdummy");
+        if (!group.Exists) return rows;
         var cur = new EffectDummy();
         foreach (var d in group.Elements("dummy"))
         {
-            int gender = int.TryParse((string)d.Attribute("gender"), NumberStyles.Integer, CultureInfo.InvariantCulture, out int g) ? g : 0;
+            int gender = int.TryParse(d["gender"], NumberStyles.Integer, CultureInfo.InvariantCulture, out int g) ? g : 0;
             cur.Parse(d);
             if (!rows.TryGetValue(gender, out var l)) rows[gender] = l = new List<EffectDummy>();
             l.Add(cur.Clone());
@@ -170,15 +170,15 @@ public sealed class EffectDummyTable
     /// &lt;environment&gt;: one whose name matches a row (the first, exact case) is parsed over a copy of that row, any
     /// other is parsed into a fresh row added at the end. Returns the defaults themselves when the npc has no dummies.
     /// </summary>
-    public static IReadOnlyList<EffectDummy> MergeNpc(IReadOnlyList<EffectDummy> defaults, XElement environment)
+    public static IReadOnlyList<EffectDummy> MergeNpc(IReadOnlyList<EffectDummy> defaults, TableXml.Node environment)
     {
         defaults ??= None;
-        var group = environment?.Element("effectdummy");
-        if (group == null || !group.Elements("dummy").Any()) return defaults;
+        var group = environment.Element("effectdummy");
+        if (!group.Elements("dummy").Any()) return defaults;
         var list = new List<EffectDummy>(defaults);
         foreach (var d in group.Elements("dummy"))
         {
-            string name = (string)d.Attribute("name") ?? "";
+            string name = d["name"] ?? "";
             int i = list.FindIndex(r => r.Name == name);
             if (i >= 0)
             {

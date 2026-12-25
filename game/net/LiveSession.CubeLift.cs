@@ -357,7 +357,7 @@ public partial class LiveSession
                 && map.TryCubeItemAtKey(CubeCell.Key(c.Cell), out var item) && item != null)
                 text = Ms2.Quest.ClientFormat.Format(text, Ms2.Ui.GameTables.Shared(Ms2.Formats.Pack.PackSet.Shared(Settings.DataDir), GameOptions.StringLanguage).ItemName(item.ItemId));
             GD.Print($"live: cube remove asks first (box 0x{confirm.Text:x})");
-            MessageBoxQueue.ShowMessageBox(text ?? "", 1, removeConfirm ??= new RemoveConfirmListener(this), "remove");
+            MessageBoxQueue.ShowMessageBox(text ?? "", 1, removeConfirm ??= new Ms2.Ui.CubeRemoveQuestion(() => CubeRemove()), Ms2.Ui.CubeRemoveQuestion.Tag);
             return stop;
         }
         if (dollReturn != 0) ReturnFittingDollItems(dollReturn);
@@ -399,18 +399,7 @@ public partial class LiveSession
         GD.Print($"live: fitting doll item return for 0x{uid:x}: {sent} packets");
     }
 
-    RemoveConfirmListener removeConfirm;
-
-    sealed class RemoveConfirmListener : IMessageBoxListener
-    {
-        readonly LiveSession s;
-        public RemoveConfirmListener(LiveSession s) => this.s = s;
-        public bool OnMessageBox(MessageBoxController sender, int button, string tag)
-        {
-            if (tag == "remove" && button == 0) s.CubeRemove();
-            return true;
-        }
-    }
+    Ms2.Ui.CubeRemoveQuestion removeConfirm;
 
     /// <summary>FUN_140ef44f0 (uiugccubepalettedialog.cpp:2522-2531) to <see cref="CubeCraftState.HomeAction"/>: HomeAction 0xd
     /// for a configurable cube; nothing is shown otherwise.</summary>

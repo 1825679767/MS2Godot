@@ -43,11 +43,16 @@ public class PoolThreadEngineCallTests
             "Ms2.Formats and Ms2.Audio (no engine); its own state is its thread's only, the clips played first are a concurrent " +
             "map; the warnings go through EngineCalls, and the stream is built on the main thread (its own queue, drained in " +
             "_Process)"),
-        new("audio/UiAudio.cs", "KeepPredecoded(batch, clip, key, rate, channels, data, begin, end)", null,
+        new("audio/UiAudio.cs", "KeepPredecoded(batch, clip, key, baked)", null,
             "PredecodeHud, the HUD's own short system sounds read ahead: SafeDecode (MpegDecoder) and the fade-in bytes " +
             "(EventFadeIn) are Ms2.Audio (no engine); the batch's generation (PredecodeBatches, Ms2.Audio) is read with Volatile; " +
             "the warning goes through EngineCalls, and the stream is built on the main thread (KeepPredecoded, its own queue " +
             "drained in _Process)"),
+        new("audio/UiAudio.cs", "LandDecoding(clip, (key, keep), d, frames, baked)", null,
+            "WithWave, one UI wave for the plays that wait for it: a kept one by Bake as PredecodeHud's (SafeDecode and EventFadeIn), " +
+            "another's frames read from its bank (SoundClip.Mp3 under the clip's lock, MpegStream.Open), all Ms2.Audio, no engine; " +
+            "the warning through EngineCalls, and the stream is built and the play started on the main thread (LandDecoding, " +
+            "the same queue drained in _Process)"),
         new("audio/AmbientSounds.cs", "SafeDecode.Try(clip, () => EventLoopPcm.Open(clip.Mp3, key.Item2), out var failure)", null,
             "MpegFrameRun into a kept buffer, or a long loop's frame offsets (MpegStream), the channel correlation and power share and the fade-in (EventLoopPcm, Ms2.Audio: no engine); the warning goes through EngineCalls"),
         new("audio/AmbientSounds.cs", "fa?.PredecodeEvent(id)", null,
@@ -80,14 +85,10 @@ public class PoolThreadEngineCallTests
             "the setup build: UiGenerator, crossgen2, src tables; the folders are read on the main thread first (UiCode.RootPath, " +
             "UiCode.ServerFolders, " +
             "Precompiled.AssemblyDirs) and its log lines go through EngineCalls (DataCache, UiCode, Precompiled.Compile too)"),
-        new("scripts/DataCache.cs", "BuildLanguage(packs, QuestConfig.Of(packs, language), s, built, null, failed, wanted)", null,
-            "PrepareLanguage, a chosen language's table files: src tables; the cache folder (UiCode.RootPath) is read on the main thread " +
-            "first and the log lines go through EngineCalls"),
         new("scripts/world/FieldContents.cs", "Npcs(packs); Regions(packs);", null,
             "src tables; the options (whose first load calls the engine) are read on the main thread first"),
-        new("scripts/DataCache.cs", "BuildTablesOnce(packs, tables)", null,
-            "TablesOnce, the table files when no setup step built them: src tables, as the setup's own build; the options and the cache folder " +
-            "(UiCode.RootPath) are read on the main thread first and the log lines go through EngineCalls"),
+        new("scripts/DataCache.cs", "GameTables.Shared(packs, language)", null,
+            "ReadTables, a language's game tables: src tables; the language is the caller's and the warning goes through EngineCalls"),
         new("scripts/Field.cs", "FieldMap.Load(packs, f, fieldName)", null,
             "staged field load off-thread parse: UiCode.RootPath is initialized on the main thread first; AssetIndex.For, FlatLibrary, and FieldMap.Load are pure Ms2.Formats reads over PackSet with no engine calls; awaited on the main thread while polling NextFrame"),
         new("scripts/Field.cs", "_ = DateTime.Now", null,
@@ -106,8 +107,8 @@ public class PoolThreadEngineCallTests
             "PackSet reads: no engine), published through Lazy entries; the string language (an options read) is taken on the " +
             "main thread first (Field), a failed build is dropped and built again at the window's open, and the warnings go " +
             "through EngineCalls"),
-        new("scripts/NavDebug.cs", "FieldNavigation.Load(", null,
-            "Ms2.Navigation (no engine); the folder is globalized on the main thread"),
+        new("scripts/NavDebug.cs", "FieldNavigation.Build(", null,
+            "Ms2.Navigation (no engine)"),
         new("ui/TooltipLayer.cs", "layerModel.Tables.WarmMovies", null,
             "GameTables.WarmMovies, the indexes of the movie and image archives before the first item tooltip that names a film or a " +
             "picture: PackSet lookups only (it takes calls from any thread), no engine; the one field it sets is the data's region, " +

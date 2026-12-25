@@ -90,9 +90,9 @@ public static class StarterLook
         lock (built)
             if (built.TryGetValue(key, out var hit))
                 return (hit.items.Select(static i => new EquipItem { Id = i.id, Slot = i.slot, Color = i.color }).ToList(), hit.skin);
-        var files = FilesOf(packs);
+        var files = Ms2.Ui.Items.ItemFiles.Of(packs);
         (List<EquipItem> items, SkinColor? skin) look;
-        lock (files) look = Build(packs, files, doc, palettes, gender, jobCode, colorRows, skinRow);
+        look = Build(packs, files, doc, palettes, gender, jobCode, colorRows, skinRow);
         lock (built)
         {
             if (built.Count >= MaxLooks) built.Clear();
@@ -102,8 +102,8 @@ public static class StarterLook
     }
 
     /// <summary>The looks built so far per pack set, by their inputs (some ten items each), so a look built again (an offline
-    /// character's body at every avatar window open: PlayerLook.Build has no server look to dress it in) does not read the
-    /// item files again after a collection has freed the weakly held reader (FilesOf). A starter item is only its id, slot and
+    /// character's body at every avatar window open: PlayerLook.Build has no server look to dress it in) does not walk the
+    /// item rows again. A starter item is only its id, slot and
     /// colour (Build below); callers get new items, as they set uids on them.</summary>
     static readonly PackCache<Dictionary<string, ((int id, EquipSlot slot, EquipColor color)[] items, SkinColor? skin)>> looks = new();
     const int MaxLooks = 64;
@@ -196,35 +196,30 @@ public static class StarterLook
     {
         var palettes = ColorPalettes.Of(packs);
         var items = new List<EquipItem>();
-        var files = FilesOf(packs);
-        lock (files)
+        var files = Ms2.Ui.Items.ItemFiles.Of(packs);
+        foreach (int id in ids ?? Array.Empty<int>())
         {
-            foreach (int id in ids ?? Array.Empty<int>())
-            {
-                var data = files.Item(id);
-                if (data == null) continue;
-                int modelId = int.TryParse((string)data.Descendants("tool").FirstOrDefault()?.Attribute("itemPreset"), out int pre) && pre != 0 ? pre : id;
-                var slots = files.Model(modelId)?.Element("slots") ?? data.Descendants("slots").FirstOrDefault();   // GMS2: the item file names it
-                if (!Enum.TryParse<EquipSlot>((string)slots?.Element("slot")?.Attribute("name"), out var slot)
-                    || slot == EquipSlot.Unknown || items.Any(i => i.Slot == slot)) continue;
-                items.Add(new EquipItem { Id = id, Slot = slot, Color = DefaultColor(files, palettes, id, slot.ToString(), null) });
-            }
-            if (items.All(i => i.Slot != EquipSlot.ER) && DefaultItems(packs) is { } doc)
-                foreach (var it in doc.Root.Elements("key").Where(k => (string)k.Attribute("jobCode") == "0")
-                    .SelectMany(k => k.Elements("slot")).Where(s => (string)s.Attribute("name") == "ER").SelectMany(s => s.Elements("item")))
-                {
-                    if (!int.TryParse((string)it.Attribute("id"), out int id) || files.Item(id) is not { } e) continue;
-                    var limit = e.Element("environment")?.Element("limit") ?? e.Descendants("limit").FirstOrDefault();
-                    int g = int.TryParse((string)limit?.Attribute("genderLimit"), out int gl) ? gl : 2;
-                    if (g != 2 && g != gender) continue;
-                    items.Add(new EquipItem { Id = id, Slot = EquipSlot.ER, Color = DefaultColor(files, palettes, id, "ER", null) });
-                    break;
-                }
+            var data = files.Item(id);
+            if (data == null) continue;
+            int modelId = int.TryParse((string)data.Descendants("tool").FirstOrDefault()?.Attribute("itemPreset"), out int pre) && pre != 0 ? pre : id;
+            var slots = files.Model(modelId)?.Element("slots") ?? data.Descendants("slots").FirstOrDefault();   // GMS2: the item file names it
+            if (!Enum.TryParse<EquipSlot>((string)slots?.Element("slot")?.Attribute("name"), out var slot)
+                || slot == EquipSlot.Unknown || items.Any(i => i.Slot == slot)) continue;
+            items.Add(new EquipItem { Id = id, Slot = slot, Color = DefaultColor(files, palettes, id, slot.ToString(), null) });
         }
+        if (items.All(i => i.Slot != EquipSlot.ER) && DefaultItems(packs) is { } doc)
+            foreach (var it in doc.Root.Elements("key").Where(k => (string)k.Attribute("jobCode") == "0")
+                .SelectMany(k => k.Elements("slot")).Where(s => (string)s.Attribute("name") == "ER").SelectMany(s => s.Elements("item")))
+            {
+                if (!int.TryParse((string)it.Attribute("id"), out int id) || files.Item(id) is not { } e) continue;
+                var limit = e.Element("environment")?.Element("limit") ?? e.Descendants("limit").FirstOrDefault();
+                int g = int.TryParse((string)limit?.Attribute("genderLimit"), out int gl) ? gl : 2;
+                if (g != 2 && g != gender) continue;
+                items.Add(new EquipItem { Id = id, Slot = EquipSlot.ER, Color = DefaultColor(files, palettes, id, "ER", null) });
+                break;
+            }
         return (items, palettes.Skin(skinRow));
     }
-
-    static readonly PackCache<WeakReference<Ms2.Ui.Items.ItemFiles>> shared = new();
 
     /// <summary>table/defaultitems.xml, parsed once per pack set (14 KB, only read after) as the client loads it once
     /// (CItemDefaultData::Load, itemdefaultdata.cpp:82):
@@ -234,25 +229,10 @@ public static class StarterLook
 
     static readonly PackCache<StrongBox<XDocument>> defaultItems = new();
 
-    /// <summary>The pack set's item and model reader, shared by the calls while one holds it (a pack entry never changes; the
-    /// reader caches the parsed files and is used under its own lock) and held weakly after: it keeps the whole itemdata and
-    /// itemmodel files of the items it was asked for (on KMS data some 20 MB), and a look is built at a character list's open
-    /// or an offline field's load, not in play (a live field dresses the player in the server's items), so the next build
-    /// after a collection reads them again.</summary>
-    static Ms2.Ui.Items.ItemFiles FilesOf(PackSet packs)
-    {
-        var held = shared.GetValue(packs, _ => new WeakReference<Ms2.Ui.Items.ItemFiles>(null));
-        lock (held)
-        {
-            if (!held.TryGetTarget(out var files)) held.SetTarget(files = new Ms2.Ui.Items.ItemFiles(packs));
-            return files;
-        }
-    }
-
     /// <summary>The item model row (&lt;ItemModel id&gt;) of a model id, as the look reads it (either data layout); null when the data has none.</summary>
     internal static XElement Model(PackSet packs, int id)
     {
-        var files = FilesOf(packs);
-        lock (files) return files.Model(id);
+        var files = Ms2.Ui.Items.ItemFiles.Of(packs);
+        return files.Model(id);
     }
 }

@@ -188,7 +188,6 @@ public partial class LiveSession
             GD.Print($"live: portal text box '{text}'");
             MessageBoxQueue.ShowMessageBox(text, 0, null, "");
         }
-        public void StillOpen(string what) => GD.Print($"live: STILL-OPEN {what}; nothing sent");
         public void OpenDungeonRoomDialog(int portalId) => s.OpenDungeonRoomDialog?.Invoke(portalId);
         public void OpenDungeonRoomDialogWithMode(int portalId, int mode) => s.OpenDungeonRoomDialogWithMode?.Invoke(portalId, mode);
         public void OpenDungeonRoomDialogRoom(int portalId) => s.OpenDungeonRoomDialogRoom?.Invoke(portalId);

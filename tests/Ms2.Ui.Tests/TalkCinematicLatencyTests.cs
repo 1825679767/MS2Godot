@@ -452,7 +452,7 @@ public partial class TalkCinematicTests
         var pk = Packs();
         var fx = pk.List("Xml").Where(e => e.StartsWith("script/", StringComparison.OrdinalIgnoreCase) && e.EndsWith(".xml", StringComparison.OrdinalIgnoreCase))
             .SelectMany(f => Ms2.Formats.World.GameStrings.Parse(pk.Read("Xml", f)).Descendants("content"))
-            .Select(NpcScriptTable.Content.Parse).Where(ct => !string.IsNullOrEmpty(ct.ScreenEffectMovie))
+            .Select(e => NpcScriptTable.Content.Parse(e)).Where(ct => !string.IsNullOrEmpty(ct.ScreenEffectMovie))
             .MaxBy(ct => ct.ScreenEffectValue);
         return new TalkCinematicController.TalkContent
         {

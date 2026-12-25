@@ -323,7 +323,7 @@ public class MapleGuideArrowCensusTests
         int nextId = 100000;
 
         foreach (var f in mgFiles)
-        foreach (var ev in f.Events)
+        foreach (var ev in f.Events.Trees())
         {
             int evId = int.Parse((string)ev.Attribute("id")!);
             foreach (var a in ev.Descendants("action"))

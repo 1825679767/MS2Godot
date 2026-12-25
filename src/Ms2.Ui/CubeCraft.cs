@@ -1516,3 +1516,16 @@ public interface ICubeCraftOwner
     /// <summary>The cube map's cubes.</summary>
     ICubeCells Cubes { get; }
 }
+
+/// <summary>The question before a placed cube is taken away: UIMainPlayerInfo::OnMessage "remove" (uimainplayerinfo.cpp:539-585). The first
+/// button does it, and every answer goes on to the next box (FUN_14151f200).</summary>
+public sealed class CubeRemoveQuestion(Action remove) : Hud.IMessageBoxListener
+{
+    public const string Tag = "remove";
+    public bool OnMessageBox(Hud.MessageBoxController sender, int button, string tag)
+    {
+        if (tag == Tag && button == 0) remove();
+        Hud.MessageBoxQueue.Next();
+        return true;
+    }
+}

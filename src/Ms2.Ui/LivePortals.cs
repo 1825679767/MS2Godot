@@ -43,8 +43,6 @@ public interface IPortalHost
     void UpdateBoxError(int commonId);
     /// <summary>ShowMessageBox(text, 0, 0, ""): a plain box without a listener.</summary>
     void ShowTextBox(string text);
-    /// <summary>A client path that is not ported: the portal sends nothing.</summary>
-    void StillOpen(string what);
     /// <summary>PortalAction::OpenDungeonRoomDialog @0x140956290 (actionkeyobject.cpp:1076): a type 8 portal; the open dialog is closed,
     /// OpenDungeonOrRoom(portalId) and, when it found a room, SetPortalId and the open.</summary>
     void OpenDungeonRoomDialog(int portalId);
@@ -437,8 +435,8 @@ public sealed class PortalLocks
 
 /// <summary>
 /// PortalAction (actionkeyobject.cpp:845-1210) and the MyPC sends behind it (mypc.cpp): which portal the action key uses,
-/// what each portal type does, the checks before RequestMoveField mode 0, and the boxes that answer them. A type whose path
-/// is not ported sends nothing (<see cref="IPortalHost.StillOpen"/>); nothing falls back to mode 0.
+/// what each portal type does, the checks before RequestMoveField mode 0, and the boxes that answer them. Nothing falls back
+/// to mode 0.
 /// </summary>
 public sealed class PortalAction
 {

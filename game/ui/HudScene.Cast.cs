@@ -1225,6 +1225,12 @@ public partial class HudScene
             id => items.Get(id) is { } d ? (d.SkillId, d.SkillLevel) : null);
     }
 
+    /// <summary>MyPC::GetLapenshardSkillLevel (@0x14152fce0, mypc.cpp:4335): 0 with content 0x5b shut down or without a session,
+    /// else the skill's grade. 0 B while no lapenshard packet came.</summary>
+    ushort OwnLapenshardSkillLevel(uint id) =>
+        Net.LiveSession.Instance is { } live && !live.ContentShutdown.IsShutdown(Ms2.Ui.Hud.LapenshardOpenGate.ShutdownContent)
+        && OwnLapenshardGrades(live).TryGetValue((int)id, out var g) ? g : (ushort)0;
+
     // MyPC::FUN_141525580's view of the own pc, made once; its delegates read the live session and the buff list
     UseCheckWorld ownUseCheck;
 

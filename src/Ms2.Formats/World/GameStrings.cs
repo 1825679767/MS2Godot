@@ -43,16 +43,44 @@ public sealed class GameStrings
     public IEnumerable<List<XElement>> RowFiles(string prefix, string element = "key", bool available = false)
     {
         foreach (var lang in Languages)
-        {
-            string start = $"string/{lang}/{prefix}";   // once per language, not per entry of the archive
-            foreach (var entry in packs.List("Xml").Where(n => n.StartsWith(start, StringComparison.OrdinalIgnoreCase)
-                                                                 && n.EndsWith(".xml", StringComparison.OrdinalIgnoreCase)).OrderBy(n => n))
+            foreach (var entry in Tables(lang, prefix))
             {
                 XDocument x;
                 try { x = Parse(packs.Read("Xml", entry)); } catch { continue; }
                 yield return x.Descendants(element).Where(e => !available || FeatureElements.IsAvailable(packs, e)).ToList();
             }
-        }
+    }
+
+    /// <summary>
+    /// The available &lt;key id name&gt; rows of the script strings (scriptnpc*.xml, then scriptquest*.xml), each prefix's in the order
+    /// of <see cref="Rows"/>; an id that is no number is left out. The files are read side by side.
+    /// </summary>
+    internal IEnumerable<(long Id, string Name)> ScriptRows()
+    {
+        var files = new List<string>();
+        foreach (var prefix in new[] { "scriptnpc", "scriptquest" })
+            foreach (var lang in Languages) files.AddRange(Tables(lang, prefix));
+        var read = new List<(long, string)>[files.Count];
+        Parallel.For(0, files.Count, i =>
+        {
+            TableXml table;
+            try { table = TableXml.Read(packs, "Xml", files[i]); } catch (Exception bad) when (TableXml.Unreadable(bad)) { return; }
+            using (table)
+            {
+                var rows = read[i] = new(table.ItemCount);
+                for (int k = 0; k < table.ItemCount; k++)
+                    if (table.At(k) is var r && r.Is("key") && FeatureElements.IsAvailable(packs, r) && long.TryParse(r["id"], out long id)) rows.Add((id, r["name"]));
+            }
+        });
+        return read.Where(rows => rows != null).SelectMany(rows => rows);
+    }
+
+    /// <summary>The entries string/&lt;lang&gt;/&lt;prefix&gt;*.xml.</summary>
+    IEnumerable<string> Tables(string lang, string prefix)
+    {
+        string start = $"string/{lang}/{prefix}";   // once per language, not per entry of the archive
+        return packs.List("Xml").Where(n => n.StartsWith(start, StringComparison.OrdinalIgnoreCase)
+                                             && n.EndsWith(".xml", StringComparison.OrdinalIgnoreCase)).OrderBy(n => n);
     }
 
     /// <summary>
@@ -92,13 +120,19 @@ public sealed class GameStrings
         bool gated = IsClientTable(name) || string.Equals(name, "stringcommon", StringComparison.OrdinalIgnoreCase);
         bool skipEmpty = IsClientTable(name) && !string.Equals(name, "racename", StringComparison.OrdinalIgnoreCase);
         HashSet<string> claimed = skipEmpty ? new(StringComparer.Ordinal) : null;   // ids an earlier language has an available empty row for
-        foreach (var lang in Languages)
+        // the languages' files side by side, then merged in the languages' order
+        var files = Array.ConvertAll(Languages, lang => (packs.Exists("Xml", $"string/{lang}/{name}.xml") ? new[] { $"string/{lang}/{name}.xml" } : Array.Empty<string>())
+            .Concat(Parts(lang, name)).ToArray());
+        var read = new (Dictionary<string, string> Own, HashSet<string> Empty)[Languages.Length];
+        void ReadLanguage(int i)
         {
-            var own = new Dictionary<string, string>(StringComparer.Ordinal);
-            HashSet<string> empty = skipEmpty ? new(StringComparer.Ordinal) : null;
-            string entry = $"string/{lang}/{name}.xml";
-            if (packs.Exists("Xml", entry)) AddRows(own, entry, valueAttr, idAttr, gated, skipEmpty, empty, only);
-            foreach (var part in Parts(lang, name)) AddRows(own, part, valueAttr, idAttr, gated, skipEmpty, empty, only);
+            read[i] = (new(StringComparer.Ordinal), skipEmpty ? new(StringComparer.Ordinal) : null);
+            foreach (var entry in files[i]) AddRows(read[i].Own, entry, valueAttr, idAttr, gated, skipEmpty, read[i].Empty, only);
+        }
+        if (files.Count(f => f.Length > 0) > 1) Parallel.For(0, files.Length, ReadLanguage);
+        else for (int i = 0; i < files.Length; i++) ReadLanguage(i);
+        foreach (var (own, empty) in read)
+        {
             foreach (var (id, value) in own)
             {
                 if (!d.TryGetValue(id, out string had))
@@ -264,8 +298,8 @@ public sealed class GameStrings
     }
 
     /// <summary>
-    /// The shared rows of the table: the ones already shared, else <paramref name="rows"/> (the same table read before, e.g. from
-    /// the per-install cache), which are shared from now on and must not change.
+    /// The shared rows of the table: the ones already shared, else <paramref name="rows"/> (the same table read
+    /// before), which are shared from now on and must not change.
     /// </summary>
     public IReadOnlyDictionary<string, string> Adopt(string name, Dictionary<string, string> rows)
     {
@@ -338,12 +372,12 @@ public sealed class GameStrings
             var set = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
             var attrs = new HashSet<(string, string)>();
             if (TablePath.Resolve(packs, "string.xml") is { } path)
-                foreach (var k in Parse(packs.Read("Xml", path)).Root?.Elements("key") ?? Enumerable.Empty<System.Xml.Linq.XElement>())
-                    if (FeatureElements.IsAvailable(packs, k) && (string)k.Attribute("name") is { } n)
+                foreach (var k in Text.XmlRows.Elements(packs, "Xml", path, "key", rootChildren: true))
+                    if (FeatureElements.IsAvailable(packs, k) && k["name"] is { } n)
                     {
                         set.Add(n);
-                        bool custom = string.Equals((string)k.Attribute("parser"), "customValue", StringComparison.Ordinal);
-                        attrs.Add((n.ToLowerInvariant(), custom ? (string)k.Attribute("parserValue") ?? "" : "name"));
+                        bool custom = string.Equals(k["parser"], "customValue", StringComparison.Ordinal);
+                        attrs.Add((n.ToLowerInvariant(), custom ? k["parserValue"] ?? "" : "name"));
                     }
             clientAttrs = attrs;
             clientTables = set;
@@ -354,12 +388,15 @@ public sealed class GameStrings
     void AddRows(Dictionary<string, string> d, string entry, string valueAttr, string idAttr, bool gated, bool skipEmpty, HashSet<string> empty,
         IReadOnlySet<string> only)
     {
-        foreach (var r in Text.XmlRows.Elements(packs.Read("Xml", entry), "key"))    // Descendants("key"), streamed
+        using var table = TableXml.Read(packs, "Xml", entry);
+        for (int i = 0; i < table.ItemCount; i++)       // every <key>, at any depth
         {
-            var id = r.GetAttribute(idAttr);
+            var r = table.At(i);
+            if (!r.Is("key")) continue;
+            var id = r[idAttr];
             if (id == null || only?.Contains(id) == false) continue;
-            if (gated && !FeatureElements.IsAvailable(packs, r.GetAttribute("locale") ?? "", r.GetAttribute("feature") ?? "")) continue;
-            string value = r.GetAttribute(valueAttr);
+            if (gated && !FeatureElements.IsAvailable(packs, r["locale"] ?? "", r["feature"] ?? "")) continue;
+            string value = r[valueAttr];
             if (skipEmpty && string.IsNullOrEmpty(value)) { empty.Add(id); continue; }
             if (d.TryGetValue(id, out string had) && IsUntranslated(value) && !IsUntranslated(had)) continue;
             d[id] = value;
@@ -398,9 +435,10 @@ public sealed class GameStrings
 
     void KeyRows(string entry, List<KeyRow> rows)
     {
-        foreach (var r in Text.XmlRows.Elements(packs.Read("Xml", entry), "key"))
-            if (r.GetAttribute("id") is { } id)
-                rows.Add(new KeyRow(id, r.GetAttribute("feature") ?? "", r.GetAttribute("locale") ?? ""));
+        using var table = TableXml.Read(packs, "Xml", entry);
+        for (int i = 0; i < table.ItemCount; i++)
+            if (table.At(i) is var r && r.Is("key") && r["id"] is { } id)
+                rows.Add(new KeyRow(id, r["feature"] ?? "", r["locale"] ?? ""));
     }
 
     Dictionary<string, List<(long N, string Entry)>> parts;   // "lang/name" (lower case) -> its parts, built on first use
@@ -695,6 +733,18 @@ public sealed class GameStrings
         ["$s_ms2godot_skill_no_save"] = "Nothing to save.",
         ["$s_ms2godot_skill_add_build"] = "Add a build",
         ["$s_ms2godot_skill_choose"] = "Choose a skill",
+        // the trade for touch
+        ["$s_ms2godot_trade_open"] = "Not locked yet",
+        ["$s_ms2godot_trade_changed"] = "Changed. Look again",
+        ["$s_ms2godot_trade_they_changed"] = "Their offer has changed. Please look again before you trade.",
+        ["$s_ms2godot_trade_mine_locked"] = "Your offer is locked.",
+        ["$s_ms2godot_trade_both_first"] = "Both sides must lock their offer first.",
+        ["$s_ms2godot_trade_mesos"] = "How many mesos?",
+        ["$s_ms2godot_trade_put_in"] = "Put in",
+        ["$s_ms2godot_trade_take_back"] = "Take back",
+        ["$s_ms2godot_trade_is_in"] = "This item is in the trade already.",
+        ["$s_ms2godot_trade_open_bag"] = "Open the bag",
+        ["$s_ms2godot_party_listed"] = "Remove your listing first to change it.",
         ["$s_ms2godot_shop_not_now"] = "Not possible now.",
         ["$s_ms2godot_shop_locked"] = "This item is locked.",
         ["$s_ms2godot_shop_wait"] = "One moment, please.",

@@ -1,19 +1,14 @@
 using System.Buffers.Binary;
 using System.Globalization;
-using System.Text;
 using Maple2.File.IO;
 using Maple2.File.IO.Crypto.Common;
 using Maple2.File.IO.Crypto.Stream;
-using Ms2.Formats.Cache;
 
 namespace Ms2.Formats.Pack;
 
 /// <summary>
-/// The entry list of one archive (its .m2h index: names and the place, size and coding of each entry). The package's
-/// reader decrypts and parses the whole index each time an archive is opened; here the list it gives is kept per install
-/// as a cache file of the data folder's store (<see cref="CacheStore.Of"/>), keyed by the SHA-1 of the archive's .m2h
-/// (the list is a function of that file alone) and the build of this code and of the package. A missing, stale or damaged
-/// file opens the archive with the package's reader as before, and writes the file.
+/// The entry list of one archive (its .m2h index: names and the place, size and coding of each entry), read from that file
+/// each time an archive is opened.
 /// </summary>
 public static class PackIndex
 {
@@ -102,7 +97,7 @@ public static class PackIndex
 
     // The header sizes after the magic (CPackStreamVer1Data 0x3c, Ver2Data 0x34, Ver3Data 0x38; ms2filestring.h:60-93)
     // and the place of m_listSize in each (Ver1 and Ver2 after a 4-byte field and two 8-byte sizes, Ver3 after two 4-byte fields).
-    const uint MagicV1 = 0x4632534d, MagicV2 = 0x4632534e, MagicV3 = 0x4632534f, MagicV4 = 0x46325350;
+    internal const uint MagicV1 = 0x4632534d, MagicV2 = 0x4632534e, MagicV3 = 0x4632534f, MagicV4 = 0x46325350;
 
     /// <summary>
     /// The archive's index opens as the client opens it (CPackFile::Open @0x1406af680, ms2filestring.cpp:187): an index
@@ -177,38 +172,19 @@ public static class PackIndex
         }
     }
 
-    static Entry[] Parse(string m2d)
+    /// <summary>The entries of the archive at <paramref name="m2d"/>, read from its .m2h (<see cref="ArchiveList"/>); by the package's
+    /// reader when the list is not laid out as the client's are. None for an archive the client does not open.</summary>
+    public static Entry[] Load(string m2d)
     {
-        var m2h = CompanionPath(m2d, ".m2h");
-        if (m2h == null || !Opens(m2h)) return Array.Empty<Entry>();
-        using var r = OpenReader(m2d, m2h);
-        return FromReader(r);
-    }
-
-    /// <summary>The entries of the archive at <paramref name="m2d"/> (archive-relative name <paramref name="archive"/>).</summary>
-    public static Entry[] Load(PackSet packs, string archive, string m2d)
-    {
-        // The package's reader sets the opening thread's culture to en-US; the cached open does the same, so the threads
+        // The package's reader sets the opening thread's culture to en-US; this open does the same, so the threads
         // that open archives format and parse numbers as they do with the reader.
         CultureInfo.CurrentCulture = new CultureInfo("en-US");
-        var store = CacheStore.Of?.Invoke(packs);
-        string m2hHash = null;
-        if (store != null && CacheStore.HashOf != null && CompanionPath(m2d, ".m2h") is { } m2h)
-            try { m2hHash = CacheStore.HashOf(m2h); }
-            catch (IOException) { }
-        if (m2hHash == null) return Parse(m2d);
-        var t = store.Get(Piece(archive), m2hHash, Build, () => Parse(m2d), Write, Read, Diff, out var outcome, onlyConfig: true);
-        CacheStore.Logged?.Invoke(outcome);
-        return t;
-    }
-
-    /// <summary>Writes the index file of the archive when it is not there (the setup step); true when it was built.</summary>
-    public static bool BuildCache(string archive, string m2d, CacheStore store)
-    {
         var m2h = CompanionPath(m2d, ".m2h");
-        var m2hHash = m2h == null ? null : CacheStore.HashOf?.Invoke(m2h);
-        if (m2hHash == null) return false;
-        return store.Ensure(Piece(archive), m2hHash, Build, () => Parse(m2d), Write, onlyConfig: true);
+        if (m2h == null || !Opens(m2h)) return Array.Empty<Entry>();
+        try { if (ArchiveList.Read(m2h) is { } list) return list; }
+        catch (Exception e) when (e is IOException or InvalidDataException or UnauthorizedAccessException) { }
+        using var r = OpenReader(m2d, m2h);
+        return FromReader(r);
     }
 
     /// <summary>The archives of a data folder: each .m2d with its .m2h, as the folder-relative name without extension. A folder
@@ -229,91 +205,5 @@ public static class PackIndex
         foreach (var rel in m2hs)
             if (seen.Add(rel)) list.Add(rel);
         return list;
-    }
-
-    static string Piece(string archive) => "index-" + archive.Replace('\\', '/').Replace('/', '_').ToLowerInvariant();
-
-    /// <summary>What the index files hold: bump when an edit to this file changes an index's bytes (TableFormTests hashes the
-    /// file and fails until it is bumped or the new hash recorded). The build part of the key is this and the archive reader
-    /// package's build, not Ms2.Formats' own: a game update that leaves this file as it was reads every index as before.</summary>
-    internal const int FormVersion = 1;
-
-    internal static string Build =>
-        "form" + FormVersion + "," + typeof(M2dReader).Assembly.ManifestModule.ModuleVersionId.ToString("N")[..12];
-
-    // The body: the entry count, then per entry the header fields and the name, stored as the length of the prefix it
-    // shares with the previous name plus the rest (UTF-8): names are listed folder by folder, so most of each is shared.
-    static byte[] Write(Entry[] list)
-    {
-        using var ms = new MemoryStream();
-        using var w = new BinaryWriter(ms, Encoding.UTF8);
-        w.Write(list.Length);
-        byte[] prev = Array.Empty<byte>();
-        foreach (var e in list)
-        {
-            w.Write((uint)e.Version);
-            w.Write((uint)e.BufferFlag);
-            w.Write(e.FileIndex);
-            w.Write(e.Offset);
-            w.Write(e.EncodedFileSize);
-            w.Write(e.CompressedFileSize);
-            w.Write(e.FileSize);
-            var name = Encoding.UTF8.GetBytes(e.Name);
-            int shared = 0, max = Math.Min(Math.Min(prev.Length, name.Length), ushort.MaxValue);
-            while (shared < max && prev[shared] == name[shared]) shared++;
-            // a cut inside a multi-byte character would still decode right (the bytes are joined before decoding)
-            w.Write((ushort)shared);
-            w.Write(name.Length - shared);
-            w.Write(name, shared, name.Length - shared);
-            prev = name;
-        }
-        w.Flush();
-        return ms.ToArray();
-    }
-
-    static Entry[] Read(byte[] body)
-    {
-        var s = body.AsSpan();
-        int o = 0;
-        int count = BinaryPrimitives.ReadInt32LittleEndian(s);
-        o += 4;
-        if (count < 0 || count > body.Length / 46) throw new InvalidDataException("index: bad entry count");
-        var list = new Entry[count];
-        var name = new byte[256];
-        int len = 0;
-        for (int i = 0; i < count; i++)
-        {
-            if (o + 46 > body.Length) throw new InvalidDataException("index: short body");
-            var version = (PackVersion)BinaryPrimitives.ReadUInt32LittleEndian(s[o..]);
-            var flag = (Encryption)BinaryPrimitives.ReadUInt32LittleEndian(s[(o + 4)..]);
-            int fileIndex = BinaryPrimitives.ReadInt32LittleEndian(s[(o + 8)..]);
-            ulong offset = BinaryPrimitives.ReadUInt64LittleEndian(s[(o + 12)..]);
-            uint encoded = BinaryPrimitives.ReadUInt32LittleEndian(s[(o + 20)..]);
-            ulong compressed = BinaryPrimitives.ReadUInt64LittleEndian(s[(o + 24)..]);
-            ulong size = BinaryPrimitives.ReadUInt64LittleEndian(s[(o + 32)..]);
-            int shared = BinaryPrimitives.ReadUInt16LittleEndian(s[(o + 40)..]);
-            int rest = BinaryPrimitives.ReadInt32LittleEndian(s[(o + 42)..]);
-            o += 46;
-            if (shared > len || rest < 0 || o + rest > body.Length) throw new InvalidDataException("index: bad name");
-            if (shared + rest > name.Length) Array.Resize(ref name, Math.Max(name.Length * 2, shared + rest));
-            s.Slice(o, rest).CopyTo(name.AsSpan(shared));
-            o += rest;
-            len = shared + rest;
-            list[i] = new Entry
-            {
-                Name = Encoding.UTF8.GetString(name, 0, len), Ordinal = i, Version = version, BufferFlag = flag, FileIndex = fileIndex,
-                Offset = offset, EncodedFileSize = encoded, CompressedFileSize = compressed, FileSize = size,
-            };
-        }
-        if (o != body.Length) throw new InvalidDataException("index: trailing bytes");
-        return list;
-    }
-
-    static string Diff(Entry[] a, Entry[] b)
-    {
-        if (a.Length != b.Length) return $"{a.Length} entries vs {b.Length}";
-        for (int i = 0; i < a.Length; i++)
-            if (a[i].ToString() != b[i].ToString()) return $"entry {i}: {a[i]} vs {b[i]}";
-        return null;
     }
 }

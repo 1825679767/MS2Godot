@@ -71,7 +71,7 @@ public class GraphicGatesTests
             var f = FieldData.FindById(packs, (int)fd.Attribute("id"));
             if (f == null) continue;
             n++;
-            if (FieldData.SelectedEnvironment(packs, fd)?.Element("hdr") != null) withHdr++;
+            if (Ms2.Ui.FeatureElements.SelectEnvironment(packs, fd)?.Element("hdr") != null) withHdr++;
             Assert.That(GraphicGates.IsHdrEnabled(f, Graphic(true, true)), Is.True, "field " + f.Id);
             Assert.That(GraphicGates.IsHdrEnabled(f, Graphic(false, true)), Is.False, "field " + f.Id);
             Assert.That(GraphicGates.IsOuterGlowEnabled(f, Graphic(false, true)), Is.False, "field " + f.Id);

@@ -12,7 +12,6 @@ namespace Ms2.Quest.Tests;
 /// SelectFeatureElement (the higher feature level, then the client's locale over none), as <see cref="NpcTable"/> reads it.
 /// The KMS stream reader kept the last available environment instead; the rows where the two differ (an npcdata row with a
 /// locale environment before one without, or a lower feature after a higher one) are counted and must read the pick.
-/// The GMS2 per-file rows already hold the picked environment alone (PerFileTable.Rows).
 /// </summary>
 [DataFixture]
 public class BoldNpcEnvironmentSweepTests
@@ -26,7 +25,6 @@ public class BoldNpcEnvironmentSweepTests
         var table = new NpcTable(packs);
         var w = new ReservedWords();
         w.LoadBold(packs, (loc, feat) => Ms2.Ui.FeatureElements.IsAvailable(packs, loc ?? "", feat ?? ""), new Dictionary<int, int>());
-        var bold = RcGap.Field<Dictionary<long, int>>(w, "npcFriendly");
 
         // the rows where the last available environment is not the picked one and their friendly differs
         var lastDiffers = new List<int>();
@@ -48,16 +46,16 @@ public class BoldNpcEnvironmentSweepTests
         foreach (var row in table.Rows)
         {
             checkedRows++;
-            if (!bold.TryGetValue(row.Id, out int f)) { wrong.Add($"{row.Id}: no bold row"); continue; }
+            if (w.NpcFriendly(row.Id) is not { } f) { wrong.Add($"{row.Id}: no bold row"); continue; }
             if (f != row.Friendly) wrong.Add($"{row.Id}: bold friendly {f}, the picked environment's {row.Friendly}");
         }
-        TestContext.Out.WriteLine($"{DataSets.Name}: {checkedRows} npcs, {bold.Count} bold rows, {lastDiffers.Count} where the last available environment's friendly is not the pick's ({string.Join(",", lastDiffers.Take(20))}), {wrong.Count} wrong");
+        TestContext.Out.WriteLine($"{DataSets.Name}: {checkedRows} npcs, {lastDiffers.Count} where the last available environment's friendly is not the pick's ({string.Join(",", lastDiffers.Take(20))}), {wrong.Count} wrong");
         Assert.That(wrong, Is.Empty, string.Join("\n", wrong.Take(20)));
         Assert.That(checkedRows, Is.GreaterThan(1000));
     }
 
     /// <summary>
-    /// The fold the Bold npc reader runs over its available environments (FeatureElements.Fold on the attributes it keeps)
+    /// The fold over the available environments (FeatureElements.Fold on their attributes)
     /// picks what SelectEnvironment picks from the same elements: an environment of the client's locale before one without
     /// keeps the locale's friendly, where the last available one (the reader's old rule) is the one without.
     /// </summary>

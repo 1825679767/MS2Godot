@@ -1,4 +1,4 @@
-using System.Xml.Linq;
+using Ms2.Formats.Text;
 
 namespace Ms2.Ui.Items;
 
@@ -13,16 +13,13 @@ public sealed partial class ItemOptionTables
     /// (OptionStatStatic::LoadHidden, GMS2_64 @0x14037d240): <paramref name="HiddenAdd"/> and <paramref name="HiddenFactor"/>, a whole number.</summary>
     sealed record StaticRow(int Stat, int Value, int ValueSpread, int Rate, int RateSpread, int HiddenAdd, int HiddenFactor, int Special = 0);
 
-    /// <summary>The per-install cache's piece of the static rows, each row read when it is asked for (2 MB of XML).</summary>
-    const string StaticRowPiece = "itemoptionstatic";
-    Rows<List<StaticRow>> staticRows;
-    Rows<List<StaticRow>> StaticRows()
+    Dictionary<int, List<StaticRow>> staticRows;
+    Dictionary<int, List<StaticRow>> StaticRows()
     {
         if (Volatile.Read(ref staticRows) is { } rows) return rows;
-        rows = StoreOf() is { } store ? new(FromStore(store, StaticRowPiece, IndexStaticRows)) : new(ParseStaticRows());
+        rows = ParseStaticRows();
         return Interlocked.CompareExchange(ref staticRows, rows, null) ?? rows;
     }
-    Dictionary<int, byte[]> IndexStaticRows() => Rows<List<StaticRow>>.Index(ParseStaticRows());
 
     Dictionary<int, List<StaticRow>> ParseStaticRows()
     {
@@ -57,12 +54,12 @@ public sealed partial class ItemOptionTables
 
     /// <summary>The hidden addition and factor an option row has for a stat (OptionStatStatic::LoadHidden, GMS2_64 @0x14037d240). The factor counts
     /// as a whole number (cvttss2si @0x14037d330).</summary>
-    static (int Add, int Factor) Hidden(XElement e, int stat)
+    static (int Add, int Factor) Hidden(TableXml.Node e, int stat)
     {
         if (HiddenName(stat) is not { } name) return (0, 0);
         double factor = 0;
         if (name != "bap")
-            double.TryParse((string)e.Attribute(name + "calibrationfactor_rate_base"), System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out factor);
+            double.TryParse(e[name + "calibrationfactor_rate_base"], System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out factor);
         return (Int(e, "hidden" + name + "add_value_base"), (int)factor);
     }
 
@@ -98,12 +95,12 @@ public sealed partial class ItemOptionTables
     // Filled by ParsePicks, before picks.Value is published.
     readonly Dictionary<(int Id, int Grade), List<(int Stat, bool Rate)>> staticFormulas = new();
 
-    List<(int Stat, bool Rate)> ReadStaticFormulas(XElement e)
+    List<(int Stat, bool Rate)> ReadStaticFormulas(TableXml.Node e)
     {
         var list = new List<(int, bool)>();
         foreach (bool rate in new[] { false, true })
         {
-            var tokens = ((string)e.Attribute(rate ? "static_rate" : "static_value") ?? "").Split(',');
+            var tokens = (e[rate ? "static_rate" : "static_value"] ?? "").Split(',');
             for (int i = 0; i + 1 < tokens.Length; i += 2)
                 if (tokens[i].Length != 0 && FindStatByName(tokens[i]) is var s and not -1 && ItemData.Atoi(tokens[i + 1]) != 0) list.Add((s, rate));
         }

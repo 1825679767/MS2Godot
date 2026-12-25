@@ -116,6 +116,24 @@ public partial class MessageBoxTests
         Assert.That(got, Is.EqualTo(new[] { 1 }), name + ": cancel is no");
     }
 
+    /// <summary>UIBingoEventDialog::OnMessage (uibingoeventdialog.cpp:470-495) returns 0 on every path: its question goes on either
+    /// answer, and the box waiting behind it is shown.</summary>
+    [TestCase("m_button0"), TestCase("m_button1")]
+    [GameData]
+    public void TheBingoQuestionClosesOnEitherAnswer(string button)
+    {
+        var (h, _) = Load();
+        var bingo = new BingoEventDialogController(new BingoBoard());
+        var waiting = MessageBoxQueue.Create(1, "Behind it", null, "");
+        MessageBoxQueue.Show(waiting);
+        MessageBoxQueue.Show(MessageBoxQueue.Create(1, "Mark 5?", bingo, "0"));
+        for (int i = 0; i < 10; i++) h.Player.Tick();
+        Click(h, button);
+        for (int i = 0; i < 10; i++) h.Player.Tick();
+        Assert.That(MessageBoxQueue.Current(), Is.SameAs(waiting), "the question is still up");
+        Assert.That(errors, Is.Empty);
+    }
+
     /// <summary>The movie draws a box on its popup canvas, beside its empty entity: what is measured, and where a finger looks for a
     /// button, is the box.</summary>
     [Test]

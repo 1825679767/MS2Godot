@@ -40,7 +40,7 @@ public sealed record PopupPetInfo(long AccountId, long CharacterId, string Owner
 /// a character menu's CUserReportData(0) reaches the report window
 /// as the character id and name only (CClientPlatformBase::vfunc_48 SetCharacterTarget), which the scene opens.
 /// The field pet menu (<see cref="OpenOnFieldPet"/>) answers 0x1f9 (SendRequestPet: the own pet window or RequestPet 0x10 of
-/// the other owner's pet) and 0x1fa (the unsummon); its 0x1f5 is the pet report (CUserReportData 7), STILL-OPEN in the scene.
+/// the other owner's pet) and 0x1fa (the unsummon); its 0x1f5 is the pet report (CUserReportData 7), which the scene opens.
 /// 500 Trade is SendTradeRequest (<see cref="TradeBook.RequestTrade"/>, with its block check FindBlockedAction(0x20)).
 /// EditBuddyMemo (0x192) and EditHomeBlockMemo (0x387) message the community dialog when it is open on their tab
 /// (<see cref="CommunityTab"/>, <see cref="CommunityMessage"/>), else ask the query dialog; 0x385/0x386 are the home block
@@ -378,8 +378,7 @@ public sealed class PopupMenuController : UiController, IMessageBoxListener
     /// online, alive, the trophy tally's sum, the job group and the job code); the buddy it finds by FindBuddy(0, id, name) gives
     /// m_d0; the home block HomeBlockManager::FindByAccountId gives for the character id (its map is keyed by the entry's
     /// character id) gives m_d8; m_110 the menu type and m_a0 the proxy's account; Open with the flags, kind 1 for the own
-    /// PC and 2 for another. STILL-OPEN: GetTally is RebuildTally over the achievements (RecvOp Achieve 0x5E, not decoded),
-    /// so the three achievement counts of the FieldAddUser block stand in for the trophy.
+    /// PC and 2 for another.
     /// </summary>
     void OpenForFieldPlayer(float x, float y, UserBlock proxy, int flags, string infoString, int menuKind = 0, int type = PartySlotType)
     {
