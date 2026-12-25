@@ -61,7 +61,7 @@ public partial class HudScene
     /// <summary>The focus may be used: no mode in which the pad's buttons are another thing's, and the windows are seen.</summary>
     bool PadFocusAllowed(PadInput pad) =>
         pad.Present && hudModel?.Keys != null && pad.AppActive && MoveInput.IsAppActive && !pad.CursorMode && !padRadial.IsOpen
-        && !Ms2.Ui.InputBlock.PhotoModeActive && !Ms2.Ui.InputBlock.SceneHeld && !GamePadMenuShown && !PadKeyCaptured
+        && !Ms2.Ui.InputBlock.PhotoModeActive && !Ms2.Ui.InputBlock.SceneHeld && Ms2.Ui.FieldMoveCover.TakesInput && !GamePadMenuShown && !PadKeyCaptured
         && ScreenReaderLayer.Instance is not { Engaged: true } && !MovieLayerHost.Layers.HudHidden
         && MovieLayerHost.Layers.CurrentSubScene != SubSceneId.UiHidden
         && MessageBoxLayer.Instance is not { Drawn: true, Controller.DrawnNative: false };
@@ -69,6 +69,7 @@ public partial class HudScene
     /// <summary>One frame of the focus, before the pressed keys go out: what the window takes reaches nothing else.</summary>
     void TickPadFocus(PadInput pad, double delta)
     {
+        pad.WindowWaits(false, false);
         if (!pad.Present && padFocus.Window == null) return;
         if (!PadFocusAllowed(pad))
         {
@@ -94,8 +95,9 @@ public partial class HudScene
         {
             // a press only brings the mark back, or with the button for the next window into the first one
             if (padFocus.Window != null && pressed) padFocus.Show();
-            else if (next && padWindows.Count > 0) padFocus.Enter(padWindows[0]);
+            else if (next && padWindows.Count > 0) padFocus.Enter(padWindows[0], asked: true);
             pad.WindowFocus = padFocus.Shown;
+            pad.WindowWaits(padFocus.Window != null, padWindows.Count > 0);
             SyncPadFocusView();
             return;
         }
@@ -137,9 +139,8 @@ public partial class HudScene
         var now = padFocus.Window;
         if (question != null)
         {
-            if (now == question) return;
-            if (now != null) padFocusReturn = now;
-            else if (opened != null) padFocusReturn = opened;
+            if (now == question) { if (opened != null) padFocusReturn = opened; return; }
+            padFocusReturn = opened ?? now;
             // a press that came before the mark shows only brings it, so it never answers
             padFocus.Enter(question, padInUse && !pressed);
         }
@@ -168,7 +169,7 @@ public partial class HudScene
         if (padFocusRound == null || !padWindows.Contains(padFocusRound)) padFocusRound = now;
         var next = padWindows[(padWindows.IndexOf(now) + 1) % padWindows.Count];
         var round = padFocusRound;
-        padFocus.Enter(next == round ? null : next);
+        padFocus.Enter(next == round ? null : next, asked: true);
         if (next == round) padFocusRound = null;
     }
 
@@ -176,16 +177,15 @@ public partial class HudScene
     {
         var keys = hudModel.Keys;
         int kind = PadPoll.Kind;
-        int cancel = PadCancelKey(keys), confirm = PadConfirmKey(kind, cancel), menu = GamePadKeys.KeyOfButton(3, kind), lift = GamePadKeys.KeyOfButton(2, kind);
+        int cancel = PadCancelKey(keys), confirm = PadFaceKey(0, kind, cancel), menu = PadFaceKey(3, kind, cancel), lift = PadFaceKey(2, kind, cancel);
+        // a menu the mouse opened lies over the window: it goes first, nothing under it is used
+        if (popupMenu is { IsClosed: false } && !padFocus.Window.TakesAll
+            && (pad.WasKeyPressed(confirm) || pad.WasKeyPressed(cancel) || pad.WasKeyPressed(menu) || pad.WasKeyPressed(lift)) && popupMenu.EscapeKey()) return;
         if (pad.WasKeyPressed(confirm)) padFocus.Act(PadAct.Confirm);
         else if (pad.WasKeyPressed(cancel)) PadFocusCancel(keys);
         else if (pad.WasKeyPressed(menu)) padFocus.Act(PadAct.Menu);
-        else if (pad.WasKeyPressed(lift))
-        {
-            // in a question this button is the original's Enter (UIMessageBox::vfunc_13)
-            if (padFocus.Window.TakesAll) MessageBoxLayer.Instance?.PadAction(keys.GetKeyAction(lift));
-            else padFocus.Act(PadAct.Lift);
-        }
+        // in a question it does nothing: the original's Enter (UIMessageBox::vfunc_13) would say yes with the mark on no
+        else if (pad.WasKeyPressed(lift)) padFocus.Act(PadAct.Lift);
         else if (pad.WasKeyPressed(GamePadKeys.L1)) padFocus.Act(PadAct.TabBefore);
         else if (pad.WasKeyPressed(GamePadKeys.R1)) padFocus.Act(PadAct.TabAfter);
         else if (pad.WasKeyPressed(GamePadKeys.L2)) padFocus.Act(PadAct.CategoryBefore);
@@ -195,16 +195,17 @@ public partial class HudScene
     /// <summary>The face button bound to the cancel action (<see cref="CancelAction"/>), else the right one.</summary>
     static int PadCancelKey(KeyTable keys) =>
         keys.FindKeyByActionAndPriority(CancelAction, 2) is >= GamePadKeys.North and <= GamePadKeys.East and var key ? key : GamePadKeys.KeyOfButton(1, PadPoll.Kind);
-    /// <summary>The lower face button, or the right one for a player whose lower one cancels.</summary>
-    static int PadConfirmKey(int kind, int cancel) =>
-        GamePadKeys.KeyOfButton(0, kind) is var south && south != cancel ? south : GamePadKeys.KeyOfButton(1, kind);
+    /// <summary>A face button (0 the lower, 2 the left, 3 the upper one), or the right one for a player who has the cancel on it.</summary>
+    static int PadFaceKey(int button, int kind, int cancel) =>
+        GamePadKeys.KeyOfButton(button, kind) is var key && key != cancel ? key : GamePadKeys.KeyOfButton(1, kind);
 
-    // what is inside the window closes first; then the window, as the original's cancel closes it
+    // what is inside the window closes first; then a menu over it, then the window with the focus: the walk of the Escape key
+    // begins with the one that opened last, which may be another
     void PadFocusCancel(KeyTable keys)
     {
         if (padFocus.Act(PadAct.Cancel)) return;
         if (padFocus.Window.TakesAll) MessageBoxLayer.Instance?.PadAction(CancelAction);
-        else SendPadKey(Key.Escape);
+        else if (PadDialogOf(padFocus.Window)?.Host?.Controller?.EscapeKey() != true) SendPadKey(Key.Escape);
     }
 
     void ExitPadFocus()
@@ -217,16 +218,20 @@ public partial class HudScene
         SyncPadFocusView();
     }
 
+    static MovieDialog PadDialogOf(IPadWindow window)
+    {
+        foreach (var m in MovieDialog.Natives) if (m.PadWindow == window) return m;
+        return null;
+    }
+
     // ---- what is seen of it
 
     void SyncPadFocusView()
     {
+        MouseCursorLayer.PadMarks(padFocus.Shown);
         if (!padFocus.Shown) { padFocusView?.Off(); return; }
         if (padFocusMovie?.PadWindow != padFocus.Window)
-        {
-            padFocusMovie = null;
-            foreach (var m in MovieDialog.Natives) if (m.PadWindow == padFocus.Window) padFocusMovie = m;
-        }
+            padFocusMovie = PadDialogOf(padFocus.Window);
         if (padFocusMovie is not { PadWindow: { } window } || !IsInstanceValid(padFocusMovie)) { padFocusView?.Off(); return; }
         if (padFocusView == null || !IsInstanceValid(padFocusView))
         {
@@ -249,11 +254,11 @@ public partial class HudScene
         int kind = PadPoll.Kind, cancel = PadCancelKey(keys);
         return sign switch
         {
-            PadSign.Confirm => (keys.PadGlyph(PadConfirmKey(kind, cancel)), null),
+            PadSign.Confirm => (keys.PadGlyph(PadFaceKey(0, kind, cancel)), null),
             PadSign.Adjust => (keys.PadGlyph(GamePadKeys.DpadLeft), keys.PadGlyph(GamePadKeys.DpadRight)),
             PadSign.Cancel => (keys.PadGlyph(cancel), null),
-            PadSign.Menu => (keys.PadGlyph(GamePadKeys.KeyOfButton(3, kind)), null),
-            PadSign.Lift => (keys.PadGlyph(GamePadKeys.KeyOfButton(2, kind)), null),
+            PadSign.Menu => (keys.PadGlyph(PadFaceKey(3, kind, cancel)), null),
+            PadSign.Lift => (keys.PadGlyph(PadFaceKey(2, kind, cancel)), null),
             PadSign.Tabs => (keys.PadGlyph(GamePadKeys.L1), keys.PadGlyph(GamePadKeys.R1)),
             PadSign.Categories => (keys.PadGlyph(GamePadKeys.L2), keys.PadGlyph(GamePadKeys.R2)),
             _ => (keys.PadGlyph(GamePadKeys.RightStick), null),

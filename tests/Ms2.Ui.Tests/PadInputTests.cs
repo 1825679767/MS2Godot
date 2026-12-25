@@ -622,4 +622,40 @@ public class PadInputTests
         p.Update(true, Bits(South), 0, 0, 0, 0);
         Assert.That(p.WasKeyPressedGated(South), Is.True);
     }
+
+    /// <summary>The press that only brings a window's mark back is the window's from its first read on: the own player reads the pad
+    /// before the window does.</summary>
+    [Test]
+    public void APressAWindowWaitsForIsNoneOfTheField()
+    {
+        var p = Pad();
+        p.Update(true, Bits(DpadLeft), 0, 0, 0, 0);
+        p.WindowWaits(true, true);
+        p.Update(true, Bits(DpadLeft, South, GamePadKeys.Start), 0, 0, 0, 0);
+        Assert.That((p.IsKeyDownGated(South), p.WasKeyPressedGated(South), p.WasKeyPressed(South)), Is.EqualTo((false, false, true)));
+        Assert.That((p.IsKeyDownGated(DpadLeft), p.WasKeyPressedGated(GamePadKeys.Start)), Is.EqualTo((true, true)), "held before, and no button of a window");
+        p.WindowWaits(false, true);
+        p.Update(true, 0, 0, 0, 0, 0);
+        p.Update(true, Bits(South, GamePadKeys.RightStick), 0, 0, 0, 0);
+        Assert.That((p.WasKeyPressedGated(South), p.WasKeyPressedGated(GamePadKeys.RightStick)), Is.EqualTo((true, false)));
+        p.WindowWaits(false, false);
+        p.Update(true, 0, 0, 0, 0, 0);
+        p.Update(true, Bits(GamePadKeys.RightStick), 0, 0, 0, 0);
+        Assert.That(p.WasKeyPressedGated(GamePadKeys.RightStick), Is.True);
+    }
+
+    /// <summary>The stick that scrolled a window does not turn the camera when the window closes under it.</summary>
+    [Test]
+    public void AStickHeldWhenTheFocusGoesStaysTakenUntilItIsCentred()
+    {
+        var p = Pad();
+        p.WindowFocus = true;
+        p.Update(true, 0, 0, 0, 0, 127);
+        p.WindowFocus = false;
+        p.Update(true, 0, 0, 0, 0, 100);
+        Assert.That((p.IsKeyDownGated(PadInput.RightStickDown), p.IsKeyDownGated(PadInput.RightStickUp)), Is.EqualTo((false, false)));
+        p.Update(true, 0, 0, 0, 0, 0);
+        p.Update(true, 0, 0, 0, 0, 127);
+        Assert.That(p.IsKeyDownGated(PadInput.RightStickDown), Is.True);
+    }
 }

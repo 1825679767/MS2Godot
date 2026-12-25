@@ -256,6 +256,17 @@ public partial class MouseCursorLayer : CanvasLayer
     /// GFxMovieMouseCursor::vfunc_5 (gfxmoviemousecursor.cpp:128-135).</summary>
     void MoviesHiddenChanged(bool hidden) => ApplyMode();
 
+    bool padMarks;
+
+    /// <summary>The pad's mark is in a window (<see cref="PadFocusView"/>): the resting mouse's picture beside it would point at another
+    /// place. The mouse takes the mark away when it moves, and has its picture again.</summary>
+    public static void PadMarks(bool on)
+    {
+        if (instance == null || !IsInstanceValid(instance) || instance.padMarks == on) return;
+        instance.padMarks = on;
+        instance.ApplyMode();
+    }
+
     void ApplyMode()
     {
         bool ready = controller is { Ready: true };
@@ -263,7 +274,7 @@ public partial class MouseCursorLayer : CanvasLayer
         int type = system ? controller.GetCursorType() : -1;
         if (system && (type < 0 || type >= shapes.Length || shapes[type] == null)) system = false;   // a type with no art: the movie
         if (system) seenRevision = controller.Revision;
-        var m = SystemCursorShapes.Mode(active, ready, PopupShown, system, type, MovieLayerHost.Layers.MoviesHidden, idleHidden || fingerUsed);
+        var m = SystemCursorShapes.Mode(active, ready, PopupShown, system, type, MovieLayerHost.Layers.MoviesHidden, idleHidden || fingerUsed || padMarks);
         if (movie != null) movie.Visible = m.Movie;
         var mode = m.HideOs ? Input.MouseModeEnum.Hidden : Input.MouseModeEnum.Visible;
         if (Input.MouseMode != mode) Input.MouseMode = mode;

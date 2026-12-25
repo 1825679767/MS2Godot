@@ -39,7 +39,7 @@ public sealed partial class PadFocusView : Node2D
     public PadFocusView(PadFocus focus, UiAssets assets, Func<PadSign, (string, string)> glyphs)
     {
         (this.focus, this.assets, this.glyphs) = (focus, assets, glyphs);
-        own = name => assets.Str(PadWords.Key + name);
+        own = name => assets.Str(PadWords.KeyOf(name));
         Name = "PadFocusView";
         Visible = false;
     }
@@ -47,6 +47,10 @@ public sealed partial class PadFocusView : Node2D
     /// <summary>The labels under the window as they are drawn, for the checks.</summary>
     internal IReadOnlyList<PadLabel> Labels => labels;
     internal Rect2 Mark => mark;
+    /// <summary>What was drawn last: the strip of the labels, the list with its longest line's room, and whether every text had room.</summary>
+    internal Rect2 LabelBox { get; private set; }
+    internal Rect2 MenuBox { get; private set; }
+    internal bool Whole { get; private set; }
 
     public void Off() { if (Visible) Visible = false; }
 
@@ -72,6 +76,7 @@ public sealed partial class PadFocusView : Node2D
     {
         if (font == null) return;
         float u = UiScale.For(size);
+        (LabelBox, MenuBox, Whole) = (default, default, true);
         if (mark.Size.X > 0)
         {
             float line = Mathf.Max(2f, 2f * u);
@@ -105,21 +110,52 @@ public sealed partial class PadFocusView : Node2D
     {
         if (labels.Count == 0) return;
         int points = Points(WordSize, u);
-        float width = 2 * Pad * u - Between * u;
-        foreach (var l in labels) width += Signs(l.Sign, u, null) + Gap * u + Wide(l.Word, points) + Between * u;
-        float high = Mathf.Max(StripHeight * u, font.GetHeight(points) + 6f * u);
-        // under the window, or over its lower edge where the screen ends
-        var at = new Vector2(Mathf.Clamp(panel.GetCenter().X - width / 2, 0, Mathf.Max(0, size.X - width)), Mathf.Min(panel.End.Y + 4f * u, size.Y - high)).Round();
-        var box = new Rect2(at, new Vector2(width, high));
-        DrawRect(box, Back);
-        DrawRect(box, Rim, false, Mathf.Max(1f, u));
-        float x = at.X + Pad * u;
+        float room = size.X - 2 * Pad * u, width = 0, line = 0;
+        int lines = 1;
         foreach (var l in labels)
         {
-            x += Signs(l.Sign, u, new Vector2(x, at.Y + high / 2)) + Gap * u;
-            Text(l.Word, x, at.Y, high, -1, points, Ink);
-            x += Wide(l.Word, points) + Between * u;
+            float w = LabelWidth(l, u, points);
+            if (line > 0 && line + Between * u + w > room) { lines++; line = 0; }
+            line += (line > 0 ? Between * u : 0) + w;
+            width = Mathf.Max(width, line);
         }
+        Whole &= width <= room + 1f;
+        width += 2 * Pad * u;
+        float high = Mathf.Max(StripHeight * u, font.GetHeight(points) + 6f * u);
+        var box = LabelBox = new Rect2(LabelPlace(new Vector2(width, high * lines), u), new Vector2(width, high * lines));
+        DrawRect(box, Back);
+        DrawRect(box, Rim, false, Mathf.Max(1f, u));
+        float x = box.Position.X + Pad * u, y = box.Position.Y, end = box.End.X - Pad * u + 1f;
+        bool begun = false;
+        foreach (var l in labels)
+        {
+            float w = LabelWidth(l, u, points);
+            if (begun) x += Between * u;
+            if (begun && x + w > end) (x, y) = (box.Position.X + Pad * u, y + high);
+            begun = true;
+            float word = x + Signs(l.Sign, u, new Vector2(x, y + high / 2)) + Gap * u;
+            Text(l.Word, word, y, high, -1, points, Ink);
+            x += w;
+        }
+    }
+
+    float LabelWidth(in PadLabel l, float u, int points) => Signs(l.Sign, u, null) + Gap * u + Wide(l.Word, points);
+
+    /// <summary>Under the window, else over it, else on its lower or upper edge: the first of them on the screen that leaves the focused
+    /// place and the list free.</summary>
+    Vector2 LabelPlace(Vector2 box, float u)
+    {
+        float x = Mathf.Clamp(panel.GetCenter().X - box.X / 2, 0, Mathf.Max(0, size.X - box.X)), low = Mathf.Max(0, size.Y - box.Y);
+        for (int i = 0; i < 4; i++)
+        {
+            float y = i switch { 0 => panel.End.Y + 4f * u, 1 => panel.Position.Y - 4f * u - box.Y, 2 => low, _ => 0 };
+            if (i < 2 && (y < 0 || y > low)) continue;
+            var at = new Vector2(x, y).Round();
+            var here = new Rect2(at, box);
+            if (mark.Size.X > 0 && here.Intersects(mark) || MenuBox.Size.X > 0 && here.Intersects(MenuBox)) continue;
+            return at;
+        }
+        return new Vector2(x, low).Round();
     }
 
     /// <summary>The pictures of a label's buttons, their width; drawn only with a place for them.</summary>
@@ -146,8 +182,11 @@ public sealed partial class PadFocusView : Node2D
         var menu = focus.Menu;
         int points = Points(WordSize, u), title = Points(TitleSize, u);
         float row = Mathf.Max(Row * u, font.GetHeight(points) + 6f * u), width = MenuLeast * u;
-        foreach (var l in menu.Lines) width = Mathf.Max(width, Wide(Said(l), points) + 2 * Pad * u);
-        width = Mathf.Min(Mathf.Max(width, Wide(menu.Title, title) + 2 * Pad * u), MenuMost * u);
+        // a long title goes on in a second line, an answer never does
+        width = Mathf.Max(width, Mathf.Min(Wide(menu.Title, title) + 2 * Pad * u, MenuMost * u));
+        foreach (var l in menu.Lines) width = Mathf.Max(width, Wide(Said(l), points) + 2 * Pad * u + 1f);
+        Whole &= width <= size.X;
+        width = Mathf.Min(width, size.X);
         int shown = Math.Min(PadMenu.Shown, menu.Lines.Count);
         float head = menu.Title.Length > 0 ? font.GetMultilineStringSize(menu.Title, HorizontalAlignment.Left, width - 2 * Pad * u, title).Y + 8f * u : 0;
         var all = new Vector2(width, head + shown * row + 6f * u);
@@ -155,8 +194,10 @@ public sealed partial class PadFocusView : Node2D
         float x = mark.End.X + 8f * u;
         if (x + all.X > size.X) x = mark.Position.X - 8f * u - all.X;
         var at = new Vector2(Mathf.Clamp(x, 0, Mathf.Max(0, size.X - all.X)), Mathf.Clamp(mark.Position.Y, 0, Mathf.Max(0, size.Y - all.Y))).Round();
-        DrawRect(new Rect2(at, all), Back);
-        DrawRect(new Rect2(at, all), Rim, false, Mathf.Max(1f, u));
+        MenuBox = new Rect2(at, all);
+        Whole &= all.Y <= size.Y;
+        DrawRect(MenuBox, Back);
+        DrawRect(MenuBox, Rim, false, Mathf.Max(1f, u));
         if (head > 0) DrawMultilineString(font, at + new Vector2(Pad * u, 4f * u + font.GetAscent(title)), menu.Title, HorizontalAlignment.Left, width - 2 * Pad * u, title, -1, TitleInk);
         for (int i = 0; i < shown; i++)
         {
