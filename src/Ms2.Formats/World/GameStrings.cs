@@ -465,7 +465,7 @@ public sealed class GameStrings
         bool has = common.TryGetValue(id, out var s) && s != null;
         if ((!has || koreanGivesWay && IsKorean(s)) && OwnCommonText.TryGetValue(id, out var own)) return own;
         if (!has) return null;
-        return ReplaceKeys(s, keys).Replace("\\n", "\n");
+        return ReplaceKeys(TouchWords.Shown(id, s, null), keys).Replace("\\n", "\n");
     };
 
     /// <summary>"$key:57$" -> the key's name (keyname.xml, e.g. Space).</summary>
@@ -563,6 +563,9 @@ public sealed class GameStrings
         ["$s_unlimited_enchant_dialog_desc"] = "Push equipment past its enchant cap.\n<font color='#ec686e'>Pick the gear you want to take past its cap.</font>",
         ["$s_unlimited_enchant_dialog_enchant"] = "Limit Break",
         ["$s_unlimited_enchant_dialog_retry"] = "Retry",
+        // the friends window for touch
+        ["$s_ms2godot_community_more"] = "More",
+        ["$s_ms2godot_community_choose"] = "Choose a player from the list",
         // the quest journal for touch
         ["$s_ms2godot_guide_tap_menu"] = "Tap menu",
         ["$s_ms2godot_touch_main"] = "Main action",

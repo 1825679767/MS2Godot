@@ -42,7 +42,11 @@ public abstract partial class PhoneWindow
         Popup.List.View = Popup.List.Bar = default;
         Mark(Popup);
         if (!Dims) TouchedChanged?.Invoke();
+        PopupClosed();
     }
+
+    /// <summary>The popup went away, by a button of its own, a tap beside it or Back.</summary>
+    protected virtual void PopupClosed() { }
 
     void BuildPopup()
     {
@@ -170,6 +174,7 @@ public abstract partial class PhoneWindow
         {
             var p = Kit.Button(name, new PhoneRect(x, y, step, b), name, () => SetNumber(n.Value + by), size: M.Big, row: "steps");
             p.Again = true;
+            p.Repeat = p.Tap;
             return p;
         }
         Popup.Parts.Add(Step("-10", -10, inside.X));

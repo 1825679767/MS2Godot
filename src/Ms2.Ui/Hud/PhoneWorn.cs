@@ -78,6 +78,9 @@ public sealed class PhoneWorn : ICharacterWindow
     /// <summary>What the right click on a worn thing does: it comes off.</summary>
     public void TakeOff(string binding) => Report?.Invoke("notifySlotUse", new object[] { binding, 1 });
     public void AddPoint(int row) { if ((uint)row < (uint)points.Count && points[row].CanAdd) Report?.Invoke("onAddStatPoint", new object[] { row + 1 }); }
+    /// <summary>The held plus button: the controller counts the points and sends them together at <see cref="EndPoints"/>.</summary>
+    public void HoldPoint(int row) { if ((uint)row < (uint)points.Count && points[row].CanAdd) Report?.Invoke("onAddStatPointRepeat", new object[] { row + 1 }); }
+    public void EndPoints(int row) => Report?.Invoke("onAddStatPointStop", new object[] { row + 1 });
     public void ResetPoints() { if (CanReset) Report?.Invoke("onResetStatPoint", NoArguments); }
     /// <summary>The row of a title now: the list may have changed since it was shown.</summary>
     public int TitleRow(uint id) { for (int i = 0; i < Titles.Count; i++) if (Titles[i].Id == id) return i; return -1; }

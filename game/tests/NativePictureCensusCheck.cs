@@ -15,7 +15,7 @@ namespace Ms2Godot.Tests;
 
 /// <summary>
 /// Headless census (res://tests/native_picture_census.tscn) of everything the native windows (bag, skill book, character, bank, storage cube,
-/// shop, world map, quest journal, quest tracker, party frames, target bar, own buffs, item tooltip, npc talk, minimap, main bar, experience bars,
+/// shop, world map, quest journal, friends and their question, quest tracker, party frames, target bar, own buffs, item tooltip, npc talk, minimap, main bar, experience bars,
 /// chat, group chats and their bar, phone chat, message boxes)
 /// draw from the player's UI packs. A picture that lacks a part closes the native window for the session and the original one opens
 /// (<see cref="NativePictures.Broken"/>), so nothing the shipped packs hold may be missing:
@@ -58,6 +58,8 @@ public partial class NativePictureCensusCheck : Node
         Walk(set, assets, StoreCanvas.CubeMovie, StoreCanvas.AskCube, typeof(StoreCanvas), typeof(NativeWindowCanvas));
         Walk(set, assets, ShopCanvas.Movie, ShopCanvas.Ask, typeof(ShopCanvas), typeof(NativeWindowCanvas));
         Walk(set, assets, QuestCanvas.Movie, QuestCanvas.Ask, typeof(QuestCanvas), typeof(NativeWindowCanvas));
+        Walk(set, assets, CommunityCanvas.Movie, CommunityCanvas.Ask, typeof(CommunityCanvas), typeof(NativeWindowCanvas));
+        Walk(set, assets, CommunityQueryCanvas.Movie, CommunityQueryCanvas.Ask, typeof(CommunityQueryCanvas), typeof(NativeWindowCanvas));
         Walk(set, assets, MailCanvas.Movie, MailCanvas.Ask, typeof(MailCanvas), typeof(NativeWindowCanvas));
         Walk(set, assets, MailSendCanvas.Movie, MailSendCanvas.Ask, typeof(MailSendCanvas), typeof(NativeWindowCanvas));
         Walk(set, assets, TradeCanvas.Movie, TradeCanvas.Ask, typeof(TradeCanvas), typeof(NativeWindowCanvas));

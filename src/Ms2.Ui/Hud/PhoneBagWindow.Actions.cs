@@ -274,7 +274,10 @@ public sealed partial class PhoneBagWindow
                 var p = Worn.Points[i];
                 var plus = new PhoneRect(box.W - M.Button, y, M.Button, M.Button);
                 list.Parts.Add(Kit.Button("add " + i, plus, null, () => Worn.AddPoint(row), why: p.CanAdd ? null : Own("no_points"), icon: Plus, iconHeight: M.S(44)));
-                list.Parts[^1].Again = true;
+                PhonePart add = list.Parts[^1];
+                add.Again = true;
+                add.Repeat = () => Worn.HoldPoint(row);
+                add.RepeatEnd = () => Worn.EndPoints(row);
                 var v = Kit.Text("point " + i, p.Value, size, p.Spent ? PhoneKit.Good : PhoneKit.White, plus.X - g, y + M.Button / 2, PhoneAlign.Right, box.W * 0.35);
                 list.Parts.Add(v);
                 list.Parts.Add(Kit.Text("point name " + i, p.Name, size, PhoneKit.OnCell, g, y + M.Button / 2, width: v.Box.X - 2 * g));

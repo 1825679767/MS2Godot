@@ -37,6 +37,9 @@ public partial class WorldMapWindowDriver
         Settings.OriginalInventory = false;
         await CheckIdle();
 
+        // the field behind the windows adds and frees effects of its own while they open
+        var field = hud.GetNodeOrNull("Field");
+        if (field != null) field.ProcessMode = ProcessModeEnum.Disabled;
         var kept = new List<WeakReference>();
         (double Nodes, double Orphans, double Objects, double Textures) first = default;
         for (int i = 0; i < Openings; i++)
@@ -45,6 +48,7 @@ public partial class WorldMapWindowDriver
             if (i + 1 == WarmUp) first = await Counts();
         }
         var last = await Counts();
+        if (field != null) field.ProcessMode = ProcessModeEnum.Inherit;
         GD.Print($"world map window: {Openings} openings, nodes {first.Nodes} -> {last.Nodes}, orphans {first.Orphans} -> {last.Orphans}, objects {first.Objects} -> {last.Objects}, textures {first.Textures / 1048576:0.0} -> {last.Textures / 1048576:0.0} MB");
         Check(kept.All(w => !w.IsAlive), $"{kept.Count(w => w.IsAlive)} players and canvases of closed windows are kept, the last one among them: {kept[^1].IsAlive || kept[^2].IsAlive}");
         Check(last.Nodes <= first.Nodes && last.Orphans <= first.Orphans, "nodes of closed windows are kept");

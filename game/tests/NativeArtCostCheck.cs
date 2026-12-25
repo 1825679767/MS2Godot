@@ -42,6 +42,8 @@ public partial class NativeArtCostCheck : Node
         ("storage cube", StoreCanvas.CubeMovie, StoreCanvas.AskCube, 560),
         ("shop", ShopCanvas.Movie, ShopCanvas.Ask, 4900),
         ("quest journal", QuestCanvas.Movie, QuestCanvas.Ask, 1350),
+        ("friends", CommunityCanvas.Movie, CommunityCanvas.Ask, 1250),
+        ("friends question", CommunityQueryCanvas.Movie, CommunityQueryCanvas.Ask, 200),
         ("mailbox", MailCanvas.Movie, MailCanvas.Ask, 1600),
         ("mail writing", MailSendCanvas.Movie, MailSendCanvas.Ask, 1350),
         ("trade", TradeCanvas.Movie, TradeCanvas.Ask, 3000),

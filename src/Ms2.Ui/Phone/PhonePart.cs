@@ -64,6 +64,9 @@ public sealed class PhonePart
     public string Why;
     /// <summary>A long press.</summary>
     public Action Hold;
+    /// <summary>What a finger that stays on the part does again and again, in place of the tap (a step, a point);
+    /// <see cref="RepeatEnd"/>: the finger left it after that.</summary>
+    public Action Repeat, RepeatEnd;
     /// <summary>The finger lies or moves on it: where, 0 at its left end to 1 at its right one.</summary>
     public Action<double> Slide;
     /// <summary>The number of the slot the owner draws the content of, -1 for none.</summary>

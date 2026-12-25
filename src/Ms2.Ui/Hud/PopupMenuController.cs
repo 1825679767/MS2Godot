@@ -265,6 +265,8 @@ public sealed class PopupMenuController : UiController, IMessageBoxListener
     public Func<bool> CharacterInfoOpen = () => false;
     /// <summary>CUIService::RequestCloseDialog(0x4ec8) before View Character's request.</summary>
     public event Action CloseCharacterInfo;
+    /// <summary>A whisper was begun: a window that covers the chat can go.</summary>
+    public Action Whispered;
     /// <summary>The messenger state's browser (Unk_MdState m_48, UIMessengerBrowser); null = none, Whisper does nothing.</summary>
     public MessengerBrowser Messenger;
     /// <summary>FUN_140710590: a packet to the game server.</summary>
@@ -1188,6 +1190,7 @@ public sealed class PopupMenuController : UiController, IMessageBoxListener
                 break;
             case Whisper:                                               // FUN_141a84da0 (:3127): the state's browser (+0x48)
                 Messenger?.Whisper(name);
+                Whispered?.Invoke();
                 break;
             case LeaveParty:                                            // SendPartyMode3 (:3160) -> CPartyManager (partymanager.cpp:819)
                 Send(new PartyLeaveRequest());

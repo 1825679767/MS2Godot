@@ -713,6 +713,8 @@ public partial class HudScene : Node, IUiStageHost
         DropPhoneMenuLayout();
         RelayoutPhoneSkills();
         RelayoutPhoneShop();
+        RelayoutPhoneCommunity();
+        RelayoutPhoneCommunityQuery();
         RelayoutPhoneMail();
         RelayoutPhoneTrade();
         RelayoutPhonePartySearch();
@@ -3559,6 +3561,8 @@ public partial class HudScene : Node, IUiStageHost
         if (StoreEnterKey(e)) { if (IsInstanceValid(vp)) vp.SetInputAsHandled(); return; }   // ahead of the chat's Return (HudScene.Storage)
         if (TradeEnterKey(e)) { if (IsInstanceValid(vp)) vp.SetInputAsHandled(); return; }   // the same for the mesos typed into the trade window
         if (QuestSearchEnterKey(e)) { if (IsInstanceValid(vp)) vp.SetInputAsHandled(); return; }   // the same for the quest journal's search
+        if (CommunityEnterKey(e)) { if (IsInstanceValid(vp)) vp.SetInputAsHandled(); return; }   // and for a name or a note of the friends window
+        if (CommunityLetterKey(e)) { if (IsInstanceValid(vp)) vp.SetInputAsHandled(); return; }
         if (WorldMapEnterKey(e)) { if (IsInstanceValid(vp)) vp.SetInputAsHandled(); return; }   // and for the world map's
         // the talk's number keys pick a choice (NpcTalk.ChoiceKey) ahead of the quick slots, never while text is typed
         if (e is InputEventKey choiceKey && !Ms2.Ui.InputBlock.TextFieldFocused() && !UiFocus.IsTyping
@@ -7066,6 +7070,7 @@ public partial class HudScene : Node, IUiStageHost
         PreparePartySearchArt();
         PrepareGroupWindowArt();
         PreparePartyWindowArt();
+        PrepareCommunityArt();
         World.NpcTalk.PrepareArt(assets);
         MessageBoxLayer.Instance?.PrepareArt();
         if (phoneArtIn > 0 && --phoneArtIn == 0) PhoneUi.Prepare(assets, GetWindow());
@@ -8343,7 +8348,7 @@ public partial class HudScene : Node, IUiStageHost
         if (worldLoadPending) WorldLoadComplete();
         if (houseMarkEntry.Due(Field.LoadComplete)) HouseMarksOnEntry();   // the first field's and each move's (HouseMarkEntry)
         if (fieldEnterMoviePending) FieldEnterMovie();
-        if (fieldNamePending && !Ms2.Ui.FieldMoveCover.Up) ShowFieldNameOnEntry();
+        if (fieldNamePending && !Ms2.Ui.FieldMoveCover.Up && !PhoneWindows.Covers) ShowFieldNameOnEntry();     // ours: a phone's window has the whole screen, the name waits for its end
         if (!minimapOpened && minimap == null && minimapSlot != null && GetTree().GetFirstNodeInGroup(World.FieldContents.Group) is World.FieldContents { Portals: not null } mfc) OpenMinimap(mfc);
         if (!questNavigationOpened && questNavigationSlot != null && GetTree().GetFirstNodeInGroup(World.FieldContents.Group) is World.FieldContents { Portals: not null } qfc) OpenQuestNavigation(qfc);
         QuestNavigationTick();               // CQuestNavigator FUN_140c99ee0, then UIQuestNavigation::vfunc_15
@@ -8371,6 +8376,7 @@ public partial class HudScene : Node, IUiStageHost
             OpenBlueprintMarketOnEntry();
         }
         ActionTooltip?.Process();            // UIActionTooltip::vfunc_15: hidden while busy, else placed
+        SystemText?.HideFieldName(PhoneWindows.Covers);
         SystemText?.Process();               // UISystemText::vfunc_15: the timed lines' expiry
         mastery?.Process(Godot.Time.GetTicksMsec());
         CastingBar?.Process();               // UICastingBar::vfunc_15: an expired cast finishes

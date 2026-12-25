@@ -6,6 +6,7 @@ using Godot;
 using Ms2.Net.Packets;
 using Ms2.Avm2.Flash;
 using Ms2.Formats.Options;
+using Ms2.Formats.World;
 using Ms2.Ui;
 using Ms2.Ui.Hud;
 using Ms2.Ui.Phone;
@@ -24,6 +25,7 @@ namespace Ms2Godot.Tests;
 ///   moves nothing, a tap on the dark closes nothing, and a tap beside the X closes them;
 /// - a long press on a ware of the shop shows its tooltip and one with a double click its small menu, and buys nothing;
 /// - two windows that belong together stand side by side;
+/// - the field's name waits while a phone's own window has the whole screen;
 /// - a tapped text field stands over the keyboard, and loses the focus with it;
 /// - the back key closes the windows one by one, then opens the game menu and closes that;
 /// - a window the client draws under the HUD lies over the chat, the minimap and the rest of it, and only while it is large;
@@ -253,6 +255,17 @@ public partial class PhoneWindowsDriver : Node
         var options = Of<GameOptionController>();
         Check(options is { Fitted: null, Dimmed: false }, "off, the options are not drawn as at a desktop");
         var pc = Box(options);
+        // the words of a text: the client's own but while the last input was a finger (docs/touch-controls.md, "Texts")
+        const string worded = "$s_tooltip_myinfo_tab_equip";
+        var assets = (UiAssets)typeof(HudScene).GetField("assets", Private)!.GetValue(hud);
+        var rim = new Vector2(4f, screen.Size.Y / 2);
+        string asRead = assets.Str(worded);
+        Check(TouchWords.NamesMouse(asRead), "the text for the words' check names no mouse: " + asRead);
+        Finger(0, rim, true);
+        yield return 2;
+        Finger(0, rim, false);
+        yield return 2;
+        Check(assets.Str(worded) == asRead, "off, a finger changes the words");
         Settings.TouchMode = TouchOptions.Mode.On;
         Settings.TouchWindows = TouchOptions.Mode.On;
         yield return Settle;
@@ -267,6 +280,21 @@ public partial class PhoneWindowsDriver : Node
         InArea(options, "the options", true);
         Check(Box(options).Size.Y > pc.Size.Y && options.Dimmed && PhoneWindows.Covers, "the options are not larger over a dark screen");
         Shot("options");
+        Finger(0, rim, true);
+        yield return 2;
+        Finger(0, rim, false);
+        yield return 2;
+        string touched = assets.Str(worded);
+        Note("a text after a finger: " + touched);
+        Check(touched != asRead && !TouchWords.NamesMouse(touched), "after a finger a text still names the mouse");
+        Input.ParseInputEvent(new InputEventMouseMotion { Position = rim, GlobalPosition = rim, Relative = Vector2.One });
+        yield return 2;
+        Check(assets.Str(worded) == asRead, "after the mouse a text still has the words for a finger");
+        Finger(0, rim, true);
+        yield return 2;
+        Finger(0, rim, false);
+        yield return 2;
+        Check(assets.Str(worded) == touched, "a second finger does not bring its words back");
         yield return 1;
         yield return 0;
         // the idle frame
@@ -344,6 +372,13 @@ public partial class PhoneWindowsDriver : Node
         yield return Settle;
         Check(BagNow() is { Native: PhoneBagWindow } && PhoneWindows.Covers, "the bag alone is not the phone's");
         Check(Of<InventoryController>() is { Fitted: null, Dimmed: false } && Of<MyInfoController>() is { Fitted: null, Dimmed: false }, "the phone's bag is enlarged or darkened");
+        // a move's field name comes over every window: it waits until the screen is the field's again
+        bool NameSeen() => hud.SystemText.Host.Child("m_fieldMessage") is { } banner && hud.SystemText.Host.Get(banner, "visible") is true;
+        var namePending = typeof(HudScene).GetField("fieldNamePending", Private)!;
+        namePending.SetValue(hud, true);
+        yield return 5;
+        Check((bool)namePending.GetValue(hud), "the field's name is shown over the phone's bag");
+        Check(!NameSeen(), "a field name already playing lies over the phone's bag");
         if (BagNow() is { Native: PhoneBagWindow } alone)
         {
             alone.ShowTab(2);
@@ -378,6 +413,8 @@ public partial class PhoneWindowsDriver : Node
             Back();
             yield return Settle;
             Check(BagNow() == null && Of<MyInfoController>() == null && !PhoneWindows.Covers, "the back key does not close the phone's bag whole");
+            Check(!(bool)namePending.GetValue(hud), "the field's name does not come after the phone's bag");
+            Check(NameSeen(), "the field's name stays hidden after the phone's bag");
             Check(Of<SystemMenuController>() == null, "the game menu came with the phone bag's close");
         }
         // with no bag open the shop brings one along, and that one leaves with it: alone it would be the desktop's bag on a phone
@@ -902,6 +939,7 @@ public partial class PhoneWindowsDriver : Node
         Settings.TouchMode = TouchOptions.Mode.Off;
         yield return Settle;
         Check(!PhoneWindows.Active && Input.EmulateMouseFromTouch && !windows.IsProcessingInput(), "turned off, the engine's mouse from touch is not back");
+        Check(assets.Str(worded) == asRead, "turned off, a text still has the words for a finger");
         options?.Host.Controller.Close();
         yield return Settle;
         Check(!PhoneWindows.Covers && !PhoneWindows.TakesFingers && MovieDialog.Open.All(d => !d.Dimmed), "turned off, a closed window still has the screen");
@@ -970,6 +1008,8 @@ public partial class PhoneWindowsDriver : Node
             ("the enchant window", () => Call("OpenItemEnchantShot")), ("the skills", () => Call("OpenSkillBook")),
             ("the quests", () => Call("ToggleQuestLog")), ("the map", () => Call("ToggleWorldMap")), ("the player menu", OpenMenu),
             ("the mailbox", () => Call("ToggleMail")), ("the letter page", () => Call("OpenMailSendShot")),
+            ("the friends", () => Call("ToggleCommunity")),
+            ("the question for a name", () => ((CommunityQueryController)Call("CommunityQuery")).OnQuery(0, 1)),
         })
         {
             open();

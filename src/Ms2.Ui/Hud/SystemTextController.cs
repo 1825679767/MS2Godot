@@ -349,6 +349,7 @@ public sealed class SystemTextController : UiController
     {
         base.OnLoadComplete();
         CacheMovieRefs();
+        fieldNameHidden = false;        // a new movie shows it
         if (parkedType == 0) return;
         if (parkedType == AiWarning)
         {
@@ -591,6 +592,19 @@ public sealed class SystemTextController : UiController
         int top = 100;
         if (UpperHpBar?.Host?.Entity != null) top = (int)(UpperHpBar.Bottom + 10.0f);
         Host.Align(Host.Entity, 1, 0, top);
+    }
+
+    bool fieldNameHidden;
+
+    /// <summary>
+    /// Ours: takes the field name's banner off the screen while a phone's window has all of it, also one already playing;
+    /// the notices of the same movie stay. The banner's time runs on, so a window closed early shows the rest.
+    /// </summary>
+    public void HideFieldName(bool hide)
+    {
+        if (hide == fieldNameHidden || !Loaded || Host.Child("m_fieldMessage") is not { } clip) return;
+        fieldNameHidden = hide;
+        Host.Set(clip, "visible", !hide);
     }
 
     /// <summary>
