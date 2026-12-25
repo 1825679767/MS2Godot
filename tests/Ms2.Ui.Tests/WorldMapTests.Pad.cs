@@ -58,9 +58,10 @@ public partial class WorldMapTests
         f.Act(PadAct.Confirm);
         Assert.That(a.Take(), Does.Contain($"onmouseclicktile({field}").And.Not.Contain("taxi"));
         Assert.That(f.Act(PadAct.Menu), Is.True);
-        int line = f.Menu.Lines.FindIndex(l => l.Label == PadMenu.Plain(a.Native.Window.Translate(WorldMapTips.AirTaxi)));
+        int line = f.Menu.Lines.FindIndex(l => PadMenu.Plain(a.Native.Window.Translate(WorldMapTips.AirTaxi)).StartsWith(l.Label));
         Assert.That(line, Is.Not.Negative);
         Assert.That(f.Menu.Lines, Has.All.Matches<PadChoice>(l => !l.Label.Contains('<')), "no marks in a line");
+        Assert.That(PadMenu.Plain(WorldMapWindowHost.TitleOf("<FONT color='#FFD200'>Taxi</FONT>\nClick its sign")), Is.EqualTo("Taxi"));
         while (f.Menu.At != line) f.Move(0, 1);
         a.Take();
         f.Act(PadAct.Confirm);

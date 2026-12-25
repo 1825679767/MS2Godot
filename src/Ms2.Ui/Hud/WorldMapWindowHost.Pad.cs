@@ -46,6 +46,10 @@ public sealed partial class WorldMapWindowHost
         _ => false,
     };
 
+    /// <summary>The taxi's name: the coloured title its tooltip begins with, without the sentence about the click on its sign.</summary>
+    string AirTaxiName => TitleOf(Localize(WorldMapTips.AirTaxi));
+    internal static string TitleOf(string tip) => tip.IndexOf("</font>", StringComparison.OrdinalIgnoreCase) is > 0 and var end ? tip[..end] : tip;
+
     protected override void PadLines(in PadPart p, PadMenu menu)
     {
         var on = HitOf(p);
@@ -53,7 +57,7 @@ public sealed partial class WorldMapWindowHost
         {
             var row = Window.Rows[p.Index];
             menu.Title = row.Text;
-            if (row.Button != null) menu.Add(row.Button == WorldMapState.AirTaxiButton ? Localize(WorldMapTips.AirTaxi) : base.PadWord(p), () =>
+            if (row.Button != null) menu.Add(row.Button == WorldMapState.AirTaxiButton ? AirTaxiName : base.PadWord(p), () =>
             {
                 if (on.Index < Window.Rows.Count && Window.Rows[on.Index] == row) Window.PickRowButton(on.Index);
             });
@@ -62,7 +66,7 @@ public sealed partial class WorldMapWindowHost
         if (Window.FieldOf(on) is not { } f) return;
         menu.Title = f.Name;
         if (f.Has(MapMark.Taxi) && WorldMapState.TakesTaxi(f)) menu.Add(f.TaxiTitle, () => Window.AskTaxi(f));
-        if (f.Has(MapMark.AirTaxi)) menu.Add(Localize(WorldMapTips.AirTaxi), () => Window.AskAirTaxi(f));
+        if (f.Has(MapMark.AirTaxi)) menu.Add(AirTaxiName, () => Window.AskAirTaxi(f));
         if (f.Has(MapMark.Portal)) menu.Add(PadOwn("portal"), () => Window.AskPortal(f));
         if (f.Has(MapMark.Boss)) menu.Add(PadOwn("boss"), () => Window.AskBoss(f));
     }
