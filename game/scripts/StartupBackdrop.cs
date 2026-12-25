@@ -19,6 +19,9 @@ public sealed partial class StartupBackdrop : Control
     /// <summary>Sampled cover edge orange (#DD762A), matching application/boot_splash/bg_color in project.godot.</summary>
     public static readonly Color BgColor = new(0.866667f, 0.462745f, 0.164706f, 1f);
 
+    /// <summary>The project's window size (display/window/size), which its content scale fits into the window.</summary>
+    public static readonly Vector2 DesignSize = new(1280, 720);
+
     public const double TipRotationSeconds = LoadingTipRotator.DefaultIntervalSeconds;
 
     static readonly StringName PanelStyle = "panel";
@@ -41,6 +44,7 @@ public sealed partial class StartupBackdrop : Control
     static WeakReference<Texture2D> cachedNoCubeCover;
     static WeakReference<Font> cachedFont;
     static double sharedCubeElapsed;
+    Vector2 fitted;
 
     /// <summary>Number of times a cover backdrop texture has been loaded from disk/resource (for tests verifying a single load).</summary>
     internal static int CoverLoadCount { get; private set; }
@@ -224,6 +228,20 @@ public sealed partial class StartupBackdrop : Control
         BottomBand.Visible = true;
         PhaseLabel.Text = phaseText ?? "";
         SetProgress(indeterminate ? -1 : 0);
+    }
+
+    /// <summary>Lays the screen out at the project's design size (<see cref="DesignSize"/>) fitted into <paramref name="canvas"/>,
+    /// the size of its canvas: the text and the bar keep their part of the screen when the scene behind it turns the window's
+    /// content scale off (<see cref="ScreenMode.UseWindowPixels"/>), where they would shrink to a half on a phone.</summary>
+    internal void FitTo(Vector2 canvas)
+    {
+        float s = Mathf.Min(canvas.X / DesignSize.X, canvas.Y / DesignSize.Y);
+        if (s <= 0 || fitted == canvas) return;
+        fitted = canvas;
+        SetAnchorsPreset(LayoutPreset.TopLeft);
+        Position = Vector2.Zero;
+        Scale = new Vector2(s, s);
+        Size = canvas / s;
     }
 
     public void SetPhase(string text) => PhaseLabel.Text = text ?? "";
