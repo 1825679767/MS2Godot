@@ -607,6 +607,7 @@ public partial class PadWindowsDriver : Node
         await Seconds(1);       // a box that has just come takes no answer yet
         await Press(South);
         Check(await Until(() => c.IsClosed, 5), "and closes: " + Where);
+        await Seconds(0.6);     // the bag beside it stays and has the focus next
         for (int i = 0; i < 4 && Focus.Window != null; i++) { await Press(East); await Seconds(0.6); }
         Check(Focus.Window == null, "all closed: " + Where);
     }

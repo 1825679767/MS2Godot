@@ -77,31 +77,36 @@ public partial class WorldMapTests
         var a = Atlas.Open(true, c =>
         {
             Travelled(c);
+            c.FeatureEnabled = f => f == WorldMapController.DungeonRoomFeature;
             c.HasBossRewardPreview = _ => rewards;
             c.OpenBossRewardPreview = _ => opened++;
             c.WorldChampionReward = () => opened++;
         });
-        var known = BossFields();
-        a.C.OnWorldmap(Icons(known.Select(b => Rec(b.Npc, (int)b.Field, 1)).ToList()));
-        a.Drain();
         var f = PadWalk.On(a.Native);
         string boss = PadMenu.Plain(a.Native.Window.Translate(PadWords.KeyOf("boss")));
         var labels = new List<PadLabel>();
-        for (int i = 0; i < a.W.Fields.Count; i++)
+        foreach (int world in table.Worlds.Keys)
         {
-            if (!f.StandOn((int)WorldMapSpot.Map, i)) continue;
-            f.Labels(labels, k => k, 1);
-            bool offered = labels.Any(l => l.Sign == PadSign.Menu);
-            Assert.That(f.Act(PadAct.Menu), Is.EqualTo(offered), a.W.Fields[i].Name);
-            if (!offered) continue;
-            if (a.W.Fields[i].Has(MapMark.Taxi)) taxis++;
-            int line = f.Menu.Lines.FindIndex(l => l.Label == boss);
-            if (line < 0) { f.Act(PadAct.Cancel); continue; }
-            bosses++;
-            while (f.Menu.At != line) f.Move(0, 1);
-            int before = opened;
-            f.Act(PadAct.Confirm);
-            Assert.That(opened, Is.EqualTo(before + 1), a.W.Fields[i].Name);
+            a.C.OnCallback("onChangeWorld", new object[] { world });
+            a.C.OnWorldmap(Signs());
+            a.Drain();
+            PadWalk.Rest(f);
+            for (int i = 0; i < a.W.Fields.Count; i++)
+            {
+                if (!f.StandOn((int)WorldMapSpot.Map, i)) continue;
+                f.Labels(labels, k => k, 1);
+                bool offered = labels.Any(l => l.Sign == PadSign.Menu);
+                Assert.That(f.Act(PadAct.Menu), Is.EqualTo(offered), a.W.Fields[i].Name);
+                if (!offered) continue;
+                if (a.W.Fields[i].Has(MapMark.Taxi)) taxis++;
+                int line = f.Menu.Lines.FindIndex(l => l.Label == boss);
+                if (line < 0) { f.Act(PadAct.Cancel); continue; }
+                bosses++;
+                while (f.Menu.At != line) f.Move(0, 1);
+                int before = opened;
+                f.Act(PadAct.Confirm);
+                Assert.That(opened, Is.EqualTo(before + 1), a.W.Fields[i].Name);
+            }
         }
         TestContext.Out.WriteLine($"{bosses} boss lines, {taxis} taxis");
         if (rewards) Assert.That(bosses, Is.Positive);
