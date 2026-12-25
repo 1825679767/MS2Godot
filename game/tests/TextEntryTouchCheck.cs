@@ -21,7 +21,7 @@ namespace Ms2Godot.Tests;
 /// message box for a name and one for a number, the shop's search field and the name in one of our small windows. For each: a tap asks for the keyboard with the field's kind,
 /// length limit and text length; the field and its whole height stand over the keyboard; typed keys arrive and ask for nothing; a tap on
 /// the field whose keyboard the player closed asks again; a tap beside it puts the keyboard away and the picture back. Enter in the
-/// password sends one login. A field that has the focus from the start is quiet until it is tapped, except in a message box and a chat;
+/// password sends one login. No drawn hand stands on the page at the start. A field that has the focus from the start is quiet until it is tapped, except in a message box and a chat;
 /// Tab and Enter take the keyboard from field to field, Enter in a line that stays puts it away, a real keyboard at the device leaves
 /// everything as it is, and no Godot control opens the keyboard itself. A steady frame with the keyboard up allocates nothing in the layer.
 /// The dialog for a new server: quiet when it opens, the address has the keyboard for addresses, back takes one step at a time.
@@ -49,6 +49,7 @@ public partial class TextEntryTouchCheck : Node
         if (!packs.Exists("Xml", "table/loginbgbgm.xml")) Flow.GameFlow.SelectLoginBackdrop(packs, null, _ => 0);   // as LoginTypingCheck
         MessageBoxLayer.Ensure(this);
         TooltipLayer.Ensure(this);
+        MouseCursorLayer.Ensure(this);
         var driver = new TextEntryTouchDriver { Part = Arg("--part"), ShotDir = Arg("--shot-dir") };
         GetTree().Root.CallDeferred(Node.MethodName.AddChild, driver);
         if (driver.Part == "off") Settings.TouchMode = Settings.TouchWindows = Ms2.Formats.Options.TouchOptions.Mode.Off;
@@ -199,6 +200,8 @@ public partial class TextEntryTouchDriver : Node
         var corner = new Vector2(20, 60);
         int Max(AsTextField f) => f.maxChars > 0 ? f.maxChars : -1;
         Quiet("the login page", 0);
+        await Until(() => MouseCursorLayer.Cursor != null, "the cursor's clip", 30);
+        Check(MouseCursorLayer.Instance.Movie is { Visible: false }, "the drawn hand stands on the page before a finger or a mouse was used");
         Check(ReferenceEquals(id.stage?.focus, id) || ReferenceEquals(password.stage?.focus, password), "the login page gave no field the focus");
         // the field with the focus and no keyboard, tapped: by the page, and by Tab. The keyboard moves the picture, and may not before the
         // movie has the press

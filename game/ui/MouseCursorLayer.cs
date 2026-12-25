@@ -108,6 +108,7 @@ public partial class MouseCursorLayer : CanvasLayer
         view = movie.View;
         view?.SetProcessUnhandledInput(false);      // no keys or clicks
         AddChild(movie);
+        ApplyMode();        // the clip can get known while the movie is made, before there is a movie to hide
         UiHost.MouseCursor = controller;
     }
 
