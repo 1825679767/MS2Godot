@@ -205,8 +205,9 @@ public sealed partial class ServerCanvas : NativeWindowCanvas
     void DrawNote(string s, double x)
     {
         double w = ServerWindow.Width - ServerWindow.Side - x;
-        var t = Over(OfBox("m_errorMsg"), x, ServerWindow.ButtonY, w, ServerWindow.ButtonHeight);
-        Paragraph(note, t, s, Hex(0xc03a2b));
+        bool informs = win.List.NoteInforms;   // the outline of the error letters fills small Chinese ones: only an error has it
+        var t = Over(informs ? Centred : OfBox("m_errorMsg"), x, ServerWindow.ButtonY, w, ServerWindow.ButtonHeight);
+        Paragraph(note, t, s, informs ? Dark : Hex(0xc03a2b));
     }
 
     /// <summary>A text broken into lines, in the middle of its field, made smaller when it is higher than that.</summary>

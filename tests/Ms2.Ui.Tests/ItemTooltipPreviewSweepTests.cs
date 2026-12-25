@@ -29,7 +29,8 @@ public class ItemTooltipPreviewSweepTests
             return entry != null && Packs().Read(archive, entry).AsSpan().StartsWith("CRID"u8);
         }
         string name = ChatEmoticonTable.ResourceImageEntry(ChatEmoticonTable.ImageUrlPath(file));
-        return Packs().Exists("Resource/Image", name) && Packs().Read("Resource/Image", name).AsSpan(1).StartsWith("PNG"u8);
+        if (!Packs().Exists("Resource/Image", name)) name = Packs().FindByFileName("Resource/Image", name);       // the Chinese data has some in icon/ itself
+        return name != null && Packs().Read("Resource/Image", name).AsSpan(1).StartsWith("PNG"u8);
     }
 
     /// <summary>Every item whose data names a file: a box of the right kind when the packs have it, no box when they do not.</summary>
@@ -66,7 +67,7 @@ public class ItemTooltipPreviewSweepTests
         Assert.That(wrong, Is.Empty);
         Assert.That(films, Is.GreaterThan(500));
         Assert.That(pictures, Is.GreaterThan(500));
-        Assert.That(lacking.Where(id => id != NoFileInSome), Is.EquivalentTo(UiDataRows.IsKr(Packs()) ? NoFile : NoFile.Append(NoFileGms2)));
+        Assert.That(lacking.Where(id => id != NoFileInSome), Is.EquivalentTo(UiDataRows.IsNa(Packs()) ? NoFile.Append(NoFileGms2) : NoFile));
     }
 
     /// <summary>The line under the icon (the badge's kind) is one of the texts a tooltip has only with a local player.</summary>

@@ -32,8 +32,10 @@ public sealed partial class PipelineWarmup : Node
     /// stamp: the next start warms up again.</summary>
     const double UndrawnCapMs = 60000;
     const double LabelEveryMs = 500;
-    internal const string LabelText = "Preparing the graphics for this device (once)...";
-    const string OpeningText = "Opening the game's windows";
+    internal const string LabelText = "Preparing the graphics for this device (once)...", OpeningText = "Opening the game's windows",
+        FieldText = "Loading the field", FramesText = "Compiling the field's graphics: {0} frames so far";
+    // the texts of the client's files, for the cover's lines
+    System.Collections.Generic.Dictionary<string, string> words;
     /// <summary>The settle wait's caps: path tracing's first frames compile for over 5 s on a 3060 (the loading screen's
     /// cap), and the warm-up runs once, behind a cover.</summary>
     const int SettleCapFrames = 1800;
@@ -125,14 +127,18 @@ public sealed partial class PipelineWarmup : Node
         GetTree().Root.GuiDisableInput = true;
         cover = new CanvasLayer { Layer = 128 };
         backdrop = new StartupBackdrop(showProgress: true, continueCubeMotion: true);
-        backdrop.ShowProgress(LabelText + "\n" + OpeningText, indeterminate: true);
         if (Settings.Ready)
         {
             Ms2.Formats.Pack.PackSet packs = null;
-            try { packs = Ms2.Formats.Pack.PackSet.Shared(Settings.DataDir); }
-            catch (System.Exception e) { GD.PushWarning("pipeline warm-up tips: " + e.Message); }
+            try
+            {
+                packs = Ms2.Formats.Pack.PackSet.Shared(Settings.DataDir);
+                words = Ui.UiAssets.StringTable(packs, GameOptions.StringLanguage);   // the setup screen has read it
+            }
+            catch (System.Exception e) { GD.PushWarning("pipeline warm-up texts: " + e.Message); }
             backdrop.SetTipPacks(packs);
         }
+        backdrop.ShowProgress(Shown(LabelText) + "\n" + Shown(OpeningText), indeterminate: true);
         if (Settings.ReadableFont || Settings.TextSize > Ms2.Ui.Accessibility.TextSizePolicy.DefaultPercent)
         {
             var theme = new Theme { DefaultFontSize = Ui.UiAssets.ScaledControlSize(16) };
@@ -251,13 +257,15 @@ public sealed partial class PipelineWarmup : Node
         Finish(wait.Capped ? $"cap of {SettleCapFrames} frames / {SettleCapMs:0} ms reached with compiles still coming" : null);
     }
 
+    string Shown(string text) => Ms2.Formats.World.SetupTexts.Shown(text, words);
+
     /// <summary>The cover's text with the time so far, every <see cref="LabelEveryMs"/>.</summary>
     void ShowTime(bool field)
     {
         if (labelAt != 0 && System.Diagnostics.Stopwatch.GetElapsedTime(labelAt).TotalMilliseconds < LabelEveryMs) return;
         labelAt = System.Diagnostics.Stopwatch.GetTimestamp();
         double s = System.Diagnostics.Stopwatch.GetElapsedTime(since).TotalSeconds;
-        backdrop.SetPhase($"{LabelText} {s:0} s\n" + (field ? $"Compiling the field's graphics: {wait.Compiling} frames so far" : built >= 0 ? "Loading the field" : OpeningText));
+        backdrop.SetPhase($"{Shown(LabelText)} {s:0} s\n" + (field ? string.Format(System.Globalization.CultureInfo.InvariantCulture, Shown(FramesText), wait.Compiling) : Shown(built >= 0 ? FieldText : OpeningText)));
     }
 
     /// <summary>The flush pipelines' shader, used on the render thread only.</summary>

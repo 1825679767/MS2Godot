@@ -154,7 +154,7 @@ public partial class MyInfoTests
 
     /// <summary>Title names with "$male:..,female:..$" words: the own list takes the local player's form (FUN_141b720b0 of no
     /// PC), another player's line the record's (FUN_141b72150, uipcinfodialog.cpp:1242), in both forms of the window.</summary>
-    [Test, GameData]
+    [Test, GameData("kms", "gms2")]
     public void ATitleNameTakesTheFormOfItsPlayer()
     {
         Packs();
@@ -520,11 +520,20 @@ public partial class MyInfoTests
                     for (int i = 0; i < (int)Rt.ToNumber(h.Get(group, "numChildren")) - 1; i++, cells++)
                     {
                         var cell = h.Invoke(group, "getChildAt", i + 1);
+                        if (DataSets.Name == "cms2" && g == 1 && i >= 25)
+                        {
+                            // a place of the movie the client has no stat for
+                            Assert.That(w.Stats.Any(s => s.Group == g && s.Index == i), Is.False);
+                            Assert.That(Text(cell, "m_statValue"), Is.Null.Or.Empty.Or.EqualTo("null"));
+                            cells--;
+                            continue;
+                        }
                         var row = w.Stats.Single(s => s.Group == g && s.Index == i);
                         Assert.That((row.Name, row.Value), Is.EqualTo((Text(cell, "m_statName"), Text(cell, "m_statValue"))), $"job {job} row {g}.{i}");
                     }
                 }
-                Assert.That(w.Stats, Has.Count.EqualTo(cells));
+                Assert.That(w.Stats, Has.Count.EqualTo(cells), "in groups of " + string.Join(", ", w.Stats.GroupBy(s => s.Group).Select(s => s.Count()))
+                    + " and the movie's " + string.Join(", ", Enumerable.Range(0, 3).Select(g => Rt.ToNumber(h.Get(h.Invoke(manager, "getChildAt", g), "numChildren")) - 1)));
                 for (int i = 0; i < CharacterWindow.PointRows; i++)
                 {
                     var row = h.Child("m_statPoint" + (i + 1));

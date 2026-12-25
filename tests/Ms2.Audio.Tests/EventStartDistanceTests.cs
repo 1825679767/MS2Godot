@@ -22,7 +22,7 @@ public class EventStartDistanceTests
         var d = DataSets.Dir();
         var soundDir = Path.Combine(d, "Sound");
         if (!File.Exists(Path.Combine(soundDir, "MS2Sound.fev"))) Assert.Ignore($"no Sound/MS2Sound.fev under {DataSets.Var}");
-        return new SoundLibrary(soundDir, AudioData.IsKr(AudioData.Packs(d)) ? 0 : 2);
+        return new SoundLibrary(soundDir, DataSets.VoiceLanguage(soundDir));
     }
 
     static SoundClip Clip(SoundLibrary lib, string path) => AudioData.AnyClip(lib, path) ?? throw new AssertionException($"{path} plays nothing");

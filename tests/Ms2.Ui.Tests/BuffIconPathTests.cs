@@ -84,7 +84,7 @@ public class BuffIconPathTests
             "./Data/Resource/Image/Skill/icon/70000121.png",       // 70000121
             "./Data/Resource/Image/skill/icon/10600021_buff.png",  // 10600021
         };
-        if (!UiDataRows.IsKr(packs)) gaps.Add("./Data/Resource/Image/Skill/icon/destroyFirePlayerBody.png");   // 95000017, 95000019
+        if (UiDataRows.IsNa(packs)) gaps.Add("./Data/Resource/Image/Skill/icon/destroyFirePlayerBody.png");   // 95000017, 95000019
         // two icons name a folder the file is not in; the loader's file name fallback (UiAssets.ImageFileUncached) finds them
         Assert.That(byName.Order(StringComparer.Ordinal), Is.EqualTo(new[]
         {

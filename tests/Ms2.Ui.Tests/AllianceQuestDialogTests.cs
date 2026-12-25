@@ -23,7 +23,7 @@ public class AllianceQuestDialogTests
 {
     static readonly PerDataSet<WorldMapQuestRig> rigs = new();
 
-    static WorldMapQuestRig Rig() => WorldMapQuestRig.For(rigs, DataSets.Name == "kms" ? "MS2_DATA" : "MS2_GMS2_DATA");
+    static WorldMapQuestRig Rig() => WorldMapQuestRig.For(rigs, DataSets.Var);
 
     static void SetPoints(FameBook book, int alliance, int points)
     {

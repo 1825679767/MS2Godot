@@ -172,7 +172,7 @@ public class MouseInteractTests
     /// portal's target map name, the object's action from stringInteractObjectAction, and the npc's action and name (with the
     /// common fallback when actionName has none). Runs on MS2_DATA and, when set, MS2_GMS2_DATA.
     /// </summary>
-    [Test, GameData]
+    [Test, GameData("kms", "gms2")]
     public void TheHintsReadTheMouseInteractStrings()
     {
         var dir = DataSets.Dir();

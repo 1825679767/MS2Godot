@@ -61,7 +61,7 @@ public class BoldWordsTests
     {
         var data = DataSets.Dir();
         using var packs = new PackSet(data);
-        var t = QuestTable.Load(packs, new[] { "en" }, "KR", _ => true);
+        var t = QuestTable.Load(packs, new Ms2.Formats.World.GameStrings(packs, "en").Languages, "KR", _ => true);
         string desc = t.QuestDesc(40002710);
         TestContext.Out.WriteLine(desc);
         Assert.That(desc, Is.Not.Empty);

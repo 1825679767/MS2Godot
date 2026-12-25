@@ -67,7 +67,7 @@ public class AudioTests
         var lib = new SoundLibrary(SoundDir());
         Assert.That(lib.Fev.Banks, Does.Contain("MS2Sound_BGM"));
         // KMS Sound/MS2Sound.fev has 12281 sound defs; GMS2 Sound/MS2Sound.fev has 12046.
-        Assert.That(lib.Fev.Defs.Count, Is.EqualTo(AudioData.IsKr() ? 12281 : 12046));
+        Assert.That(lib.Fev.Defs.Count, Is.EqualTo(DataSets.HoldsKmsData ? 12281 : 12046));
         // table/fielddata.xml: Tria (field 2000001) has <bgm id="35" param="5"/>
         var plan = lib.ResolveMusic(35);
         Assert.That(plan, Is.Not.Null);
@@ -189,7 +189,7 @@ public class AudioTests
         // installs (GameOptions.Voice 0 Korean, 2 English; the GMS2 data has only the English voice banks). Every clip of the event
         // is checked: a voice bank missing for the language gives clips without a sample (null), not an empty list.
         int languages = 0;
-        foreach (int voice in new[] { 0, 2 })
+        foreach (int voice in new[] { 0, 2, 3 })
         {
             var lib = new SoundLibrary(SoundDir(), voice);
             if (!lib.HasBankForVoice("MS2Sound_Voice", voice)) continue;
@@ -244,7 +244,7 @@ public class AudioTests
     public void EffectAndNpcSoundEventsResolve()
     {
         // KMS ships Korea voice banks (voice 0); GMS2 ships EN voice banks (voice 2, NA region default).
-        var lib = new SoundLibrary(SoundDir(), voiceLanguage: AudioData.IsKr() ? 0 : 2);
+        var lib = new SoundLibrary(SoundDir(), voiceLanguage: DataSets.VoiceLanguage(SoundDir()));
         Assert.That(lib.ResolveEvent("MS2Sound/Sound/Skill/HeavyGunner/02200017"), Is.Not.Null, "effect soundEvent");
         Assert.That(lib.ResolveEvent("ko/Npc/01000022"), Is.Not.Null, "npcSoundStart");
         foreach (var pet in new[] { "02100199", "02100200", "02100201" })
@@ -496,7 +496,15 @@ public class AudioTests
         var kr = new SoundLibrary(dir, voiceLanguage: 0);
         var en = new SoundLibrary(dir, voiceLanguage: 2);
         var jp = new SoundLibrary(dir, voiceLanguage: 1);
-        if (AudioData.IsKr())
+        if (DataSets.Name == "cms2")
+        {
+            var cn = new SoundLibrary(dir, voiceLanguage: 3);
+            Assert.That(cn.HasBankForVoice("MS2Sound_Voice", 3), Is.True);
+            Assert.That(cn.HasBankForVoice("MS2Sound_Voice", 0) || cn.HasBankForVoice("MS2Sound_Voice", 2), Is.False, "the Chinese banks only");
+            Assert.That(Path.GetFileName(cn.Bank("MS2Sound_Voice").Path), Is.EqualTo("MS2Sound_Voice_cn.fsb"));
+            Assert.That(AudioData.AnyClip(cn, "ko/Npc/01000022").Name, Does.StartWith("cn_"));
+        }
+        else if (AudioData.IsKr())
         {
             Assert.That(Path.GetFileName(kr.Bank("MS2Sound_Voice").Path), Is.EqualTo("MS2Sound_Voice_Kor_def.fsb"));
             bool hasEn = en.HasBankForVoice("MS2Sound_Voice", 2);
@@ -565,7 +573,7 @@ public class AudioTests
 
         // OBCT kind 3 = 39 groups; KMS Sound/MS2Sound.fev has 12677 events, GMS2 Sound/MS2Sound.fev has 12467.
         Assert.That(fev.Groups.Count, Is.EqualTo(39));
-        Assert.That(fev.EventCount, Is.EqualTo(AudioData.IsKr() ? 12677 : 12467));
+        Assert.That(fev.EventCount, Is.EqualTo(DataSets.HoldsKmsData ? 12677 : 12467));
 
         // 01200001 exists in BOTH MS2Sound/Sound/Attack/Swing and MS2Sound/Sound/Skill/Berserker, both category "effect"
         var swing = fev.FindEvent("01200001", "MS2Sound/Sound/Attack/Swing");
@@ -981,7 +989,7 @@ public class AudioTests
         var lib = SoundLibrary.Shared(SoundDir());
         var packs = AudioData.DataPacks();
         var mc = new MusicController(lib.Fev);
-        if (AudioData.IsKr(packs))
+        if (DataSets.HoldsKmsData)
         {
             var table = LoginBgBgmTable.Parse(System.Text.Encoding.UTF8.GetString(packs.Read("Xml", "table/loginbgbgm.xml")));
 

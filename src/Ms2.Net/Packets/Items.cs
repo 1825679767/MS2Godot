@@ -277,10 +277,51 @@ public static class ItemReader {
     public static Func<int, ItemExtra?> ExtraOf;
 
     /// <summary>
-    /// Tells whether the item id is in the item data. CItem::FUN_140523c40 (item.cpp:2759) fails for an unknown id, so an inventory
-    /// record of it reads no body and is not added. Null = every id is taken as known.
+    /// Tells whether the item id is in the item data; null = every id is taken as known. CItem::FUN_140523c40 (item.cpp:2759) fails
+    /// for an unknown id, so the client reads no body there and takes the body's bytes for the next record: one such item hides
+    /// every item after it. Ours goes beyond that. The server writes the body of every item, whatever files the player has, so it is
+    /// read for an unknown id too, laid out by the id's range (<see cref="UnlistedExtra"/>, <see cref="UnlistedSlot"/>).
     /// </summary>
     public static Func<int, bool> Known;
+
+    /// <summary>Whether the item data has no row for the id (<see cref="Known"/>).</summary>
+    public static bool Unlisted(int id) => Known != null && !Known(id);
+
+    /// <summary>Ours: told the id of every item the server names that the data has no row for, before its body is read; the item table
+    /// keeps a stand-in for it, so each window can show the item.</summary>
+    public static Action<int> NamedUnlisted;
+
+    /// <summary>Tells <see cref="NamedUnlisted"/> of an item a packet names by its id alone (a product, a reward).</summary>
+    public static int Name(int id) { if (id > 0 && NamedUnlisted != null && Unlisted(id)) NamedUnlisted(id); return id; }
+
+    /// <summary>The extra block of an item without data: its id's range tells it. In the Korean, the global and the Chinese files alike
+    /// every item of 700xxxxx to 709xxxxx is a gem, every one of 600xxxxx to 629xxxxx a pet, and no other range holds either.</summary>
+    public static ItemExtra UnlistedExtra(int id) => (id / 100000) switch {
+        >= 700 and < 800 => ItemExtra.Gem,
+        >= 600 and < 630 => ItemExtra.Pet,
+        _ => ItemExtra.None,
+    };
+
+    /// <summary>The bag tab an item without data most likely has, until the server's own list tells it: of the items the Chinese files
+    /// lack, those of 11x and 12x are mostly outfits, 13x and 15x weapons, 40x skill books, 50x furnishing, 70x gems.</summary>
+    public static int UnlistedTab(int id) => (id / 1000000) switch {
+        11 or 12 or 14 => 1,
+        13 or 15 => 0,
+        40 => 2,
+        50 => 4,
+        60 or 61 or 62 => 9,
+        70 => 12,
+        _ => 7,
+    };
+
+    /// <summary>The first model slot of an item without data, as far as the body depends on it: hair 102xxxxx, decal 104xxxxx and cap
+    /// 113xxxxx, the same ranges in all three sets of files.</summary>
+    public static EquipSlot UnlistedSlot(int id) => (id / 100000) switch {
+        102 => EquipSlot.HR,
+        104 => EquipSlot.FD,
+        113 => EquipSlot.CP,
+        _ => EquipSlot.Unknown,
+    };
 
     /// <summary>CGemTransparency's ten hidden flags (one byte each, CGemTransparency::m_aHidden).</summary>
     static bool[] ReadGemHidden(ByteReader r) {
@@ -342,8 +383,8 @@ public static class ItemReader {
     public static Func<int, EquipSlot> SlotOf;
 
     /// <summary>
-    /// An inventory record (OnItemInventory modes 0, 6, 8): i32 id, i64 uid, i16 bag slot, i32 rarity, then the item body.
-    /// Null for an id the item data does not know: no body is read (the client's item create fails there).
+    /// An inventory record (OnItemInventory modes 0, 6, 8): i32 id, i64 uid, i16 bag slot, i32 rarity, then the item body, also for an
+    /// id the item data does not know (<see cref="Known"/>).
     /// </summary>
     public static EquipItem ReadInventory(ByteReader r) => ReadInventory(r, ProtocolProfile.Kms2525, false);
 
@@ -355,7 +396,6 @@ public static class ItemReader {
     public static EquipItem ReadInventory(ByteReader r, ProtocolProfile profile, bool slotName) {
         var it = new EquipItem { Id = r.ReadInt(), Uid = r.ReadLong(), InventorySlot = r.ReadShort(), Rarity = r.ReadInt() };
         if (profile.IsGms2 && slotName) r.ReadUnicodeString();
-        if (Known != null && !Known(it.Id)) return null;
         it.Slot = SlotOf?.Invoke(it.Id) ?? EquipSlot.Unknown;
         ReadBody(r, it, it.Slot, gms2: profile.IsGms2);
         return it;
@@ -502,13 +542,11 @@ public static class ItemReader {
     }
 
     /// <summary>OnBadgeEquip mode 0 after the mode (scenestategame.cpp:11011-11022): i32 object id, i32 item id, i64 uid, i32
-    /// rarity, u8 slot (SetSlot: the gem's BadgeSlot), then CItem::ReadFromStream (a gem item: the gem block). FUN_140523c40
-    /// (item id, rarity) runs before ReadFromStream and an unknown id stops the read there: the item is null, no body read.</summary>
+    /// rarity, u8 slot (SetSlot: the gem's BadgeSlot), then CItem::ReadFromStream (a gem item: the gem block).</summary>
     public static (int ObjectId, EquipItem Item) ReadBadgeEquip(ByteReader r) {
         int obj = r.ReadInt();
         var it = new EquipItem { IsBadge = true, Id = r.ReadInt(), Uid = r.ReadLong(), Rarity = r.ReadInt() };
         it.BadgeSlot = r.ReadByte();
-        if (Known != null && !Known(it.Id)) return (obj, null);
         ReadBody(r, it, EquipSlot.Unknown, badge: true);
         return (obj, it);
     }
@@ -520,7 +558,6 @@ public static class ItemReader {
         int obj = r.ReadInt();
         var it = new EquipItem { IsBadge = true, Id = r.ReadInt(), Uid = r.ReadLong(), Rarity = r.ReadInt() };
         it.BadgeSlot = r.ReadByte();
-        if (Known != null && !Known(it.Id)) return (obj, null);
         ReadBody(r, it, EquipSlot.Unknown, badge: true, gms2: true);
         return (obj, it);
     }
@@ -531,47 +568,8 @@ public static class ItemReader {
         return it;
     }
 
-    /// <summary><see cref="ReadEquip"/>'s layout as CPCDataPack::ReadItems reads it (commonfiles/pcdata.cpp:259): null, with
-    /// the header read and no body, when <see cref="Known"/> says the id is not in the item data (CItem::FUN_140523c40
-    /// fails and the list ends there).</summary>
-    public static EquipItem ReadKnownEquip(ByteReader r) {
-        var it = new EquipItem { Id = r.ReadInt(), Uid = r.ReadLong(), Slot = (EquipSlot) r.ReadByte(), Rarity = r.ReadInt() };
-        if (Known != null && !Known(it.Id)) return null;
-        ReadBody(r, it, it.Slot);
-        return it;
-    }
-
-    /// <summary><see cref="ReadKnownEquip(ByteReader)"/> for a profile: GMS2 (upstream WriteEquip, PlayerInfoPacket) names the slot with a
-    /// unicode string and writes the GMS2 body. An id <see cref="Known"/> rejects returns null after the header, as on KMS.</summary>
-    public static EquipItem ReadKnownEquip(ByteReader r, ProtocolProfile profile) {
-        if (!profile.IsGms2) return ReadKnownEquip(r);
-        var it = new EquipItem { Id = r.ReadInt(), Uid = r.ReadLong() };
-        it.Slot = ParseSlotName(r.ReadUnicodeString());
-        it.Rarity = r.ReadInt();
-        if (Known != null && !Known(it.Id)) return null;
-        ReadBody(r, it, it.Slot, gms2: true);
-        return it;
-    }
-
-    /// <summary><see cref="ReadKnownBadge(ByteReader)"/> for a profile: GMS2 (upstream WriteBadge) has the same head and the GMS2 body.</summary>
-    public static EquipItem ReadKnownBadge(ByteReader r, ProtocolProfile profile) {
-        if (!profile.IsGms2) return ReadKnownBadge(r);
-        var it = new EquipItem { IsBadge = true, BadgeSlot = r.ReadByte(), Id = r.ReadInt(), Uid = r.ReadLong(), Rarity = r.ReadInt() };
-        if (Known != null && !Known(it.Id)) return null;
-        ReadBody(r, it, EquipSlot.Unknown, badge: true, gms2: true);
-        return it;
-    }
-
-    /// <summary><see cref="ReadBadge"/>'s layout as ReadItems reads the extra buffer (pcdata.cpp:296): null, with the header
-    /// read and no body, for an id <see cref="Known"/> rejects.</summary>
-    public static EquipItem ReadKnownBadge(ByteReader r) {
-        var it = new EquipItem { IsBadge = true, BadgeSlot = r.ReadByte(), Id = r.ReadInt(), Uid = r.ReadLong(), Rarity = r.ReadInt() };
-        if (Known != null && !Known(it.Id)) return null;
-        ReadBody(r, it, EquipSlot.Unknown, badge: true);
-        return it;
-    }
-
     static void ReadBody(ByteReader r, EquipItem it, EquipSlot slot, bool badge = false, ItemExtra? forceExtra = null, bool gms2 = false) {
+        Name(it.Id);
         it.Amount = r.ReadInt();
         it.HeaderInt60 = r.ReadInt();
         if (gms2) r.ReadInt();      // upstream Item.WriteTo: a second int (-1) after the first
@@ -625,7 +623,7 @@ public static class ItemReader {
         for (uint i = 0; i < n; i++) { int id = (ushort) r.ReadShort(); lb.Special[id] = r.ReadInt(); }
 
         afterStatus:
-        var extra = forceExtra ?? (badge ? ItemExtra.Gem : ExtraOf?.Invoke(it.Id)) ?? (LooksUgc(r) ? ItemExtra.Ugc : ItemExtra.None);
+        var extra = forceExtra ?? (badge ? ItemExtra.Gem : ExtraOf?.Invoke(it.Id)) ?? (LooksUgc(r) ? ItemExtra.Ugc : UnlistedExtra(it.Id));
         it.HasUgc = (extra & ItemExtra.Ugc) != 0;
         if (it.HasUgc) {
             it.Ugc = ReadUgcLook(r);

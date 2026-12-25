@@ -186,6 +186,9 @@ public class ItemPreviewCameraTests
         Assert.That(ItemPreviewController.FindPreviewablePackageItem(new List<ItemData> { plain }, skipPet: false), Is.Null);
     }
 
+    /// <summary>The two instrument items of the CMS2 files (instruments 101 and 102) whose rows its instrument table does not hold.</summary>
+    internal static readonly int[] WithoutInstrumentRowInCms2 = { 34000111, 34000112 };
+
     // an instrument item (type 0x17) resolves to an instrument row the preview avatar plays (FUN_1418bcfc0 -> AvatarPC::PlayInstrument)
     [Test, GameData]
     public void EveryInstrumentItemNamesAnInstrumentRow()
@@ -196,7 +199,7 @@ public class ItemPreviewCameraTests
         var missing = instruments.Where(d => d.InstrumentId <= 0 || tables.Instruments.FindInstrument(d.InstrumentId) == null).Select(d => d.Id).ToList();
         TestContext.Out.WriteLine($"{DataSets.Var}: {instruments.Count} instrument items, without a row [{string.Join(",", missing.Take(20))}]");
         Assume.That(instruments, Is.Not.Empty, "no instrument items in this data");
-        Assert.That(missing, Is.Empty);
+        Assert.That(missing, Is.EquivalentTo(DataSets.Name == "cms2" ? WithoutInstrumentRowInCms2 : Array.Empty<int>()));
 
         var model = new UiModel(tables) { HasLocalPlayer = true };
         var ctl = new ItemPreviewController { Notice = _ => { }, Now = () => 1000 };

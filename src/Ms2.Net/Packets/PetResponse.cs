@@ -140,7 +140,7 @@ public sealed record PetResponse(
         _ => PetResponseKind.Unknown,
     };
 
-    /// <summary>ReadPetItem: false (no item) or true with id, uid, rarity and, for an id the item data knows, the body.</summary>
+    /// <summary>ReadPetItem: false (no item) or true with id, uid, rarity and the body.</summary>
     static PetItemRef ReadPetItem(ByteReader r, ProtocolProfile profile)
     {
         if (!r.ReadBool()) return null;
@@ -152,7 +152,6 @@ public sealed record PetResponse(
 
     static EquipItem ReadBodyOf(ByteReader r, int id, long uid, int rarity, ProtocolProfile profile)
     {
-        if (ItemReader.Known != null && !ItemReader.Known(id)) return null;
         var item = ItemReader.ReadItem(r, id, rarity, profile);
         item.Uid = uid;
         return item;

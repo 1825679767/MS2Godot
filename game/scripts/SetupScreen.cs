@@ -31,6 +31,10 @@ public partial class SetupScreen : Control
     System.Threading.Tasks.Task<Ms2.UiGen.UiGenerator.Result> uiBuild;
     volatile string uiPhase = "Checking the UI code";
     string shownPhase;
+    const string BuildingText = "Building the UI from your client's movies (first launch with this client)...";
+    // the texts of the client's files, read by the build's thread: the status lines are English until they are there
+    volatile System.Collections.Generic.Dictionary<string, string> uiWords;
+    System.Collections.Generic.Dictionary<string, string> shownWords;
     double uiFrac = -1;   // below 0: the step cannot tell how much of it is done
 
     public override void _Ready()
@@ -248,8 +252,9 @@ public partial class SetupScreen : Control
             backdrop = new StartupBackdrop(showProgress: true);
             AddChild(backdrop);
         }
-        backdrop.ShowProgress("Building the UI from your client's movies (first launch with this client)...", indeterminate: false);
+        backdrop.ShowProgress(BuildingText, indeterminate: false);
         shownPhase = null;
+        uiWords = shownWords = null;
         Ms2.Formats.Pack.PackSet packs = null;
         try { packs = Ms2.Formats.Pack.PackSet.Shared(data); DataCache.ReadTables(packs, GameOptions.StringLanguage); }
         catch (System.Exception e) { GD.PushWarning("client files: " + e.Message); }
@@ -265,9 +270,11 @@ public partial class SetupScreen : Control
         var spec = bakeNpcs || bakePcs ? ModelBuilder.SharedSpec(nif) : null;
         var lampSpec = packs != null ? spec ?? ModelBuilder.SharedSpec(nif) : null;
         int bakeThreads = BakeThreads(OS.GetMemoryInfo());
+        string language = GameOptions.StringLanguage;
         uiBuild = System.Threading.Tasks.Task.Run(() =>
         {
             void progress(string phase, double f) { uiPhase = phase; uiFrac = f; }
+            if (packs != null) uiWords = Ui.UiAssets.StringTable(packs, language);   // read here once for the whole UI, the status lines first
             Ms2.Formats.Cache.CacheStore.CheckBodies = setup || !UiCode.Built(data);
             try
             {
@@ -354,10 +361,12 @@ public partial class SetupScreen : Control
         {
             backdrop.SetProgress(uiFrac);
             string phase = uiPhase;
-            if (!ReferenceEquals(phase, shownPhase))
+            var words = uiWords;
+            if (!ReferenceEquals(phase, shownPhase) || !ReferenceEquals(words, shownWords))
             {
                 shownPhase = phase;
-                backdrop.SetPhase(phase + "...");
+                shownWords = words;
+                backdrop.SetPhase(phase == null ? Ms2.Formats.World.SetupTexts.Shown(BuildingText, words) : Ms2.Formats.World.SetupTexts.Shown(phase, words) + "...");
             }
             return;
         }

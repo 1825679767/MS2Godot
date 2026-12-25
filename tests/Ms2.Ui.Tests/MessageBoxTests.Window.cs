@@ -837,7 +837,7 @@ public partial class MessageBoxTests
             Assert.That(l.Answers[^1], Is.EqualTo((2 + page, "tag")));
             Assert.That((s.Window.Box.Open, l.Answers.Count), Is.EqualTo((true, pages)));
         }
-        Assert.That(pages, Is.GreaterThan(0));
+        Assert.That(pages, DataSets.Name == "cms2" ? Is.Zero : Is.GreaterThan(0), "the Chinese client shows no terms pages");
         s.Click(BoxItem.Button);
         Assert.That(l.Answers, Has.Count.EqualTo(pages + 1));
         Assert.That(s.Boxes.IsIdle, Is.True);

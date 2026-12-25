@@ -70,7 +70,8 @@ public class AdditionalCooldownOptionTests
             }
         TestContext.Progress.WriteLine($"cooldown options ({DataSets.Name}): {levels} levels, {rates} rates, {flats} flat cuts");
         Assert.That(flats, Is.GreaterThan(0));
-        Assert.That(rates, Is.GreaterThan(0));
+        if (DataSets.Name == "cms2") Assert.That(rates, Is.Zero, "the CMS2 levels have flat cuts only");
+        else Assert.That(rates, Is.GreaterThan(0));
         var row = table.GetLevel(11100301, 1);
         Assert.That(row, Is.Not.Null);
         Assert.That((row.InvokeSkillId, row.InvokeTypes, row.InvokeValues), Is.EqualTo((11100062u, new[] { 1002 }, new[] { 4 })));

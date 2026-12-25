@@ -48,10 +48,7 @@ public static class LampHeads
         {
             var config = new System.Text.StringBuilder();
             foreach (var a in FieldBuilder.FieldTextureArchives)
-            {
-                var pack = Path.Combine(packs.DataDir, a.Replace('/', Path.DirectorySeparatorChar) + ".m2d");
-                config.Append(UiCode.Stamps.Hash(pack)).Append(',').Append(UiCode.Stamps.Hash(Path.ChangeExtension(pack, ".m2h"))).Append(',');
-            }
+                foreach (var file in packs.FilesOf(a)) config.Append(UiCode.Stamps.Hash(file)).Append(',');
             // the nif.xml the readers follow (another file can read the same bytes as other values)
             config.Append("nif").Append(spec?.Source is { } nif ? UiCode.Stamps.Hash(nif) : "");
             return (new CacheStore(StoreDir ?? Path.GetDirectoryName(UiCode.DllPath(packs.DataDir))), CacheStore.Key(Piece, config.ToString(), build));

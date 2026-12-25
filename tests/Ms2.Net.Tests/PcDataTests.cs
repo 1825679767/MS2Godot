@@ -88,23 +88,21 @@ public class PcDataTests {
         Assert.That((pack.Record.WeddingName1, pack.Record.WeddingName2, pack.Record.WeddingPromiseTime, pack.Record.WeddingMarriageTime), Is.EqualTo(("g2", "emblem", 88L, 99L)));
     }
 
-    [Test] public void InactiveLayerKeepsNoOutfitsAndUnknownIdsEndTheLists() {
+    [Test] public void InactiveLayerKeepsNoOutfitsAndUnknownIdsEndNoList() {
         var was = ItemReader.Known;
         try {
             ItemReader.Known = id => id != 11400001 && id != 40000002;
             var items = Bytes(w => {
-                // the unknown second equip is read as a header alone and ends the list; the third is never reached
-                w.WriteByte(3); Equip(w, 11200001, 501, 8);
-                w.WriteInt(11400001); w.WriteLong(502); w.WriteByte(5); w.WriteInt(1);
+                w.WriteByte(3); Equip(w, 11200001, 501, 8); Equip(w, 11400001, 502, 5); Equip(w, 11500001, 504, 9);   // the second has no data
                 w.WriteBool(false); w.WriteLong(0); w.WriteLong(0);
                 w.WriteByte(1); Equip(w, 12200001, 503, 8);
             });
-            var extra = Bytes(w => { w.WriteByte(2); w.WriteByte(0); w.WriteInt(40000002); w.WriteLong(601); w.WriteInt(1); });
+            var extra = Bytes(w => { w.WriteByte(0); });
             var i = CharacterInfoAnswer.Read(Answer(items, extra)).Info;
-            Assert.That(i.Equips.Select(e => e.Uid), Is.EqualTo(new[] { 501L }));
+            Assert.That(i.Equips.Select(e => e.Uid), Is.EqualTo(new[] { 501L, 502L, 504L }));
             Assert.That((i.CodiActive, i.CodiItems), Is.EqualTo((false, 0)));
             Assert.That(i.Outfit2, Is.Empty, "m_mapEquip2 is filled only while m_508");
-            Assert.That(WornEquips.Look(i.Equips, i.Outfit2, i.CodiActive).Select(e => e.Uid), Is.EqualTo(new[] { 501L }));
+            Assert.That(WornEquips.Look(i.Equips, i.Outfit2, i.CodiActive).Select(e => e.Uid), Is.EqualTo(new[] { 501L, 502L, 504L }));
             Assert.That(i.Gems, Is.Empty);
         } finally { ItemReader.Known = was; }
     }

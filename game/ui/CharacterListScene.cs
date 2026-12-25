@@ -472,6 +472,8 @@ public partial class CharacterListScene : LobbyFieldScene, ILanguageScene
             // UICharacterListDialog::OnLoadComplete: feature 0x112; feature.xml has DeleteAccount at KR level 100, over the
             // Live server level (feature_setting.xml Live KR 78)
             DeleteAccountEnabled = LobbyFeatures.IsEnabled(features, "DeleteAccount"),
+            HealthAdvice = LobbyFeatures.RegionOf(features) == 3,
+            ConstantText = key => FeatureElements.Constants(assets.Packs).String(key, ""),
             ServerListScene = CharacterListController.ServerListSceneFor(LobbyFeatures.RegionOf(features)),
             // GetServerTime for the delete waits: the login session's clock (UTC without a sync)
             ServerNow = () => Net.LiveSession.Instance?.ServerTime ?? DateTimeOffset.UtcNow.ToUnixTimeSeconds(),
@@ -493,7 +495,8 @@ public partial class CharacterListScene : LobbyFieldScene, ILanguageScene
     public static MovieDialog OpenList(UiAssets assets, CharacterListController controller, Vector2 window)
     {
         if (!UiCode.Load(Settings.DataDir)) GD.PushWarning("UI code is not built for this data: the character list runs interpreted");
-        return new MovieDialog(assets, controller, StreamerView.Model(new UiModel(GameTables.Shared(assets.Packs, assets.Language))), window);
+        var model = StreamerView.Model(new UiModel(GameTables.Shared(assets.Packs, assets.Language)) { OpenExternalWeb = WebBrowser.OpenExternal });
+        return new MovieDialog(assets, controller, model, window);
     }
 
     /// <summary>The select preview's equipment applier. The preview is a full MyPC (unit_14107ac30_tcreatecharinfo.cpp:364-439),

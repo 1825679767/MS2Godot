@@ -1604,7 +1604,7 @@ public sealed record GameEventMessage(byte Kind, IReadOnlyList<ShutdownInteractO
                     (int, int, int) first = default;   // the dialog binds begin() of each day's list
                     for (uint j = 0; j < m; j++)
                     {
-                        int itemId = r.ReadInt(), rarity = r.ReadShort(), count = r.ReadInt();
+                        int itemId = ItemReader.Name(r.ReadInt()), rarity = r.ReadShort(), count = r.ReadInt();
                         r.ReadBool(); r.ReadBool(); r.ReadBool(); r.ReadBool();
                         if (j == 0) first = (itemId, rarity, count);
                     }

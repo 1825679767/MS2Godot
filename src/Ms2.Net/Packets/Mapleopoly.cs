@@ -52,7 +52,7 @@ public sealed record MapleopolyMessage(
                     short cell = r.ReadShort();
                     int arg = r.ReadInt();
                     if (!rewardApart) { cells.Add(new MapleopolyCell(cell, arg, r.ReadInt())); continue; }
-                    int itemId = r.ReadInt();
+                    int itemId = ItemReader.Name(r.ReadInt());
                     byte rarity = r.ReadByte();
                     cells.Add(new MapleopolyCell(cell, arg, r.ReadInt(), itemId, rarity));
                 }

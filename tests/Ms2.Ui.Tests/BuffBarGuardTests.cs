@@ -172,7 +172,10 @@ public partial class BuffBarGuardTests
         TestContext.WriteLine($"{DataSets.Name}: levels {all.Count}; flag counts {string.Join(", ", c)}");
         Assert.That(all.Count, Is.GreaterThan(5000));
         bool kr = UiDataRows.IsKr(packs);   // the expectations follow the data read: a GMS2 run points both variables at GMS2
-        var want = kr
+        bool na = UiDataRows.IsNa(packs);
+        var want = !kr && !na
+            ? new[] { 2522, 5645, 2521, 5643, 2, 1208, 13075, 2, 0, 6356, 743, 8232, 7446 }   // CMS2
+            : kr
             ? new[] { 2510, 5640, 2509, 5638, 2, 1220, 13128, 2, 0, 6373, 739, 8272, 7504 }
             : new[] { 2516, 5654, 2516, 5653, 1, 8703, 5797, 1, 10, 6702, 745, 8153, 7526 };
         // the restored data adds four levels that show no icon and no ring (the raw dump has 1220 and 6373 of them)
@@ -191,7 +194,7 @@ public partial class BuffBarGuardTests
         };
         static string Named(string[] n, int[] v) => string.Join(", ", n.Zip(v, (a, x) => $"{a} {x}"));
         Assert.That(Named(names, c), Is.EqualTo(Named(names, want)),
-            $"the flag counts of the {(kr ? "kms" : "gms2")} levels changed: a data update? check the changed levels' flags, then update the numbers");
+            $"the flag counts of the {(kr ? "kms" : na ? "gms2" : "cms2")} levels changed: a data update? check the changed levels' flags, then update the numbers");
     }
 
     /// <summary>The effects that show only for the local player (iconOnOff 2) and the ones iconOnOff 3..12 (shown, outside the
@@ -201,7 +204,7 @@ public partial class BuffBarGuardTests
     public void TheOwnCastOnlyAndTheOutOfEnumLevelsStayWhereTheDataPutsThem()
     {
         var all = Levels();
-        bool kr = UiDataRows.IsKr(packs);
+        bool kr = !UiDataRows.IsNa(packs);   // KMS and CMS2 have the same rows
         var two = all.Where(l => l.IconOnOff == 2).ToList();
         var high = all.Where(l => l.IconOnOff > 2).ToList();
         foreach (var l in two)

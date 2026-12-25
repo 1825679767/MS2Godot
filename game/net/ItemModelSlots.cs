@@ -23,7 +23,7 @@ public sealed class ItemModelSlots
     {
         // the item's row of the selected environment (KMS itemdata/{id/100000}.xml, GMS2 item/<a>/<bb>/<id>.xml): its tool
         // itemPreset and property type and subtype
-        if (perItem.Get(id) is not { } d) return EquipSlot.Unknown;
+        if (perItem.Get(id) is not { StandIn: false } d) return ItemReader.UnlistedSlot(id);
         var info = (Preset: d.ItemPreset, Cap: d.Type == 1 && d.Subtype == 0xd);   // GetEquipSubtype is 0 unless the type is 1
         int prefix = id / 100000;
         if (!prefixFile.TryGetValue(prefix, out bool hasPrefixFile)) prefixFile[prefix] = hasPrefixFile = packs.Exists("Xml", $"itemdata/{prefix:000}.xml");

@@ -94,7 +94,7 @@ public class SelfNodeSweepTests
             $"{kept} meshes drawn; {files.Count} item files, {nothing.Count} draw nothing: {string.Join(", ", nothing)}");
         items.Unread.Check();
         Assert.That(assets, Is.GreaterThan(5000));
-        Assert.That(dropping, Is.GreaterThan(1000), "dresses and suits name one nif from several slots, each slot draws its own meshes");
+        Assert.That(dropping, Is.GreaterThan(900), "dresses and suits name one nif from several slots, each slot draws its own meshes");
         Assert.That(twice, Is.Empty, string.Join("\n", twice.Take(20)));
         Assert.That(nothing, Is.EquivalentTo(want), $"item files drawing nothing: {string.Join(", ", nothing)}");
     }

@@ -137,7 +137,7 @@ public class RevivalDataSweepTests
                     string text = want.DeathPenalty == 0 ? "#27c" : "s_msg_die_meso|{0}";
                     if (want.ReturnId != id) text += "\n#27d";
                     Check("the death text", r.C.DeathMessage, text);
-                    Check("the meso cost", r.C.MesoCost, want.MapType == 3 ? 0 : RevivalDialogController.CalcMeso(r.C.Env.Level(), 3, 0));   // min(cap 0.5, ability rate 0): no reduction
+                    Check("the meso cost", r.C.MesoCost, want.MapType == 3 ? 0 : RevivalDialogController.CalcMeso(r.C.Env.Level(), 3, 0, r.C.Env.Locale()));   // min(cap 0.5, ability rate 0): no reduction
                 }
 
                 r.C.OnRevival(1);

@@ -50,8 +50,7 @@ public class CutSceneStoryCensusTests
             foreach (Match m in Usm.Matches(text)) wanted.Add(m.Groups["f"].Value);
         }
         Assert.That(wanted, Is.Not.Empty);
-        var missing = wanted.Where(w => new[] { "Resource/Movie/Common", "Resource/Movie/Item", "Resource/Movie/Emotion" }
-            .All(a => packs.FindByFileName(a, Path.GetFileName(w).ToLowerInvariant()) == null)).ToList();
+        var missing = wanted.Where(w => MovieFiles.Find(packs, Path.GetFileName(w)).Entry == null).ToList();
         TestContext.Out.WriteLine($"{wanted.Count} usm movies played by triggers, missing: {string.Join(", ", missing)}");
         Assert.That(missing, Is.Empty, "the client's player would find no file");
     }

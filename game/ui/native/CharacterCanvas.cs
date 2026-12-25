@@ -26,7 +26,7 @@ public sealed partial class CharacterCanvas : NativeWindowCanvas
     static Face FaceOf(CharacterSpot button) => button switch
     {
         CharacterSpot.Close => new("export_btn_exit", 26, 27),
-        CharacterSpot.WebGuide => new("export_btn_type_d_b", 70, 31),
+        CharacterSpot.WebGuide => new("export_btn_type_d_b", 70, 31, "$s_common_web_guide"),   // the movie's m_webGuideButton.label
         CharacterSpot.Screenshot => new("export_btn_type_d", 52, 29),
         CharacterSpot.Picture => new("myinfo_button_profile", 52, 29),
         CharacterSpot.Motto => new("myinfo_button_todaymemo", 52, 29),
@@ -38,6 +38,9 @@ public sealed partial class CharacterCanvas : NativeWindowCanvas
         CharacterSpot.Reset => new("export_btn_type_d_a", 70, 31, "$s_myInfo_reset_statpoint"),
         _ => throw new ArgumentOutOfRangeException(nameof(button)),
     };
+
+    /// <summary>For the checks: the text key of a button that has a fixed text.</summary>
+    internal static string LabelKey(CharacterSpot button) => FaceOf(button).Label;
 
     readonly CharacterWindowHost host;
     readonly CharacterWindow win;
