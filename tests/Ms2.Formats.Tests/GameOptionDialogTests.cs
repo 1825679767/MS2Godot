@@ -2957,13 +2957,13 @@ public class GameOptionDialogTests
     {
         var (d, h, page, keys) = OpenKeyEdit();
         d.Call("onFocusInPrimary", "200001");
-        d.OnKeyId(0x92);   // a pad key into a keyboard slot
+        Assert.That(d.OnKeyId(0x92), Is.True, "the refused key does nothing else");   // a pad key into a keyboard slot
         Assert.That(h.TextBoxes.Last().Text, Is.EqualTo("#854"));
         Assert.That(h.TextBoxes.Last().Type, Is.Zero);
         Assert.That(keys.FindKeyByActionAndPriority(EditKeys.Jump, 0), Is.EqualTo(0x26), "the edit is cancelled: the old key is back");
         page.OnMessage("", 0);
         d.Call("onFocusInThirdly", "200001");
-        d.OnKeyId(0x20);   // a keyboard key into the pad slot
+        Assert.That(d.OnKeyId(0x20), Is.True, "nor does a keyboard key");   // a keyboard key into the pad slot
         Assert.That(h.TextBoxes.Last().Text, Is.EqualTo("#855"));
         page.OnMessage("", 0);
         d.Call("onFocusInPrimary", "200001");

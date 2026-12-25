@@ -114,9 +114,14 @@ public partial class HudScene
     /// <summary>vfunc_13 @0x140f9e700's pad side, each frame while the window's hot key field reads a key and the pad option is
     /// on (the pad is polled only then, SetGamePadEnabled): FindActiveComboPrefixKey(0) and FindActiveKey(0) over the pad's keys
     /// (<see cref="Ms2.Ui.Hud.SkillCompactControlController.OnPadKeys"/>). No allocation.</summary>
-    /// <summary>The options dialog's key edit takes the pressed key (CGameOptionInputDefault::vfunc_8): Escape is a key then too.</summary>
-    bool OptionKeys(InputEventKey k) =>
-        ViewShown(optionMovie) && optionDialog is { IsEditingKey: true } d && IdOfKey(k) is var id and not 0 && d.OnKeyId(id);
+    /// <summary>The options dialog's key edit takes the pressed key (CGameOptionInputDefault::vfunc_8): Escape is a key then too. Nothing
+    /// pressed during it acts in the game: not a key the client has no id for, nor one pressed while its question waits.</summary>
+    bool OptionKeys(InputEventKey k)
+    {
+        if (!ViewShown(optionMovie) || optionDialog is not { IsEditingKey: true } d) return false;
+        int id = IdOfKey(k);
+        return id == 0 || d.OnKeyId(id) || k.Keycode != Key.Escape && MessageBoxLayer.Instance?.Shown == true;
+    }
 
     /// <summary>A key's release in the options dialog's key edit: a Ctrl, Shift or Alt pressed in the edit binds on its release, so a
     /// wheel notch with it held can bind the wheel key first (<see cref="Ms2.Formats.Options.WheelKeys"/>).</summary>

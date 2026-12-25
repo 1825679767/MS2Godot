@@ -1948,7 +1948,7 @@ public sealed class InputOptionPage : OptionPage
         {
             confirm = true;
             heldKey = 0;
-            return false;
+            return true;      // the client's 0: ours arrives as an event, and the refused key is not to act in the game either
         }
         var keys = Host.Keys;
         if (!keys.IsKeyRebindable(key))
