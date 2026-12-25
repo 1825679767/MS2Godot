@@ -23,7 +23,10 @@ namespace Ms2Godot.World;
 /// (zero basis), a finished shower puts every instance back. A trigger object drawn as an animated prop (world/FieldProps,
 /// FieldTriggers.UseProps) fades the same way: each of its prop meshes draws with that blended copy as its material override
 /// while the fade runs, a shower shows the prop's node at its start and a finished hider hides it, as SetNodeAlpha walks
-/// the entity's scene graph whatever draws it. The node ticks only while a fade runs.
+/// the entity's scene graph whatever draws it. A mesh whose material has an NiAlphaController of its own is left as it is
+/// (HasAlphaControllerProperty, alphaanimation.cpp:412-424, used at :497: no alpha, no blending set; the same for a node flagged
+/// 0x400, :391-395): it draws with its own material through the whole fade and goes, or stays, with the fade's end.
+/// The node ticks only while a fade runs.
 /// STILL-OPEN: the start gates read property 0xa0b6b179 (set while the entity is out of its instancing) and the
 /// instancing's hidden state (0x23f9860e, HardwareInstancingService); here a hide starts only on a shown mesh and a show
 /// only on a hidden one, so a show of a shown mesh does not fade it in again from 0. The blend mode of a mesh with
@@ -78,7 +81,9 @@ public sealed partial class TriggerFade : Node
     /// <summary>A fading draw: a MultiMesh instance's own copy (<see cref="Draw"/>), or a prop mesh whose material it overrides.</summary>
     sealed class Part
     {
-        public FieldBuilder.FadeDraw Draw; public MultiMeshInstance3D Node; public ShaderMaterial Mat; public ModelMesh Model;
+        public FieldBuilder.FadeDraw Draw; public MultiMeshInstance3D Node; public ModelMesh Model;
+        /// <summary>The blended copy the fade weakens; null: the mesh keeps its own material (<see cref="KeepsAlpha"/>).</summary>
+        public ShaderMaterial Mat;
         public MeshInstance3D Prop; public Material Was;
         public GeometryInstance3D.ShadowCastingSetting WasShadow;
         /// <summary>The copy's transform as last written (one-instance copies are never read back).</summary>
@@ -96,7 +101,7 @@ public sealed partial class TriggerFade : Node
             {
                 Prop.CastShadow = WasShadow;
                 CastChanged?.Invoke(Prop);
-                if (Prop.MaterialOverride == Mat)
+                if (Mat != null && Prop.MaterialOverride == Mat)
                     Prop.MaterialOverride = WasShell && !ModelBuilder.IsFadeShell(Was) ? null : Was;
             }
         }
@@ -160,7 +165,9 @@ public sealed partial class TriggerFade : Node
     {
         Run run = showers.TryGetValue(id, out var a) ? a : hiders.TryGetValue(id, out var b) ? b : null;
         if (run == null) return;
-        foreach (var p in run.Parts) if (p.Model.HasOwnControllers) ModelBuilder.SetStopped(p.Mat, p.Model, t.Stopped);
+        foreach (var p in run.Parts)
+            if (p.Mat != null) { if (p.Model.HasOwnControllers) ModelBuilder.SetStopped(p.Mat, p.Model, t.Stopped); }
+            else if (p.Draw != null) p.Node.Multimesh.Mesh = p.Draw.Mm.Mesh;   // the draw moved to its batch's stopped or running mesh
         SetAlpha(run);
     }
 
@@ -252,6 +259,10 @@ public sealed partial class TriggerFade : Node
         Switch(t, show);
     }
 
+    /// <summary>SetNodeAlpha skips the mesh: its material's alpha is driven by its own controller, or its node is a particle
+    /// system's (alphaanimation.cpp:491, :497).</summary>
+    static bool KeepsAlpha(ModelMesh m) => m.HasAlphaController || (m.Flags & 0x400) != 0;
+
     void Begin(Run run)
     {
         foreach (var d in run.Target.Draws)
@@ -259,9 +270,9 @@ public sealed partial class TriggerFade : Node
             var mesh = d.Mm.Mesh;
             var colour = (ShaderMaterial)mesh.SurfaceGetMaterial(0);
             if (colour.NextPass is ShaderMaterial next && colour.Shader != next.Shader) colour = next;   // a fluid shell's colour pass
-            var mat = ModelBuilder.FadeMaterial(colour, d.Mesh);
-            mat.SetShaderParameter(ShaderParam.FadeVcSwap, false);
-            if (run.Target.Stopped && d.Mesh.HasOwnControllers) ModelBuilder.SetStopped(mat, d.Mesh, true);
+            var mat = KeepsAlpha(d.Mesh) ? null : ModelBuilder.FadeMaterial(colour, d.Mesh);
+            mat?.SetShaderParameter(ShaderParam.FadeVcSwap, false);
+            if (mat != null && run.Target.Stopped && d.Mesh.HasOwnControllers) ModelBuilder.SetStopped(mat, d.Mesh, true);
             Transform3D xf = default;
             foreach (var (mm, i, x) in run.Target.All) if (mm == d.Mm && i == d.Index) { xf = x; break; }
             var one = new MultiMesh { TransformFormat = MultiMesh.TransformFormatEnum.Transform3D, UseColors = true, Mesh = mesh, InstanceCount = 1 };
@@ -294,6 +305,14 @@ public sealed partial class TriggerFade : Node
         if (run.To > 0f) t.Props.SetShown(t.PropEntity, true);
         foreach (var pm in t.Props.MeshesOf(t.PropEntity))
         {
+            // left as it is; hidden with the prop's node at the fade's end, its shadow gone from the start as the others'
+            if (GodotObject.IsInstanceValid(pm.Node) && KeepsAlpha(pm.Mesh))
+            {
+                run.Parts.Add(new Part { Model = pm.Mesh, Prop = pm.Node, WasShadow = pm.Node.CastShadow });
+                pm.Node.CastShadow = GeometryInstance3D.ShadowCastingSetting.Off;
+                CastChanged?.Invoke(pm.Node);
+                continue;
+            }
             if (!GodotObject.IsInstanceValid(pm.Node) || pm.Node.Mesh?.SurfaceGetMaterial(0) is not ShaderMaterial colour) continue;
             if (colour.NextPass is ShaderMaterial next && colour.Shader != next.Shader) colour = next;
             var mat = ModelBuilder.FadeMaterial(colour, pm.Mesh);
@@ -310,7 +329,7 @@ public sealed partial class TriggerFade : Node
 
     static void SetAlpha(Run run)
     {
-        foreach (var p in run.Parts) p.Mat.SetShaderParameter(ShaderParam.FadeAlpha, (run.Target.Stopped ? p.Model.AlphaAtStart : p.Model.MaterialAlpha) * run.Alpha);
+        foreach (var p in run.Parts) p.Mat?.SetShaderParameter(ShaderParam.FadeAlpha, (run.Target.Stopped ? p.Model.AlphaAtStart : p.Model.MaterialAlpha) * run.Alpha);
         foreach (var fx in run.Target.Attached)
             if (fx is Net.EffectInstance ei && GodotObject.IsInstanceValid(ei)) ei.ExternalAlpha = run.Alpha;
     }

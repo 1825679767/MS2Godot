@@ -186,6 +186,7 @@ public partial class TriggerFadeCheck : Node
                 case 2: ShowAndReverse(); break;
                 case 3: ReverseEnd(); break;
                 case 4: ShadowAndEffectFade(); break;
+                case 5: OwnAlphaController(); break;
                 default: Done(); return;
             }
         }
@@ -321,6 +322,62 @@ public partial class TriggerFadeCheck : Node
         tf.Free();
         ei.QueueFree();
         propMesh.QueueFree();
+    }
+
+    /// <summary>
+    /// SetNodeAlpha leaves a mesh whose material has an NiAlphaController alone (alphaanimation.cpp:497): through a hide and a
+    /// show it draws with its own material, no blended copy, beside a mesh without one that fades; it is gone once the hide
+    /// ends and there from the show's start. The same for a prop's meshes.
+    /// </summary>
+    void OwnAlphaController()
+    {
+        var mb = new ModelBuilder(ModelBuilder.SharedSpec(Settings.NifXml), PackSet.Shared(Settings.DataDir));
+        Ms2.Formats.Model.ModelMesh Quad(string name, bool own) => new()
+        {
+            Name = name, FileName = name, MaterialAlpha = 1f, HasAlphaController = own, AlphaFlags = 0xED,
+            Positions = new float[] { -1, 0, -1, 1, 0, -1, 1, 0, 1, -1, 0, 1 }, Normals = new float[] { 0, -1, 0, 0, -1, 0, 0, -1, 0, 0, -1, 0 },
+            Uvs = new float[] { 0, 0, 1, 0, 1, 1, 0, 1 }, Indices = new[] { 0, 1, 2, 0, 2, 3 },
+            Ambient = new float[] { 1, 1, 1 }, Diffuse = new float[] { 1, 1, 1 }, Emissive = new float[] { 0, 0, 0 },
+        };
+        var tf = new TriggerFade();
+        AddChild(tf);
+        var parent = new Node3D();
+        AddChild(parent);
+        var target = new TriggerFade.Target { Shown = true, PropEntity = new FieldEntity { Raw = new XEntity { Id = "own_alpha", Name = "own_alpha" } } };
+        foreach (var m in new[] { Quad("own", true), Quad("plain", false) })
+        {
+            var mm = new MultiMesh { TransformFormat = MultiMesh.TransformFormatEnum.Transform3D, UseColors = true, Mesh = mb.BuildMesh(m, skin: false, instanceColor: true), InstanceCount = 1 };
+            InstanceRows.SetTransform(mm, 0, Transform3D.Identity);
+            target.All.Add((mm, 0, Transform3D.Identity));
+            target.Draws.Add(new FieldBuilder.FadeDraw { Mm = mm, Index = 0, Mesh = m, Parent = parent });
+        }
+        var props = new FieldProps(mb);
+        var pm = Quad("prop", true);
+        var prop = new MeshInstance3D { Mesh = mb.BuildMesh(pm, skin: false, instanceColor: false) };
+        parent.AddChild(prop);
+        ((Dictionary<FieldEntity, List<FieldProps.PropMesh>>)typeof(FieldProps).GetField("meshesOf", BindingFlags.NonPublic | BindingFlags.Instance).GetValue(props))
+            [target.PropEntity] = new List<FieldProps.PropMesh> { new(prop, pm, null) };
+        target.Props = props;
+
+        foreach (bool show in new[] { false, true })
+        {
+            string what = show ? "show" : "hide";
+            tf.FadeEntity(9902, target, show, 1f);
+            tf._Process(0.5);
+            var copies = parent.GetChildren().OfType<MultiMeshInstance3D>().Where(c => !c.IsQueuedForDeletion()).ToList();
+            if (copies.Count != 2) { fails.Add($"own alpha controller, {what}: {copies.Count} copies, want 2"); break; }
+            if (copies[0].MaterialOverride != null) fails.Add($"own alpha controller, {what}: the mesh with its own alpha controller fades");
+            if (copies[1].MaterialOverride is not ShaderMaterial f || Mathf.Abs((float)f.GetShaderParameter(ShaderParam.FadeAlpha) - 0.5f) > 0.01f)
+                fails.Add($"own alpha controller, {what}: the mesh without one is not at half");
+            if (prop.MaterialOverride != null) fails.Add($"own alpha controller, {what}: the prop mesh with its own alpha controller fades");
+            tf._Process(0.6);
+            if (parent.GetChildren().OfType<MultiMeshInstance3D>().Any(c => !c.IsQueuedForDeletion())) fails.Add($"own alpha controller, {what}: copies left at the end");
+            bool drawn = Mathf.Abs(InstanceRows.Transform(target.All[0].Mm, 0).Basis.Determinant()) > 1e-6f;
+            if (drawn != show) fails.Add($"own alpha controller, {what}: drawn {drawn} at the end");
+            if (prop.CastShadow != GeometryInstance3D.ShadowCastingSetting.On || prop.MaterialOverride != null) fails.Add($"own alpha controller, {what}: the prop mesh is not as it was");
+        }
+        tf.Free();
+        parent.QueueFree();
     }
 
     void Done()
