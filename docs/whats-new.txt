@@ -4,15 +4,17 @@
 # Newest version first. A version begins with its date, a second one of the same day has a number behind it: [2026-12-24.2]
 # Every note has its English line and, right below, its Korean one (letters as \uXXXX). Other languages show the English one.
 
-[2026-12-25.5]
-en: The first start after an install is minutes shorter: npcs, bosses and pets now move straight from the game's own files. About 340 MB of saved animation go.
-ko: \uAC8C\uC784\uC744 \uC124\uCE58\uD55C \uB4A4 \uCCAB \uC2E4\uD589\uC758 \uC900\uBE44 \uC2DC\uAC04\uC774 \uBA87 \uBD84 \uC904\uC5C8\uC2B5\uB2C8\uB2E4. NPC, \uBCF4\uC2A4, \uD3AB\uC758 \uB3D9\uC791\uC744 \uAC8C\uC784 \uD30C\uC77C\uC5D0\uC11C \uBC14\uB85C \uC77D\uC5B4 \uC7AC\uC0DD\uD558\uBA70, \uC800\uC7A5\uD574 \uB450\uC5C8\uB358 \uB3D9\uC791 \uD30C\uC77C \uC57D 340MB\uB294 \uC9C0\uC6CC\uC9D1\uB2C8\uB2E4.
+[2026-12-25.6]
 en: Carriages, buses and some other objects in the world are lit like npcs and players, as in the original.
 ko: \uB9C8\uCC28\uB098 \uBC84\uC2A4\uCC98\uB7FC \uD544\uB4DC\uC5D0 \uB193\uC778 \uC77C\uBD80 \uBAA8\uB378\uC774 \uC6D0\uC791\uCC98\uB7FC NPC, \uD50C\uB808\uC774\uC5B4\uC640 \uAC19\uC740 \uBE5B\uC744 \uBC1B\uC2B5\uB2C8\uB2E4.
 en: The glowing parts of outfits, npcs and monsters are as bright as in the original, such as Rudolph's nose, glowing horns and halos.
 ko: \uC758\uC0C1, NPC, \uBAAC\uC2A4\uD130\uC758 \uBE5B\uB098\uB294 \uBD80\uBD84\uC774 \uC6D0\uC791\uB9CC\uD07C \uBC1D\uAC8C \uBCF4\uC785\uB2C8\uB2E4. \uB8E8\uB3CC\uD504\uC758 \uCF54, \uBE5B\uB098\uB294 \uBFD4, \uCC9C\uC0AC \uACE0\uB9AC \uB4F1\uC774 \uADF8\uB807\uC2B5\uB2C8\uB2E4.
 en: Global servers: stat points, leaving your home, the item merge price and trying on shop items follow the rules of the global game.
 ko: \uAE00\uB85C\uBC8C \uC11C\uBC84: \uB2A5\uB825\uCE58 \uD3EC\uC778\uD2B8, \uC9D1\uC5D0\uC11C \uB098\uAC00\uAE30, \uC544\uC774\uD15C \uD569\uC131 \uAC00\uACA9, \uC0C1\uC810 \uBBF8\uB9AC \uC785\uC5B4 \uBCF4\uAE30\uAC00 \uAE00\uB85C\uBC8C \uAC8C\uC784\uC758 \uADDC\uCE59\uC744 \uB530\uB985\uB2C8\uB2E4.
+
+[2026-12-25.5]
+en: The first start after an install is minutes shorter: npcs, bosses and pets now move straight from the game's own files. About 340 MB of saved animation go.
+ko: \uAC8C\uC784\uC744 \uC124\uCE58\uD55C \uB4A4 \uCCAB \uC2E4\uD589\uC758 \uC900\uBE44 \uC2DC\uAC04\uC774 \uBA87 \uBD84 \uC904\uC5C8\uC2B5\uB2C8\uB2E4. NPC, \uBCF4\uC2A4, \uD3AB\uC758 \uB3D9\uC791\uC744 \uAC8C\uC784 \uD30C\uC77C\uC5D0\uC11C \uBC14\uB85C \uC77D\uC5B4 \uC7AC\uC0DD\uD558\uBA70, \uC800\uC7A5\uD574 \uB450\uC5C8\uB358 \uB3D9\uC791 \uD30C\uC77C \uC57D 340MB\uB294 \uC9C0\uC6CC\uC9D1\uB2C8\uB2E4.
 en: The options window is drawn anew and sharp at every interface size. On phones it fills the screen, with the touch settings first and large rows and sliders.
 ko: \uC635\uC158 \uCC3D\uC744 \uC0C8\uB85C \uADF8\uB824 \uBAA8\uB4E0 \uC778\uD130\uD398\uC774\uC2A4 \uD06C\uAE30\uC5D0\uC11C \uC120\uBA85\uD569\uB2C8\uB2E4. \uD734\uB300\uD3F0\uC5D0\uC11C\uB294 \uD654\uBA74 \uC804\uCCB4\uB97C \uC4F0\uBA70, \uD130\uCE58 \uC870\uC791 \uC124\uC815\uC774 \uB9E8 \uC55E\uC5D0 \uB098\uC624\uACE0 \uC904\uACFC \uC2AC\uB77C\uC774\uB354\uAC00 \uC190\uAC00\uB77D\uC5D0 \uB9DE\uAC8C \uD07D\uB2C8\uB2E4.
 en: Options: key changes you did not save no longer stay when a map change closes the window, and the game tells you when it could not save your settings.
