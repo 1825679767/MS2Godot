@@ -31,7 +31,7 @@ public partial class TextCaret : Node2D
     int pos = -1, version = -1, imeVersion;
     int compStart, compEnd, compCaret, clauseStart, clauseEnd;
     string compText;
-    string[] compLines;
+    List<(string Line, int Start)> compLines;
     bool blink, lastBlink, blocked;
     double timer;
     Rect2? box;
@@ -59,6 +59,7 @@ public partial class TextCaret : Node2D
         if (focused != null && (focused.type != "input" || holder == null)) focused = null;
         if (focused != field)
         {
+            field?.EndCompose();
             field = focused;
             if (field != null) ResetBlink(true, true);
             pos = field?.caretIndex ?? -1;
@@ -85,10 +86,11 @@ public partial class TextCaret : Node2D
             if (cv != 0)
             {
                 compText = comp.Compose(field.Text, field.SelBegin, field.SelEnd, out compStart, out compEnd, out compCaret, out clauseStart, out clauseEnd);
-                compLines = compText.Split('\n');
+                compLines = field.Compose(compText, compCaret);
             }
             else
             {
+                if (compLines != null) field.EndCompose();
                 compText = null;
                 compLines = null;
                 compStart = compEnd = compCaret = clauseStart = clauseEnd = 0;
@@ -141,7 +143,7 @@ public partial class TextCaret : Node2D
     }
 
     /// <summary>The cursor box in field units, null when the text rect does not hold it.</summary>
-    Rect2? Box(AsTextField tf, TextNode node, int caretAt, int textLen, string[] composedLines)
+    Rect2? Box(AsTextField tf, TextNode node, int caretAt, int textLen, List<(string Line, int Start)> composedLines)
     {
         var text = new Rect2((float)tf.Box.X + 2, (float)tf.Box.Y + 2, (float)tf.Box.W - 4, (float)tf.Box.H - 4);
         int at = Math.Clamp(caretAt, 0, Math.Max(0, textLen));
@@ -160,7 +162,7 @@ public partial class TextCaret : Node2D
     }
 
     /// <summary>Inline IME composition underline rect for [<paramref name="start"/>, <paramref name="end"/>) in field units.</summary>
-    Rect2? UnderlineRect(AsTextField tf, TextNode node, int start, int end, int textLen, float thickness, string[] composedLines)
+    Rect2? UnderlineRect(AsTextField tf, TextNode node, int start, int end, int textLen, float thickness, List<(string Line, int Start)> composedLines)
     {
         var text = new Rect2((float)tf.Box.X + 2, (float)tf.Box.Y + 2, (float)tf.Box.W - 4, (float)tf.Box.H - 4);
         int a = Math.Clamp(start, 0, Math.Max(0, textLen));
@@ -218,23 +220,19 @@ public partial class TextCaret : Node2D
 
     /// <summary>The cursor's line and x for a field drawn from the runtime's lines (FieldNode): the measured width of the
     /// line's text before the cursor from where FieldNode puts the line.</summary>
-    internal static (int Line, float X) MeasuredCursor(AsTextField tf, int at, Rect2 text, string[] composedLines)
+    internal static (int Line, float X) MeasuredCursor(AsTextField tf, int at, Rect2 text, List<(string Line, int Start)> composedLines)
     {
         var (fittedLines, fit) = tf.Fitted();
-        IReadOnlyList<string> lines = composedLines ?? (IReadOnlyList<string>)fittedLines;
+        int count = composedLines?.Count ?? fittedLines.Count;
         double size = tf.FontSize * fit;
-        int li = 0, start = 0;
-        if (composedLines != null)
-            for (; li < lines.Count - 1 && at > start + lines[li].Length; li++) start += lines[li].Length + 1;
-        else
-        {
-            // the runtime's lines come without the break that ends them: each knows where it starts
-            while (li < lines.Count - 1 && tf.getLineOffset(li + 1) is var next && next >= 0 && next <= at) li++;
-            start = li > 0 ? tf.getLineOffset(li) : 0;
-        }
-        string s = lines.Count > 0 ? lines[li] : "";
+        // the lines come without the break that ends them: each knows where it starts
+        int StartOf(int line) => composedLines != null ? composedLines[line].Start : line > 0 ? tf.getLineOffset(line) : 0;
+        int li = 0;
+        while (li < count - 1 && StartOf(li + 1) is var next && next >= 0 && next <= at) li++;
+        int start = StartOf(li);
+        string s = composedLines != null ? composedLines[li].Line : count > 0 ? fittedLines[li] : "";
         double w = TextMeasure.Width(tf.FontClass, size, s), before = TextMeasure.Width(tf.FontClass, size, s[..Math.Clamp(at - start, 0, s.Length)]);
-        double x = text.Position.X + tf.AlignOffset(w);              // the align and the format's margins, as FieldNode draws the line
+        double x = text.Position.X + tf.AlignOffset(w) - tf.ScrolledX;              // the align and the format's margins, as FieldNode draws the line
         return (li, (float)(x + before));
     }
 
