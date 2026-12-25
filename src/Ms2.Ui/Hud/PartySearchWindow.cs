@@ -187,7 +187,7 @@ public readonly record struct PartyHit(PartySpot Part, int Index = 0)
 
 /// <summary>The party search window drawn without its movie, in the original's layout (symbol UIPartySearchDialog of the player's
 /// file).</summary>
-public sealed class PartySearchWindow : PartySearchState, IDrawnWindow
+public sealed partial class PartySearchWindow : PartySearchState, IDrawnWindow
 {
     public const double Width = 950, Height = 754, BarHeight = 55;
     public const double ListX = 16, ListY = 188, RowWidth = 917.9, RowHeight = 40, RowStep = 42;
@@ -410,6 +410,11 @@ public sealed class PartySearchWindow : PartySearchState, IDrawnWindow
         LetGo();
         MouseMove(x, y);
         if (from.Part == PartySpot.None || hover != from || !Enabled(from)) return;
+        Click(from);
+    }
+
+    void Click(PartyHit from)
+    {
         switch (from.Part)
         {
             case PartySpot.Close: CloseAsked?.Invoke(); break;

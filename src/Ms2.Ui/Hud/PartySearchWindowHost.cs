@@ -6,7 +6,7 @@ namespace Ms2.Ui.Hud;
 /// <summary>The party search window drawn by the engine, on the stage of the dialogs (<see cref="NativeWindowHost"/>). The search is
 /// typed into the runtime's own field; what the window reports reaches <see cref="PartySearchDialogController"/> as the movie's
 /// callbacks do.</summary>
-public sealed class PartySearchWindowHost : NativeWindowHost
+public sealed partial class PartySearchWindowHost : NativeWindowHost
 {
     public readonly PartySearchWindow Window;
     readonly PartySearchDialogController controller;
@@ -69,7 +69,7 @@ public sealed class PartySearchWindowHost : NativeWindowHost
 }
 
 /// <summary>The window a listing is made in, drawn by the engine.</summary>
-public sealed class PartyRegisterWindowHost : NativeWindowHost
+public sealed partial class PartyRegisterWindowHost : NativeWindowHost
 {
     public readonly PartyRegisterWindow Window;
     readonly PartySearchRegisterDialogController controller;

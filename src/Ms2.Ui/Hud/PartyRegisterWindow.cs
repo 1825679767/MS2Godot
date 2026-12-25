@@ -100,7 +100,7 @@ public readonly record struct RegisterHit(RegisterSpot Part, int Index = 0)
 
 /// <summary>The register window drawn without its movie, in the original's layout (symbol UIPartySearchRegisterDialog of the player's
 /// file).</summary>
-public sealed class PartyRegisterWindow : PartyRegisterState, IDrawnWindow
+public sealed partial class PartyRegisterWindow : PartyRegisterState, IDrawnWindow
 {
     public const double Width = 516, Height = 369, BarHeight = 55;
     /// <summary>The open list of member counts under its field, and its rows.</summary>
@@ -260,11 +260,16 @@ public sealed class PartyRegisterWindow : PartyRegisterState, IDrawnWindow
         LetGo();
         MouseMove(x, y);
         if (from.Part == RegisterSpot.None || hover != from || !Enabled(from)) return;
+        Click(from);
+    }
+
+    void Click(RegisterHit from)
+    {
         switch (from.Part)
         {
             case RegisterSpot.Close: CloseAsked?.Invoke(); break;
             case RegisterSpot.Counts: ShowList(!ListOpen); break;
-            case RegisterSpot.CountRow: ShowList(false); PickCount(from.Index); SetHover(HitTest(x, y)); break;
+            case RegisterSpot.CountRow: ShowList(false); PickCount(from.Index); SetHover(HitTest(mouseX, mouseY)); break;
             case RegisterSpot.Check: PickAutoJoin(); break;
             case RegisterSpot.Do: PickDo(); break;
         }
