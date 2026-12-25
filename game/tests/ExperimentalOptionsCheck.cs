@@ -399,6 +399,7 @@ public partial class ExperimentalOptionsDriver : Node
 
     async System.Threading.Tasks.Task<FrontEndOptions> OpenDialog(string where, IExperimentalStore store = null, bool page = true, int scene = 0)
     {
+        Settings.OriginalInventory = true;      // the steps read the original window's own objects
         var o = new FrontEndOptions(assets, scene, store, page);
         AddChild(o);
         o.Open();
@@ -877,6 +878,7 @@ public partial class ExperimentalOptionsDriver : Node
         }
 
         if (!await Until(() => Flow?.Current == GameFlow.State.Login && GetTree().CurrentScene is LoginScene s && s.Controller.Host?.Entity != null, 3000)) { Done("no login scene"); return; }
+        Settings.OriginalInventory = true;      // the steps read the original window's own objects
         int langAt = System.Array.IndexOf(args, "--eo-lang-shots");
         if (langAt >= 0 && langAt + 1 < args.Length)
         {
