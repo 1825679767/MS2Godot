@@ -2558,18 +2558,14 @@ public sealed class ModelBuilder
         // the engine's bAdditive: the mesh's own NiAlphaProperty with dest blend ONE, blending on or not
         // (NiStandardMaterial.cpp:690-692; NifModel reads only the mesh's own properties into AlphaFlags)
         if (m.AlphaFlags >= 0 && m.BlendDst == 0) sm.SetShaderParameter(ShaderParam.HeightFog, false);
-        // MS2StandardMaterial (its alpha-boost name and MS2GlassMaterial) adds the glow map's colour after lighting
-        // (HandleMS2PostLightTextureApplication, ms2standardmaterial.cpp:1542-1555; NiStandardMaterial::HandleGlowMap:
-        // TEXTURE_RGB_APPLY_ADD of the glow rgb), scaled by the GlowModifier attribute when the mesh has one (:252-257,
-        // HandleGlowModifier :1353-1363). The renderer's default NiStandardMaterial (no material name) adds it unscaled
-        // (NiStandardMaterial.cpp:4816-4824).
-        bool standardGlow = active is "MS2StandardMaterial" or "MS2AlphaBoostMaterial" or "MS2GlassMaterial";
-        var glow = (standardGlow || active == null) && m.Textures.TryGetValue("glow", out var gwn) ? Texture(gwn) : null;
+        // the glow map's rgb added after the lighting, by the material the mesh draws with (MeshDye.AddedGlow)
+        float? glowScale = m.AddedGlow();
+        var glow = glowScale != null ? Texture(m.Textures["glow"]) : null;
         sm.SetShaderParameter(ShaderParam.HasGlow, glow != null);
         if (glow != null)
         {
             sm.SetShaderParameter(ShaderParam.GlowTex, glow);
-            sm.SetShaderParameter(ShaderParam.GlowScale, standardGlow ? m.ExtraFloats.GetValueOrDefault("GlowModifier", 1f) : 1f);
+            sm.SetShaderParameter(ShaderParam.GlowScale, glowScale.Value);
         }
         sm.SetShaderParameter(ShaderParam.AlphaTest, m.AlphaTests);
         sm.SetShaderParameter(ShaderParam.AlphaRef, m.AlphaTestRef);
