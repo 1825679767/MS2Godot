@@ -379,6 +379,15 @@ public sealed class ItemEnchantDialogController : UiController, IDragSlotOwner
     {
         bagMoved = false;
         if (!SameItems()) BindEnchantable();
+        if (Book.SelectedUid != 0 && Selected == null)
+        {
+            // sold, moved to the storage or gone: a button that names it would do nothing
+            CloseAskedBoxes();
+            Book.Drop();
+            OnSlotReset();
+            BindIngredients();
+            return;
+        }
         if (Book.Ready && !SameIngredients()) BindIngredients();
         if (Native != null)
         {
@@ -553,7 +562,7 @@ public sealed class ItemEnchantDialogController : UiController, IDragSlotOwner
         Fmt(cur < max ? "s_common_cur_max_ingredient_lack" : cur == max ? "s_common_cur_max_ingredient" : "s_common_cur_max_ingredient_overflow", cur, max);
 
     /// <summary>The fee text of a tag 0x60 ingredient that is short.</summary>
-    public string FeeText(int have, int need) => Fmt("s_itemenchant_fee", (long)(need - have) * FeePerUnit);
+    public string FeeText(int have, int need) => Fmt("s_itemenchant_fee", AchieveTexts.Group((long)(need - have) * FeePerUnit));   // FUN_1409404f0: grouped
 
     /// <summary>The base chance after any active EnchantRate event bonus (FormatEnchantRateText @0x1419c8ce0, uiitemenchantdialog.cpp:1913).</summary>
     float EffectiveBaseChance(Item item, out bool hasEventBonus)
@@ -693,7 +702,7 @@ public sealed class ItemEnchantDialogController : UiController, IDragSlotOwner
             if (!IsGms2 && tag == 0x60 && g.Count > have) fee = (long)(g.Count - have) * FeePerUnit;   // assigned, not summed: the last short row wins (:1618)
             list.Add(new(name, IngredientCountText(have, g.Count)));
         }
-        m.Fee = fee > 0 ? Fmt("s_itemenchant_fee", fee) : "";
+        m.Fee = fee > 0 ? Fmt("s_itemenchant_fee", AchieveTexts.Group(fee)) : "";
         AddEquipIngredient(m);
     }
 

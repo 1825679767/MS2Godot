@@ -161,6 +161,20 @@ public partial class ItemEnchantDialogTests
         Assert.That(r.Sent.OfType<ItemEnchantRequest>().Count(), Is.EqualTo(1), "the new chance was not seen yet");
     }
 
+    [GameData]
+    [Test]
+    public void NativeWindow_AnItemThatIsSoldLeavesThePanel()
+    {
+        var r = new Rig(before: x => { x.Add(5, 3); x.Add(6, 3); }, native: true);
+        r.Book.Select(5);
+        r.Book.Apply(r.Info(5));
+        Ticks(r, 60);
+        r.Inv.Remove(5);
+        r.C.BagChanged();
+        Assert.That((r.N.Window.Phase, r.N.Window.ButtonOn, r.Book.SelectedUid, r.Book.Ready), Is.EqualTo((EnchantPhase.Empty, false, 0L, false)));
+        Assert.That(r.N.Window.Catalysts, Is.Empty);
+    }
+
     public enum Look { Movie, Native, Phone }
 
     static Rig Drawn(Look look, Rig after = null, Action<Rig> before = null) =>

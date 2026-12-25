@@ -497,7 +497,7 @@ public partial class ItemEnchantDialogTests
         // (4 - 1) * 1000 in s_itemenchant_fee: the KMS strings have it, the GMS2 ones do not (its fee text is empty)
         string feeText = r.Model.Tables.Common("s_itemenchant_fee") ?? "";
         Assert.That(Rt.ToString(r.Get(o, "enchantFee")), Is.EqualTo(r.C.FeeText(1, 4)));
-        Assert.That(r.C.FeeText(1, 4), feeText.Length > 0 ? Does.Contain("3000") : Is.Empty, "the price is grouped as every price");
+        Assert.That(r.C.FeeText(1, 4), feeText.Length > 0 ? Does.Contain("3,000") : Is.Empty, "the price is grouped as every price");
         Assert.That(r.Model.ItemSlots.ContainsKey(ItemEnchantDialogController.IngredientPrefix + "0"), Is.True);
         Assert.That(r.Model.ItemSlots.ContainsKey(ItemEnchantDialogController.IngredientPrefix + "1"), Is.True);
         r.C.CountByTag = _ => 9;
