@@ -856,12 +856,12 @@ public partial class PlayerLadderCheck : Node3D
     }
 
     /// <summary>The same cast with no key after TakeDown: the hang timer started at the state's entry (state.cpp:1037) has
-    /// run out by then, so the first Hang frame tests the wall (:1480-1482); 90 over the hang feet is above the column's top,
+    /// run out by then, so the first Hang frame tests the wall (:1480-1482); 90 over the hang feet is just above the column's top,
     /// the ray misses and the climb ends in Idle on that frame.</summary>
     void ClimbCastDownHang()
     {
         pc.Input2 = Vector2.Zero;
-        var feet = EdgeDownAt + new Vector3(30, -55, 2 * MoveConfig.CubeSize);
+        var feet = EdgeDownAt + new Vector3(30, -55, 2 * MoveConfig.CubeSize + 1);
         var target = new Vector3(feet.X, EdgeDownAt.Y - 75 - 28, feet.Z - 91 + 105);
         EdgeCast("climb cast down, no key", feet, 90, target, new Vector3(0, 1, 0));
         if (pc.State != Player.MoveState.Climb) return;

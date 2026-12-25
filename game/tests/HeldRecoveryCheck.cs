@@ -89,7 +89,7 @@ public partial class HeldRecoveryCheck : Node3D
         hold = false;
         pc.GlobalPosition = new Vector3(0, 1, 0);
         pc.ReactIdle();
-        for (int i = 0; i < 60; i++) { Keys(false, false); step(dt); }
+        for (float t = 0; t < 1f; t += dt) { Keys(false, false); step(dt); }   // time for a jump to come down: the idle lets its arc run on
         if (pc.State != Player.MoveState.Idle) { pc.ReactIdle(); Keys(false, false); step(dt); }
     }
 

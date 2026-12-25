@@ -543,10 +543,9 @@ public sealed partial class RemotePc : IRemotePc
     }
 
     /// <summary>onShapeHit (0x140cfade0): a touched shape's entity goes into the report (another controller's touch goes to
-    /// onControllerHit and leaves it).</summary>
+    /// onControllerHit and leaves it: NxController.ShapeHit reports no controller).</summary>
     void NoteHit(GodotObject collider, int shape)
     {
-        if (collider is CharacterBody3D || collider is Node c && c.HasMeta(MoveConfig.ControllerMeta)) return;
         moveShapeHit = true;
         SetHitEntity(collider, shape);
     }
@@ -734,16 +733,8 @@ public sealed partial class RemotePc : IRemotePc
     public bool ClimbMarkerRay(System.Numerics.Vector3 from, bool up, out float velocityZ, out float dist)
     {
         velocityZ = dist = 0f;
-        if (Platforms == null || !Body.IsInsideTree()) return false;
-        var w = WorldOf(from);
-        var to = w + (up ? Vector3.Up : Vector3.Down) * 50f;
-        if (rayQ.Nearest(Body.GetWorld3D().DirectSpaceState, w, to, Body.GetRid(), ClimbProbe.GroupsOn(OnSurvivalField)) is not { } h) return false;
-        var collider = GodotObject.InstanceFromId(h.ColliderId);
-        if (!ColliderTags.Owner(collider, h.Shape, out ulong id, out int sub) || (id == hitOwner && sub == hitSub)) return false;
-        var marker = Platforms.Find(ColliderTags.Of(collider, h.Shape).Breakable);
-        if (marker == null) return false;
-        velocityZ = (float)marker.Velocity.Z;
-        dist = w.DistanceTo(h.Position);
+        if (ClimbProbe.MarkerRay(rayQ, Body, WorldOf(from), up, OnSurvivalField, Platforms, hitOwner, hitSub) is not { } m) return false;
+        (velocityZ, dist) = m;
         return true;
     }
 

@@ -138,6 +138,7 @@ public partial class Player : IHitBody, IPushBody
         CancelSkillSequence();
         StopInteractAnim();
         Enter(MoveState.Hit);
+        hitOver = false;
         hit.Enter(data, gameTime, FieldPosition.Z);
         if (hit.Lifts)
         {
@@ -149,6 +150,20 @@ public partial class Player : IHitBody, IPushBody
         hitDraw ??= () => hitRand.Next(0x8000);
         string seq = hit.PickSequence(Anims?.RandomName(Act.Hit, WeaponPrefix, hitDraw), hasSequence);
         PlayHitSequence(seq, true, hit.Speed);
+    }
+
+    /// <summary>Three frames of the original's 60 a second: a hit's sequence starts in the frame after the one that asked for it, its end
+    /// comes a frame later as every end does (<see cref="MoveConfig.LadderCycleGap"/>), and the state reads it in the one after that.</summary>
+    const float HitGap = 3f / FrameRate.Reference - 1e-4f;
+    // the end time is reached: StateHit::vfunc_3 (statehit.cpp:116-130) moves the body once more and then leaves
+    bool hitOver;
+
+    /// <summary>StateHit::vfunc_3 after the move.</summary>
+    void HitAfterMove()
+    {
+        if (!hitOver) return;
+        hitOver = false;
+        Enter(MoveState.Idle);
     }
 
     /// <summary>
@@ -165,11 +180,12 @@ public partial class Player : IHitBody, IPushBody
         if (key == null) { hit.Played(gameTime, -1, 0, false, 0); return; }
         // the same sequence asked again without restart plays on (Damg_C over itself): its end key stays where it was
         bool playsOn = !restart && key == CurrentAnim && Anim.IsPlaying();
-        PlaySequence(key, speed, restart);
+        PlaySequence(key, speed, restart, forced: restart);   // bForce (statehit.cpp:106, :171): no blend; Damg_C has none and blends
         if (playsOn) return;
         // the end key runs from the clip's start, after a blend's held start frame (PlaySequence's blendHold)
         var cycle = KeyCycle(key);
-        hit.Played(gameTime + Math.Max(blendHold, 0), cycle.EndKey, cycle.Length, cycle.Loops, speed);
+        // and the original starts it in the frame after the one that asked for it (NiActorManager::Update)
+        hit.Played(gameTime + HitGap + Math.Max(blendHold, 0), cycle.EndKey, cycle.Length, cycle.Loops, speed);
     }
 
     /// <summary>PC::vfunc_59(1) from the hit reaction (pc.cpp:946-950): a push the PC does not react to, or a skill hit in
@@ -207,7 +223,7 @@ public partial class Player : IHitBody, IPushBody
             if (end == HitStep.ReplayFly) PlayHitSequence(hitPlaying, true, 1f);   // PlayAnimation("Jump_FlyDamg_A", 1.0f, true): not the data's speed
         }
         var step = hit.Update(gameTime);
-        if (step == HitStep.Idle) { Enter(MoveState.Idle); return; }
+        if (step == HitStep.Idle) { hitOver = true; return; }
         if (step == HitStep.Down && hitPlaying != StateHitTimeline.DownSequence)
         {
             // PlayAnimation("Damg_C", 1, false): the speed is 1, not the data's; a body without it stays in the state

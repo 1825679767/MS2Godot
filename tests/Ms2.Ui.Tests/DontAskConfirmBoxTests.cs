@@ -465,6 +465,6 @@ public class DontAskConfirmBoxTests
         string superChat = File.ReadAllText(Path.Combine(dir.FullName, "game", "ui", "HudScene.SelectSuperWorldChat.cs"));
         Assert.That(superChat, Does.Contain("ChatLog.RegionJp = () => GameOptions.RegionIndex == 1"));
         Assert.That(superChat, Does.Contain("ChatLog.Community = () => GameOptions.AccountCommunity"));
-        Assert.That(superChat, Does.Contain("ChatLog.SaveCommunity = GameOptions.Save"));
+        Assert.That(superChat, Does.Contain("ChatLog.SaveCommunity = () => GameOptions.Save()"));
     }
 }

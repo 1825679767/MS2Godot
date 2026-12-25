@@ -266,7 +266,8 @@ public partial class Player : CharacterBody3D
     bool snapDown;                        // ours: this frame's first move may stick to the ground below (Settings.GroundSnap)
     bool moveShapeHit;                    // GameObjectControllerHitReport m_bHit: ClearHit before the move, set by onShapeHit
     float fallStartY = float.NaN;         // PCBase m_posC10
-    Vector2 prevInput, prevRawInput;
+    Vector2 prevInput, prevRawInput;      // the direction the last step moved by; the last keys DiagonalHold compared
+    Vector2 prevKeys;                     // the keys of the last step, held or not: a key's press is its change from here
     bool wallHit;                         // PCBase m_unk_c68: a side hit in the air while descending
     bool prevJump;
     float diagHold;
@@ -297,6 +298,7 @@ public partial class Player : CharacterBody3D
     Ladder lsub;
     Climbables.Climb ladder;
     bool upFlip, downFlip, stepRunning, stepBegan;
+    float cycleT, cycleLen;   // the climb cycle's time, and when the next may start
     float stepT, stepDur, stepPrevRatio;
     Vector3 la, lb, lc;
     float lt, ldur;
@@ -608,9 +610,14 @@ public partial class Player : CharacterBody3D
         if (ServerStateHold?.Invoke() == true) { Input2 = Vector2.Zero; MouseInput = Vector2.Zero; JumpHeld = false; CrawlHeld = false; }
         var rawInput = Input2 != Vector2.Zero ? Input2 : MouseInput;
         if (confused) rawInput = -rawInput;
-        var input = DiagonalHold(rawInput, dt);
+        // the held diagonal is FUN_141683900's, which the walk, the swim and the other moves on the ground read; StateIdle,
+        // StateJump, StateFall and StateLand take GetMoveDirection, the keys as they are (stateidle.cpp:235, statejump.cpp:222,
+        // statefall.cpp:170, stateland.cpp:115)
+        var held = DiagonalHold(rawInput, dt);
+        var input = State is MoveState.Idle or MoveState.Jump or MoveState.Fall or MoveState.Land ? rawInput : held;
         bool jumpPressed = JumpHeld && !prevJump;
-        bool upPressed = input.Y > 0 && prevInput.Y <= 0, downPressed = input.Y < 0 && prevInput.Y >= 0;
+        // a pressed key is the key's own edge (IsActionKeyPressed), not one of the held diagonal
+        bool upPressed = rawInput.Y > 0 && prevKeys.Y <= 0, downPressed = rawInput.Y < 0 && prevKeys.Y >= 0;
         // Responsive rope (Settings.ResponsiveRope, off = the client): a held Up key takes a rope where the client wants a
         // fresh press. The reach test stays FindRope's; after a rope the latch waits for Up to be let go, so jumping off
         // a rope with Up held never takes it again
@@ -618,9 +625,10 @@ public partial class Player : CharacterBody3D
         else if (input.Y <= 0) ropeUpLatch = false;
         bool ropeHeld = input.Y > 0 && !upPressed && !ropeUpLatch && Mount == null && Settings.ResponsiveRope;
         // Unk_PCMove::GetPressedMoveDirection: only the axes whose key went down this frame
-        var pressedInput = new Vector2(input.X != prevInput.X ? input.X : 0, input.Y != prevInput.Y ? input.Y : 0);
+        var pressedInput = new Vector2(rawInput.X != prevKeys.X ? rawInput.X : 0, rawInput.Y != prevKeys.Y ? rawInput.Y : 0);
         prevJump = JumpHeld;
         prevInput = input;
+        prevKeys = rawInput;
         var dir = WorldDir(input);
         // GameObject m_pos98: each state stores its move buffer's GetMoveDirection (stateidle.cpp:235, statejump.cpp:222,
         // statefall.cpp:170), the camera-relative input (unit_141682f80.cpp:313-335: x +1 left, y +1 forward), not the world move
@@ -655,10 +663,12 @@ public partial class Player : CharacterBody3D
         if (waterRideOffDue) RideOffOnWater();
         if (Mount != null) { UpdateRunEffects(hasInput); UpdateRunXSubs(); }
 
+        var stateBefore = State;
         switch (State)
         {
             case MoveState.Idle:
-                kVel = Vector3.Zero;
+                // m_kVelocity stays (StateIdle::vfunc_3 passes a zero move, stateidle.cpp:194-199; only StopJump, the touch of
+                // the ground, clears it): a walk let go past an edge falls straight for 100 ms, then drifts on in StateFall
                 IdleTick();     // StateIdle::vfunc_8's subs and UpdateIdleTimers (stateidle.cpp:222-292)
                 // StateInteraction::vfunc_8 (@0x1417d18c0, stateinteractdata.cpp:353-402): polls move input and
                 // sequence skills only, never SwingJump, Ladder/Rope, Jump (0x493e1), or Crawl (0x493e5)
@@ -738,10 +748,13 @@ public partial class Player : CharacterBody3D
                 // standing jump steers at 1 m/s. m_pos98 is the move buffer's direction StateJump::vfunc_8 stored last frame
                 // (:217-222): MyPC::vfunc_53 runs the state's vfunc_3 (PCBase::vfunc_53 -> CStateManager::Update,
                 // statemanager.cpp:224-231) before its vfunc_8 (mypc.cpp:2941-2966), so a key pressed mid-jump turns the drift
-                // one frame later. The own cast enters StateSkill in that vfunc_8, after this frame's steer; on our side it
-                // comes before the step, so the cast's first frame still steers, and the skill frames after it do not
+                // one frame later. Here the frame's keys come before its move and the jump rises in the frame that starts it, one
+                // frame before the client's, so the drift takes this frame's direction: the same path from the same keys. The own
+                // cast enters StateSkill in that vfunc_8, after this frame's steer; on our side it comes before the step, so the
+                // cast's first frame still steers by the last direction, and the skill frames after it do not
                 // (StateSkill::vfunc_3 sets no velocity, stateskill.cpp:605-629)
-                var steer = skill && skillHeldLastFrame ? Vector3.Zero : WorldDir(new Vector2(-lastMoveDir.X, lastMoveDir.Y));
+                var steerInput = skill ? lastMoveDir : moveDir;
+                var steer = skill && skillHeldLastFrame ? Vector3.Zero : WorldDir(new Vector2(-steerInput.X, steerInput.Y));
                 if (steer != Vector3.Zero)
                 {
                     if (!jumpHadInput && jumpFirstSteer) { jumpFirstSteer = false; baseSpeed = MoveConfig.AirSteerSpeed; }
@@ -813,15 +826,16 @@ public partial class Player : CharacterBody3D
                     // (TryUseChairOrBed(nSide, 0xbadf0a13): StateLadder sub 0x2a, or 0x30 for side 2); a rope there alone lands
                     if (!skill && grounded && Climbs != null && TryLadder(FallTouchSide)) break;
                 }
-                if (grounded) Enter(MoveState.Land);
-                break;
+                if (!grounded) break;
+                // StateFall::vfunc_9 enters the land in the frame that touches down, and StateLand::vfunc_8 reads that frame's keys
+                Enter(MoveState.Land);
+                goto case MoveState.Land;
 
             case MoveState.Crawl:
                 CrawlUpdate(dir, hasInput);
                 break;
 
             case MoveState.Land:
-                kVel = Vector3.Zero;
                 if (OnWater) { Enter(MoveState.Idle); break; }
                 if (hasInput) { Enter(MoveState.Walk); break; }
                 if (grounded && JumpHeld) { StartJump(dir, hasInput, 0x25); break; }
@@ -936,6 +950,14 @@ public partial class Player : CharacterBody3D
                 WaitingSelectUpdate();
                 break;
         }
+        // The client moves a state in the frame after the one whose keys entered it (vfunc_3 before vfunc_8), and once more in the
+        // frame whose keys leave it: a walk of n key frames is n moves. Here the keys come before the move, so the walk (and the
+        // swim) moves in the frame that enters it; without this each walk start and each landing with a key held lost a move
+        if (hasInput && State != stateBefore && State is (MoveState.Walk or MoveState.Swim))
+        {
+            baseSpeed = Mount != null ? RideSpeed() : State == MoveState.Swim ? MoveConfig.SwimSpeed : WalkMode ? MoveConfig.WalkSpeed : MoveConfig.RunSpeed;
+            kVel = dir * RatedSpeed(baseSpeed);
+        }
         prevRawInput = rawInput;
         skillHeldLastFrame = skill;
 
@@ -943,6 +965,7 @@ public partial class Player : CharacterBody3D
         if (skill && SkillWaterExit()) skill = false;
         // a cast attached to an actor (a hold attack) stands on the actor's node instead of moving (StateSkill::FUN_1417efbe0)
         if (skill && SkillAttachPlace()) wallHit = false;
+        else if (!skill && DashStands) { wallHit = false; DashAfterMove(GlobalPosition, dt); }
         // the couple state places the body itself (SyncWithPartner) and stands still otherwise; the follow npc state stands where its npc is;
         // StateObserver (0x3f) moves the owner position via StateObserverController.FollowTarget without physics integration
         else if (State is not (MoveState.Ladder or MoveState.Rope or MoveState.Climb or MoveState.Revival or MoveState.Hold or MoveState.TriggerEmotion or MoveState.CoupleEmotion
@@ -958,6 +981,7 @@ public partial class Player : CharacterBody3D
             // a moveType 2 / 3 skill's input move is a second vfunc_68 (stateskill.cpp:2866-2874, bNoVelocity 0)
             if (skill && skillInputMoves) IntegrateStep(dt, skillInputStep, SkillIgnoreGroups, inputPass: true);
             if (State == MoveState.Dash) DashAfterMove(before, dt);
+            else if (State == MoveState.Hit) HitAfterMove();
             else if (glideMoves) GlideAfterMove();
         }
         else wallHit = false;
@@ -1012,7 +1036,14 @@ public partial class Player : CharacterBody3D
         if ((old == MoveState.Jump && s is not (MoveState.Fall or MoveState.Land)) || (old == MoveState.Fall && s != MoveState.Land))
             fallStartY = float.NaN;
         // StateJump::vfunc_5 (statejump.cpp:157: SendStateChange(1, 6)); the load's entry sends nothing (LoadEnter)
-        if (old == MoveState.Jump) { jumping = false; baseSpeed = jumpSavedSpeed; if (!loadEntry) StateChangeOut?.Invoke(1, 6, new Vector3(GlobalPosition.X, -GlobalPosition.Z, GlobalPosition.Y)); }
+        // It does not stop the jump (:148-160): the ladder, rope, climb, dash, glide, hold and grab states do as they are entered
+        // (StopJump), a lift that starts, a placement and a landing. Every other state goes on along the jump's arc, straight up or
+        // down: a body hit, killed or put to idle in the air, and one a cut scene held there, once that ends. Cut here, the fall
+        // would start with the time since the take-off and throw the body down
+        if (old == MoveState.Jump) { baseSpeed = jumpSavedSpeed; if (!loadEntry) StateChangeOut?.Invoke(1, 6, new Vector3(GlobalPosition.X, -GlobalPosition.Z, GlobalPosition.Y)); }
+        // StateWalk::vfunc_5 (statewalk.cpp:157-163; the swim's, stateswim.cpp:132-138): the running speed again, so a jump or a fall out
+        // of a slow walk drifts as one out of a run, and one off a sprinting mount by its plain run speed
+        if (old is MoveState.Walk or MoveState.Swim && s != old) baseSpeed = Mount != null ? Mount.Data.RunSpeed * 100f : MoveConfig.RunSpeed;
         if (old == MoveState.Ladder) { ladder = null; ClearHitReport(); }   // StateLadder::vfunc_5 clears the hit report
         if (old == MoveState.Rope) rope = null;
         if (old == MoveState.Dash && s != MoveState.Dash) DashExit();
@@ -1134,8 +1165,7 @@ public partial class Player : CharacterBody3D
     void NoteHit(GodotObject collider, int shape)
     {
         // onShapeHit (0x140cfade0) sets the entity of a touched shape, or clears it when the shape has no entity; a touched
-        // controller goes to onControllerHit (0x140cfaec0), which only keeps the other controller
-        if (collider is CharacterBody3D || collider is Node c && c.HasMeta(MoveConfig.ControllerMeta)) return;
+        // controller goes to onControllerHit (0x140cfaec0), which only keeps the other controller (NxController.ShapeHit reports none)
         moveShapeHit = true;
         SetHitEntity(collider, shape);
     }
@@ -1251,6 +1281,9 @@ public partial class Player : CharacterBody3D
         // a moveType 2 / 3 skill's second vfunc_68 (:2866-2874, inputPass) runs the controller step a second time, as the client's
         bool skillCast = SkillSequencePlaying();
         if (skillCast && skillMotion.NoMove) { Velocity = Vector3.Zero; return; }
+        // a push after the last frame's state (Push.Tick, a controller move without a time of its own) took the body off its
+        // ground and started the fall timer (:287-288): it has run for this frame by now
+        if (!inputPass && fallTimerRunning && airTime == 0f) airTime = dt;
         if (skillCast && !jumping) { v.X = 0; v.Z = 0; }
         bool skillNoVelocity = skillCast && !inputPass && skillMotion.NoVelocity;
         var push = ForcePush(dt, out bool lifted, out bool pushed);
@@ -1327,8 +1360,10 @@ public partial class Player : CharacterBody3D
             else syncPushed = true;
         }
 
-        // m_unk_c68 is taken from the first move's flags, before the world box's slide (pcbase.cpp:1835-1840 vs 1844-1862)
-        wallHit = (firstHit & NxController.Hit.Sides) != 0 && (firstHit & NxController.Hit.Down) == 0 && v.Y < 0;
+        // m_unk_c68 is taken from the first move's flags, before the world box's slide (pcbase.cpp:1835-1840 vs 1844-1862);
+        // FUN_1412412b0: a jump counts from its apex on, though that frame's own step may still go up, a fall while it falls
+        wallHit = (firstHit & NxController.Hit.Sides) != 0 && (firstHit & NxController.Hit.Down) == 0
+                  && (jumping ? JumpCurveTime >= jumpApex - 1e-5f : v.Y < 0);
         if ((nxHit & NxController.Hit.Up) != 0 && jumping && JumpCurveTime < jumpApex && !nx.UpHitController)
         {
             // the controller stays under the ceiling until the jump curve comes back down (the client's StateJump has no
@@ -1456,12 +1491,17 @@ public partial class Player : CharacterBody3D
         else fallTimerRunning = true;                                               // :287-288, StartInfinite if not running
         if (stop)
         {
-            // StopJump (@0x141240730): the jump ends and the fall timer is reset (StateJump then goes to StateLand)
+            // StopJump (@0x141240730): the jump ends, m_kVelocity and the fall timer are cleared (StateJump then goes to StateLand)
+            kVel = Vector3.Zero;
             airTime = 0;
             fallTimerRunning = false;
             if (lift.Falling) EndLift();                                            // :245-246, 269-270, 281-282
             // (the climb's moves leave the jump and the state to the climb states)
-            if (dt > 0 && jumping && jumpTime > dt) { jumping = false; Enter(MoveState.Land); }   // StateJump::vfunc_3: vfunc_59(4)
+            if (dt > 0 && jumping && jumpTime > dt)
+            {
+                jumping = false;
+                if (State == MoveState.Jump) Enter(MoveState.Land);                 // StateJump::vfunc_3: vfunc_59(4); a hit in the air stays the hit
+            }
         }
         else if (fallTimerRunning) airTime += dt;
     }
@@ -1553,6 +1593,19 @@ public partial class Player : CharacterBody3D
         return r <= 0.5f ? la + (lb - la) * (r * 2f) : lb + (lc - lb) * ((r - 0.5f) * 2f);
     }
 
+    float endedT;   // how long the playing sequence has been over
+
+    /// <summary>EndOfSequence reaching the state: two of the original's frames after our player has stopped, one for the sequence that
+    /// started a frame after it was asked for and one for the end that is seen in the frame after it (<see cref="MoveConfig.LadderCycleGap"/>).
+    /// Asked on every frame of a state that waits for its sequence.</summary>
+    bool SequenceEnded(float dt)
+    {
+        if (Anim.IsPlaying()) { endedT = 0; return false; }
+        bool ended = endedT >= MoveConfig.LadderCycleGap - 1e-4f;
+        endedT = ended ? 0 : endedT + dt;
+        return ended;
+    }
+
     /// <summary>
     /// StateLadder::UpdateClimb (@0x1417d8c00, stateladder.cpp:370-386), read on every update whatever the sub state: the
     /// ladder's Climbable flag (0x4df0c0de), which a rope / ladder trigger event can clear mid-climb (world/FieldTriggers).
@@ -1594,19 +1647,29 @@ public partial class Player : CharacterBody3D
                 return;
             }
             case Ladder.DownLand:
-                if (!Anim.IsPlaying()) Enter(MoveState.Idle);
+                if (SequenceEnded(dt)) Enter(MoveState.Idle);
                 return;
         }
 
-        // EndOfSequence of a climb cycle: the other hand next time; the next cycle starts at once while the key is held
-        if (lsub is Ladder.Up or Ladder.Down && !stepRunning && stepBegan && !Anim.IsPlaying())
+        // the step's 200 ms are over: with its key held the cycle plays to its end (EndOfSequence, stateladder.cpp:321-343), then
+        // the other hand's starts; released or turned round, the state is idle at once (vfunc_3, stateladder.cpp:226-239)
+        float over = 0;
+        if (lsub is Ladder.Up or Ladder.Down && !stepRunning && stepBegan)
         {
-            if (lsub == Ladder.Up) upFlip = !upFlip; else downFlip = !downFlip;
-            lsub = Ladder.Idle;
+            if (lsub == Ladder.Up ? rawInput.Y <= 0 : rawInput.Y >= 0) lsub = Ladder.Idle;
+            else if (cycleT >= cycleLen - 1e-4f)
+            {
+                if (lsub == Ladder.Up) upFlip = !upFlip; else downFlip = !downFlip;
+                lsub = Ladder.Idle;
+                over = Mathf.Min(cycleT - cycleLen, dt);
+            }
         }
-        // StateLadder::vfunc_3: a climb cycle per up / down key; 75 units over 200 ms from the sequence's "begin" key
+        // StateLadder::vfunc_3: a climb cycle per up / down key; 75 units over 200 ms from the sequence's "begin" key. The idle
+        // comes in through a blend first (0.1 s), which NiActorManager::Update plays to its end before the next sequence starts
+        // (NiActorManager.cpp:452-775): the hands rest that long after the take and after a step let go
         if (lsub == Ladder.Idle)
         {
+            if (blendHold >= 0) return;
             if (rawInput.Y > 0)
             {
                 // vfunc_3 sets 0x2b (stateladder.cpp:236-237) and UpdateClimb puts 0x2a back in the same update when the top
@@ -1618,7 +1681,10 @@ public partial class Player : CharacterBody3D
             else if (rawInput.Y < 0) { lsub = Ladder.Down; stepRunning = false; stepBegan = false; }
             else return;
             PlayAct(lsub == Ladder.Up ? (upFlip ? Act.LadderLUp : Act.LadderRUp) : (downFlip ? Act.LadderLDown : Act.LadderRDown), restart: true);
+            cycleT = over;
+            cycleLen = Mathf.Max(blendHold, 0) + (Anim.IsPlaying() ? (float)Anim.CurrentAnimationLength : MoveConfig.LadderStepTime) + MoveConfig.LadderCycleGap;
         }
+        cycleT += dt;
 
         float rate = 1f;
         if (!stepBegan)
@@ -1627,7 +1693,7 @@ public partial class Player : CharacterBody3D
             if (begin < 0 || Anim.CurrentAnimationPosition >= begin)
             {
                 stepBegan = stepRunning = true;
-                stepT = 0;
+                stepT = over;
                 stepPrevRatio = 0;
                 stepDur = MoveConfig.LadderStepTime / rate;
             }

@@ -62,8 +62,10 @@ public class OwnTranslationTests
     [Test]
     public void EveryPhoneAndGamepadTextIsThereInKorean()
     {
-        string[] windows = { "$s_ms2godot_bag_", "$s_ms2godot_shop_", "$s_ms2godot_market_", "$s_ms2godot_skill_", "$s_ms2godot_pad_", "$s_ms2godot_trade_", "$s_ms2godot_party_", "$s_ms2godot_guild_", "$s_ms2godot_mail_wait", "$s_ms2godot_mail_first_page", "$s_ms2godot_mail_last_page", SetupTexts.Prefix };
-        var english = GameStrings.OwnFlashText.Where(r => windows.Any(w => r.Key.StartsWith(w, StringComparison.Ordinal))).ToList();
+        string[] windows = { "$s_ms2godot_bag_", "$s_ms2godot_shop_", "$s_ms2godot_market_", "$s_ms2godot_skill_", "$s_ms2godot_pad_", "$s_ms2godot_trade_", "$s_ms2godot_party_", "$s_ms2godot_guild_", "$s_ms2godot_mail_", "$s_ms2godot_map_",
+            "$s_ms2godot_touch_", "$s_ms2godot_scale_", "$s_ms2godot_community_", "$s_ms2godot_quest_", "$s_ms2godot_guide_", "$s_ms2godot_option", SetupTexts.Prefix };
+        // the button that opens the Accessibility page has that page's name, which is English everywhere
+        var english = GameStrings.OwnFlashText.Where(r => r.Key != "$s_ms2godot_option_go_there" && windows.Any(w => r.Key.StartsWith(w, StringComparison.Ordinal))).ToList();
         Assert.That(OwnKoreanText.Rows.Keys, Is.EquivalentTo(english.Select(r => r.Key)));
         static string Places(string s) => string.Join(" ", System.Text.RegularExpressions.Regex.Matches(s, @"\{\d\}").Select(m => m.Value).Order());
         foreach (var (key, text) in english)
@@ -78,9 +80,9 @@ public class OwnTranslationTests
     {
         const string Line = "Reading the UI movies", Key = SetupTexts.Prefix + "movies";
         Assert.That(SetupTexts.Shown(Line, OwnKoreanText.Rows), Is.EqualTo(OwnKoreanText.Rows[Key]).And.Not.EqualTo(Line));
-        Assert.That(SetupTexts.Shown(Line, OwnChineseText.Rows), Is.EqualTo(OwnChineseText.Rows[Key]).And.Not.EqualTo(Line));
+        Assert.That(SetupTexts.Shown(Line, OwnPhoneText.Languages["cn"]), Is.EqualTo(OwnPhoneText.Languages["cn"][Key]).And.Not.EqualTo(Line));
         Assert.That(SetupTexts.Shown(Line, null), Is.EqualTo(Line), "the table is not read yet");
-        Assert.That(SetupTexts.Shown("Another step", OwnChineseText.Rows), Is.EqualTo("Another step"));
+        Assert.That(SetupTexts.Shown("Another step", OwnPhoneText.Languages["cn"]), Is.EqualTo("Another step"));
     }
 
     /// <summary>A step whose English line was changed at one side only would be shown in English again.</summary>
@@ -93,19 +95,22 @@ public class OwnTranslationTests
         var named = new System.Collections.Generic.HashSet<string>();
         foreach (string file in new[] { "game/scripts/SetupScreen.cs", "game/scripts/DataCache.cs", "game/scripts/PipelineWarmup.cs", "src/Ms2.UiGen/UiGenerator.cs" })
             foreach (System.Text.RegularExpressions.Match m in System.Text.RegularExpressions.Regex.Matches(File.ReadAllText(Path.Combine(root, file)),
-                @"(?:progress\??(?:\.Invoke)?\(|uiPhase = |(?:Building|Label|Field|Frames)Text = |(?:layout|atlas)Phase = )""([^""]+)"""))
+                @"(?:progress\??(?:\.Invoke)?\(|uiPhase = |(?:Building|Label|Opening|Field|Frames)Text = |(?:layout|atlas)Phase = )""([^""]+)"""))
                 named.Add(m.Groups[1].Value);
         var keys = GameStrings.OwnFlashText.Where(r => r.Key.StartsWith(SetupTexts.Prefix, StringComparison.Ordinal)).ToList();
         Assert.That(named, Is.EquivalentTo(keys.Select(r => r.Value)));
-        foreach (var (key, _) in keys) Assert.That(OwnChineseText.Rows.ContainsKey(key) && OwnKoreanText.Rows.ContainsKey(key), key);
+        foreach (var (key, _) in keys) Assert.That(OwnKoreanText.Rows.ContainsKey(key) && OwnPhoneText.Languages.Values.All(rows => rows.ContainsKey(key)), key);
     }
 
     [Test]
-    public void TheTradePagesOfAPhoneAndTheGamepadHaveTheirTextsInEveryLanguage()
+    public void ThePagesOfAPhoneAndTheGamepadHaveTheirTextsInEveryLanguage()
     {
         string[] folders = Enumerable.Range(0, 8).Select(GameOptionLocale.StringDirectory).Distinct().Where(f => f != "kr" && f != "en").ToArray();
         Assert.That(OwnPhoneText.Languages.Keys, Is.EquivalentTo(folders));
-        var english = GameStrings.OwnFlashText.Where(r => r.Key.StartsWith("$s_ms2godot_shop_") || r.Key.StartsWith("$s_ms2godot_market_") || r.Key.StartsWith("$s_ms2godot_touch_") || r.Key.StartsWith("$s_ms2godot_pad_") || r.Key.StartsWith("$s_ms2godot_guild_") || r.Key is "$s_ms2godot_bag_more" or "$s_ms2godot_mail_wait" or "$s_ms2godot_mail_first_page" or "$s_ms2godot_mail_last_page").ToList();
+        string[] windows = { "$s_ms2godot_shop_", "$s_ms2godot_market_", "$s_ms2godot_touch_", "$s_ms2godot_pad_", "$s_ms2godot_trade_", "$s_ms2godot_party_", "$s_ms2godot_guild_", "$s_ms2godot_mail_", "$s_ms2godot_map_", "$s_ms2godot_scale_",
+            SetupTexts.Prefix, "$s_ms2godot_bag_more", "$s_ms2godot_option" };
+        string[] single = { "$s_ms2godot_bag_not_now", "$s_ms2godot_skill_not_now", "$s_ms2godot_community_more", "$s_ms2godot_quest_track" };
+        var english = GameStrings.OwnFlashText.Where(r => single.Contains(r.Key) || windows.Any(w => r.Key.StartsWith(w, StringComparison.Ordinal))).ToList();
         static string Places(string s) => string.Join(" ", System.Text.RegularExpressions.Regex.Matches(s, @"\{\d\}").Select(m => m.Value).Order());
         foreach (var (folder, rows) in OwnPhoneText.Languages)
         {

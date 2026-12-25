@@ -66,6 +66,7 @@ public partial class SettingsFileCheck : Node
             CheckDamaged("NUL bytes", Whole.Replace("[combat]", "x=\"\0\0\0\n[combat]"));
             CheckNulOnly();
             CheckUnreadable();
+            CheckReadOnlyFolder();
             CheckEveryWriter();
         }
         catch (Exception e)
@@ -147,6 +148,30 @@ public partial class SettingsFileCheck : Node
         finally { File.SetUnixFileMode(File_, UnixFileMode.UserRead | UnixFileMode.UserWrite); }
         ExpectValue("unreadable", "paths", "data", "/games/data");
         ExpectValue("unreadable", "ui", "talk_fast", "true");
+    }
+
+    /// <summary>A folder that takes no file (read-only, a full disk): the file stays as it was, and the failure is counted, which is what the
+    /// options window tells of.</summary>
+    void CheckReadOnlyFolder()
+    {
+        if (OperatingSystem.IsWindows()) return;
+        Put(Whole);
+        string folder = Path.GetDirectoryName(File_);
+        var mode = File.GetUnixFileMode(folder);
+        int failed = SettingsFile.FailedWrites;
+        bool blocked, told;
+        File.SetUnixFileMode(folder, UnixFileMode.UserRead | UnixFileMode.UserExecute);
+        try
+        {
+            try { string probe = Path.Combine(folder, "probe"); File.WriteAllText(probe, ""); File.Delete(probe); blocked = false; }
+            catch (UnauthorizedAccessException) { blocked = true; }
+            told = Settings.SavePadDefault(true) != Error.Ok;
+        }
+        finally { File.SetUnixFileMode(folder, mode); }
+        if (!blocked) return;
+        Expect(told && SettingsFile.FailedWrites == failed + 1, $"read-only folder: the save reports {told}, {SettingsFile.FailedWrites - failed} failures are counted");
+        ExpectValue("read-only folder", "paths", "data", "/games/data");
+        ExpectValue("read-only folder", "ui", "talk_fast", "true");
     }
 
     /// <summary>Each writer on the same damaged file: a writer that still loads and saves on its own loses the values after the damage.</summary>

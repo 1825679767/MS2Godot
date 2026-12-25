@@ -221,6 +221,9 @@ public interface IGameOptionDialogHost
     bool GuideRestricted(int n);
     /// <summary>CGameOption::SaveGameSettings.</summary>
     void SaveGameSettings();
+    /// <summary>Ours: how many times since the start a file with settings could not be written (read-only, a full disk). The client
+    /// says nothing then.</summary>
+    int FailedWrites => 0;
     /// <summary>CGameOption::SaveCharacterSettings.</summary>
     void SaveCharacterSettings();
     /// <summary>CBuddyManager::SendBuddyMode20.</summary>
@@ -1031,9 +1034,11 @@ public sealed class GameOptionDialog
     /// Ours: a stored row of ours that takes effect only after a restart raises the client's restart notice (0x84e
     /// s_gameoption_restart_warning, which the client raises on Apply for its own restart rows, gameoption.cpp:1344); one
     /// that takes effect on the next map, and none needing a restart, raises <see cref="NextMapNoticeKey"/> in the same
-    /// notice box. A row that applies at once says nothing, as the client's rows do.</summary>
+    /// notice box. A row that applies at once says nothing, as the client's rows do. When a file could not be written that is said
+    /// instead (<see cref="NotSavedNoticeKey"/>), as a restart would bring the old values back.</summary>
     public void SaveAll()
     {
+        int failed = Host.FailedWrites;
         foreach (var p in pages.Values.ToList()) p.Save();
         Host.SaveGameSettings();
         foreach (var p in pages.Values.ToList()) p.AfterSave();
@@ -1049,7 +1054,8 @@ public sealed class GameOptionDialog
                 x.ResetLoaded();
                 if (p.Active) x.FillControls(p.Tab);
             }
-        if (applies == ExperimentalOptionPage.OptionApplies.Restart) Host.Notice(0x84e);
+        if (Host.FailedWrites != failed) Host.TextNotice(Host.OwnText(NotSavedNoticeKey));
+        else if (applies == ExperimentalOptionPage.OptionApplies.Restart) Host.Notice(0x84e);
         else if (applies == ExperimentalOptionPage.OptionApplies.NextMap) Host.TextNotice(Host.OwnText(NextMapNoticeKey));
         Host.SendBuddyMode20();
     }
@@ -1057,6 +1063,9 @@ public sealed class GameOptionDialog
     /// <summary>Our notice when a stored row of ours takes effect on the next map (the client has no such notice: its
     /// shadow level change took effect on the next field without a word).</summary>
     public const string NextMapNoticeKey = "$s_ms2godot_options_next_map";
+
+    /// <summary>Our notice when the settings count now but their file could not be written.</summary>
+    public const string NotSavedNoticeKey = "$s_ms2godot_options_not_saved";
 
     /// <summary>UIGameOptionDialog::FUN_141943d80 (@0x141943d80): every page drops its changes.</summary>
     public void DropAllChanges()
@@ -1077,7 +1086,7 @@ public sealed class GameOptionDialog
     {
         if (!IsNoPageChanged()) Host.MessageBox(0x84b, "OnSaveAndCheck");
         else if (!CanSaveQuickSlots()) Host.MessageBox(0x84a, "OnSaveAndCheck");
-        else Close();
+        else CloseSettled();
     }
 
     /// <summary>UIGameOptionDialog::FUN_141944250 (@0x141944250): simple mode skips the test; otherwise every quick-slot action
@@ -1121,7 +1130,7 @@ public sealed class GameOptionDialog
         {
             if (answer == 0) SaveAll();
             else DropAllChanges();
-            Close();
+            CloseSettled();
         }
         else if (tag == "OnClose")
         {
@@ -1138,8 +1147,17 @@ public sealed class GameOptionDialog
     /// <summary>@0x141943820.</summary>
     public void SetApplyEnabled(bool enabled) => Host.SetApplyEnabled(enabled);
 
-    /// <summary>vfunc_67 @0x141942a10: every page deactivates, the dialog closes, simple mode and the tab reset.</summary>
+    /// <summary>vfunc_67 @0x141942a10: every page deactivates, the dialog closes, simple mode and the tab reset. Ours: what is not saved
+    /// when something else closes the dialog (all windows at once, the next map) is dropped. The client left an edited key in the key
+    /// table then, neither saved nor sent, and took it for the stored one at the next open.</summary>
     public void Close()
+    {
+        if (pages.Values.Any(p => p.HasChanges() != 0)) DropAllChanges();
+        CloseSettled();
+    }
+
+    /// <summary>The close itself: the changes are saved or dropped already, or there are none.</summary>
+    void CloseSettled()
     {
         foreach (var p in pages.Values.ToList()) p.Close(0);
         Host.CloseDialog();
@@ -1161,7 +1179,7 @@ public sealed class GameOptionDialog
             unanswered ??= graphic.PendingRevert;
             graphic.ForgetRevert();
         }
-        if (!Host.IsClosed) Close();
+        if (!Host.IsClosed) CloseSettled();
         return unanswered;
     }
 }
@@ -1757,6 +1775,7 @@ public sealed class InputOptionPage : OptionPage
             LeaveEdit();
             changed = false;
             confirm = false;
+            quickSlots.Clear();      // a reset of an earlier open is over: what was on the slots then is not to come back
             filter = "";
             Tab.SetKeyFilter(Type, "");
         }
@@ -1939,7 +1958,7 @@ public sealed class InputOptionPage : OptionPage
         {
             confirm = true;
             heldKey = 0;
-            return false;
+            return true;      // the client's 0: ours arrives as an event, and the refused key is not to act in the game either
         }
         var keys = Host.Keys;
         if (!keys.IsKeyRebindable(key))
@@ -2024,16 +2043,17 @@ public sealed class InputOptionPage : OptionPage
     /// with the game pad feature (0xb5) on, pad kind 2 loads DefaultPSKey.xml and kinds 1 and 3 DefaultXboxKey.xml through
     /// FUN_141429e60 (sent to the server); any other kind, or the feature off, loads DefaultKey.xml with nothing sent
     /// (the global client, 0x1409c1670, opens the key layout window there: <see cref="IGameOptionDialogHost.PicksKeyLayout"/>). Then the slots
-    /// refresh and the notify posts; the list refreshes when the tab is current; the edit is dropped (m_spEdit = 0).
+    /// refresh and the notify posts; the list refreshes when the tab is current; the edit is dropped (m_spEdit = 0). Ours: default keys
+    /// are a change like an edited key, so closing the dialog asks about them.
     /// </summary>
     void ResetKeysToDefault(int padKind)
     {
         if (InTab())
         {
             SnapshotQuickSlots();
-            if (Host.IsFeatureEnabled(0xb5) && padKind is 1 or 2 or 3) Host.Keys?.LoadDefaultPadKeys(padKind);
+            if (Host.IsFeatureEnabled(0xb5) && padKind is 1 or 2 or 3) { Host.Keys?.LoadDefaultPadKeys(padKind); changed = true; }
             else if (Host.PicksKeyLayout) Host.OpenKeySettingSelect();
-            else Host.Keys?.LoadDefaultKeyboardKeys();
+            else { Host.Keys?.LoadDefaultKeyboardKeys(); changed = true; }
             Host.QuickSlots?.Refresh();
             NotifyChanged();
         }
@@ -2061,12 +2081,16 @@ public sealed class InputOptionPage : OptionPage
     }
 
     /// <summary>vfunc_9 (@0x141251db0, gameoptioninputdefault.cpp:378-385, 592-638): page 9 restores keys from backup (FUN_141252940),
-    /// then puts the snapshot's quick slots back (FUN_141252ae0).</summary>
+    /// then puts the snapshot's quick slots back (FUN_141252ae0). Ours: the page is unchanged and its snapshot used up after it.</summary>
     public override void DropChanges()
     {
-        if (Id != 9) return;
-        Host.Keys?.RestoreKeysFromBackup();
-        PutBackQuickSlots();
+        changed = false;
+        if (Id == 9)
+        {
+            Host.Keys?.RestoreKeysFromBackup();
+            PutBackQuickSlots();
+        }
+        quickSlots.Clear();
     }
 
     /// <summary>vfunc_10 (@0x141251df0, gameoptioninputdefault.cpp:389-400): sends dirty keys to server, backs up on page 9, drops the

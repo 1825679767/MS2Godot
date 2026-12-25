@@ -90,6 +90,10 @@ public static class MoveConfig
     // StateLadder
     public const float LadderStep = 75f;         // per climb cycle
     public const float LadderStepTime = 0.2f;    // s / animation rate, from the "begin" text key
+    /// <summary>From the end of a climb cycle's sequence to the next cycle's start, two of the original's frames at 60 a second: the end stops the
+    /// sequence in the frame after it (EndOfSequence, stateladder.cpp:324-330) and the state asks for the next in the one after. Recorded
+    /// players climb a rung in 0.235 s.</summary>
+    public const float LadderCycleGap = 2f / FrameRate.Reference;
     public const float LadderTopProbe = 75f;     // FUN_1417d99e0: ray down from 75 ahead, 500 up
     public const float LadderTopReach = 150f;
     public const float LadderTakeUpTime = 0.15f, LadderTakeDownTime = 0.2f, LadderTakeAirTime = 0.1f, LadderLandTime = 0.2f;

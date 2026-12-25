@@ -226,7 +226,7 @@ public partial class PadWindowsDriver : Node
         FillBag();
         // the parts stand alone, so four of them may run beside each other
         var parts = new Func<Task>[] { async () => { await Bag(); await Shop(); }, async () => { await Character(); await Box(); await Mouse(); await Skills(); },
-            async () => { await Quests(); await Map(); }, async () => { await Bank(); await Mail(); await Friends(); } };
+            async () => { await Quests(); await Map(); await Options(); }, async () => { await Bank(); await Mail(); await Friends(); } };
         int only = int.Parse(PadWindowsCheck.Arg("--part") ?? "0");
         if (only > 1)
         {
@@ -276,6 +276,76 @@ public partial class PadWindowsDriver : Node
         if (Focus.Menu.Open) await Press(East);
         await Sweep("mail");
         await Closed("the mailbox");
+    }
+
+    async Task Options()
+    {
+        GameOptions.GamePad.Use = true;      // the key cells read the pad only then
+        Call("OpenGameOption", 0);
+        Check(await Until(In<OptionWindowHost>), "the options have the focus: " + Where);
+        if (Focus.Window is not OptionWindowHost host) return;
+        var w = host.Window;
+        await Seconds(1);
+        Check((OptionSpot)Focus.At.Kind == OptionSpot.Row, "on a row: " + Where);
+        await Shot("options");
+        var page = w.Page;
+        await Trigger(JoyAxis.TriggerRight);
+        Check(w.Page != page && w.Page.Group == page.Group, "the right trigger: the next page: " + Where);
+        await Press(JoyButton.RightShoulder);
+        Check(w.Page.Group != page.Group, "the right shoulder: the next button of the bar: " + Where);
+        async Task<bool> To(Func<OptionControl, bool> which)
+        {
+            foreach (var g in w.Form.Groups)
+                foreach (var s in g.Sheets)
+                {
+                    if (!g.Enabled || !s.Listed || !w.Form.Open(s) || w.OnKeys) continue;
+                    await Frames(3);
+                    for (int i = 0; i < w.Rows.Count; i++)
+                        if (w.Rows[i].Takes && which(w.Rows[i])) return await Walk((int)OptionSpot.Row, i);
+                }
+            return false;
+        }
+        Check(await To(c => c.Kind == OptionKind.Slider && c.Value > c.Min), "a slider: " + Where);
+        var slider = w.Rows[Focus.At.Index];
+        float was = slider.Value;
+        await Press(Left);
+        Check(slider.Value < was && w.Rows[Focus.At.Index] == slider, $"left moves it: {was} to {slider.Value}");
+        Check(Labels.Contains("Adjust: "), "labels: " + Labels);
+        await Shot("options-slider");
+        Check(await To(c => c.Kind == OptionKind.Drop && c.Items.Count > 1), "a list: " + Where);
+        await Press(South);
+        await Seconds(0.5);
+        Check(w.MenuOpen && (OptionSpot)Focus.At.Kind == OptionSpot.MenuRow, "confirm opens it: " + Where);
+        await Shot("options-list");
+        await Press(East);
+        Check(!w.MenuOpen && In<OptionWindowHost>() && (OptionSpot)Focus.At.Kind == OptionSpot.Row, "cancel closes the list only: " + Where);
+        // a pad's key: the button that began the edit is not the key
+        foreach (var g in w.Form.Groups) foreach (var s in g.Sheets) if (g.Enabled && s.Listed && !w.OnKeys) w.Form.Open(s.IsKeys ? s : w.Page);
+        await Frames(3);
+        int cell = -1;
+        for (int i = 0; i < w.Page.KeyRows.Count && cell < 0; i++) if (OptionForm.Unlocked(w.Page.KeyRows[i], 2)) cell = i * 4 + 2;
+        Check(w.OnKeys && cell >= 0 && await Walk((int)OptionSpot.Cell, cell), "a key's cell: " + Where);
+        Send(South, true);
+        await Seconds(0.5);
+        Check(w.Form.Cell != null, "it waits while the button is still held");
+        Send(South, false);
+        await Frames(5);
+        Check(w.Form.Cell != null && View is not { Visible: true }, "and after it, without the mark");
+        // a button that has an action already: the original asks whether it is replaced, and here it is not
+        await Press(West);
+        await Seconds(0.8);
+        await Shot("options-key-question");
+        for (int i = 0; i < 3 && w.Form.Cell != null; i++) { await Press(East); await Seconds(0.8); }
+        Check(w.Form.Cell == null, "a button ends the edit: " + Where);
+        Check(await Until(In<OptionWindowHost>), "the focus is back: " + Where);
+        await Shot("options-keys");
+        await Sweep("options, keys");
+        foreach (var g in w.Form.Groups) if (g.Own && g.Enabled) { w.Form.Open(g); break; }
+        await Frames(5);
+        await Sweep("options, rows");
+        // what was changed here is not kept
+        w.Form.SetApplyEnabled(false);
+        await Closed("the options");
     }
 
     async Task Friends()

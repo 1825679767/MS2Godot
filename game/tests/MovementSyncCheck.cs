@@ -375,7 +375,7 @@ public partial class MovementSyncCheck : Node3D
         subs.Clear(); played.Clear();
         runner.Input2 = new Vector2(0, 1);
         Frames(25);
-        var vel = (Vector3)typeof(Player).GetField("kVel", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic).GetValue(runner);
+        var vel = runner.Velocity;
         float speed = new Vector2(vel.X, vel.Z).Length();
         bool run = runner.RunX && subs.Count > 0 && subs[^1] == (2, 0x17) && Mathf.Abs(speed - 880f) < 1f
             && played.Count(p => p == "run") == 0 && played.Count(p => p == "runLoop") == 1;   // the flag stays set from the idle: no pressXEffectRun
@@ -388,7 +388,7 @@ public partial class MovementSyncCheck : Node3D
         bool up = !runner.RunX && subs[^1].Sub == 1;
         runner.Input2 = new Vector2(0, 1);
         Frames(10);    // the plain run (sub 0x18): GetRunSpeed, runSpeed times 1 + 0xae's rate
-        vel = (Vector3)typeof(Player).GetField("kVel", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic).GetValue(runner);
+        vel = runner.Velocity;
         float plain = new Vector2(vel.X, vel.Z).Length();
         bool plainOk = subs[^1] == (2, 0x18) && Mathf.Abs(plain - 750f) < 1f;
         runner.Input2 = Vector2.Zero;

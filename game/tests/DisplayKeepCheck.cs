@@ -82,8 +82,9 @@ public partial class DisplayKeepDriver : Node
         GameOptions.Load();
         int stored = GameOptions.Current.GraphicOption.ScreenMode;
         if (stored != mode) Fail($"{where}: the option file holds screen mode {stored}, not {mode}");
-        if (movie.IsSelected("m_screenModeWindow") != (mode == 1) || movie.IsSelected("m_screenModeFullWindow") != (mode == 2))
-            Fail($"{where}: the page shows window={movie.IsSelected("m_screenModeWindow")} full window={movie.IsSelected("m_screenModeFullWindow")}, not mode {mode}");
+        var page = movie.Controls;     // the page's controls, whichever window draws them
+        if (page.IsSelected("m_screenModeWindow") != (mode == 1) || page.IsSelected("m_screenModeFullWindow") != (mode == 2))
+            Fail($"{where}: the page shows window={page.IsSelected("m_screenModeWindow")} full window={page.IsSelected("m_screenModeFullWindow")}, not mode {mode}");
         if (!RequestIs(mode, ScreenMode.Current)) Fail($"{where}: the window request is {ScreenMode.Current}, not mode {mode}");
         GD.Print($"display keep: {where}: mode {stored}, window {ScreenMode.Current}, engine mode {DisplayServer.WindowGetMode()}");
     }
@@ -91,9 +92,21 @@ public partial class DisplayKeepDriver : Node
     /// <summary>Switches the page to <paramref name="mode"/> and saves; the keep question must show with its countdown.</summary>
     async System.Threading.Tasks.Task<bool> SwitchAndAsk(string where, int mode, Ms2.Ui.Hud.GameOptionController movie, GraphicOptionPage page)
     {
-        movie.SetSelected("m_screenModeWindow", mode == 1);
-        movie.SetSelected("m_screenModeFullWindow", mode == 2);
-        movie.OnCallback("OnSave", System.Array.Empty<object>());
+        if (movie.Form is { } form)
+        {
+            string radio = mode == 1 ? "m_screenModeWindow" : "m_screenModeFullWindow";
+            OptionControl row = null;
+            foreach (var r in form.Current.Rows) if (r.Name == radio) row = r;
+            if (!form.Press(row)) { Fail($"{where}: the page has no {radio} to press"); return false; }
+            if (!form.ApplyEnabled) Fail($"{where}: Apply stays off after the choice");
+            form.Apply();
+        }
+        else
+        {
+            movie.SetSelected("m_screenModeWindow", mode == 1);
+            movie.SetSelected("m_screenModeFullWindow", mode == 2);
+            movie.OnCallback("OnSave", System.Array.Empty<object>());
+        }
         if (!await Until(() => BoxShown, 120)) { Fail($"{where}: no keep question after the switch"); return false; }
         await Frames(10);
         var box = MessageBoxQueue.Current();
@@ -122,7 +135,7 @@ public partial class DisplayKeepDriver : Node
         var login = (LoginScene)GetTree().CurrentScene;
         Shot("01_login.png");
         login.Scene.OnCallback("OnGameOption", System.Array.Empty<object>());
-        if (!await Until(() => login.Options is { IsOpen: true, Movie: not null } o && o.Host.Movie?.Host?.Entity != null, 600)) { Done("OnGameOption opened no options dialog"); return; }
+        if (!await Until(() => login.Options is { IsOpen: true, Movie: not null } o && o.Host.Movie is { } c && (c.Form != null || c.Host?.Entity != null), 600)) { Done("OnGameOption opened no options dialog"); return; }
         await Frames(30);
         var opts = login.Options;
         if (opts.Dialog.Tab != opts.Dialog.MovieIndex(6)) { Done($"the options opened tab {opts.Dialog.Tab}, not graphics"); return; }
