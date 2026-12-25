@@ -141,8 +141,37 @@ public sealed class ItemEnchantDialogController : UiController, IDragSlotOwner
             foreach (var n in new[] { "m_forceEnchant", "m_compareEnchant", "m_debugEnchantCount" })
                 if (Host.Child(n, Ani) is { } c) Host.Set(c, "visible", false);
         }
+        if (TakesOver) { TakeOver(); return; }
         Book.Load();
         BindEnchantable();
+        PickFirst();
+    }
+
+    /// <summary>The window opens in the place of one that was drawn another way. The talk and what is asked, put in and paid go on: it
+    /// shows what the book holds, and asks the server nothing.</summary>
+    public bool TakesOver { get; init; }
+
+    bool handsOver;
+
+    /// <summary>Before the close, for the window that takes over: the book stays open, with a result nobody has seen to its end.</summary>
+    public void HandOver() => handsOver = true;
+
+    void TakeOver()
+    {
+        BindEnchantable();
+        picked = Book.AskedFor;
+        if (Selected is { } item && Book.Ready)
+        {
+            // after a result nothing is staged any more: the item is chosen once more, as the window's button would
+            if (Book.Ended) { if (FirstItem == 0) FirstItem = item.Uid; }
+            else
+            {
+                UpdateEnchantInfo();
+                if (Native == null) ChooseShown(Host, Ani);
+                BindIngredients();
+                if (Book.State != 0) OnResult(Book.State == 1, item.Uid, item.EnchantLevel, Book.Shown?.Enchant?.Level ?? item.EnchantLevel);
+            }
+        }
         PickFirst();
     }
 
@@ -178,6 +207,21 @@ public sealed class ItemEnchantDialogController : UiController, IDragSlotOwner
     {
         if (closing) return;
         closing = true;
+        LeaveBook();
+        ClearSlots();
+        base.Close();
+        bagChild = equipBagChild = ani = null;
+        Closed?.Invoke();
+    }
+
+    bool leftBook;
+
+    /// <summary>The window hears no more of the book, and none of its questions stays: at the close, or when its movie goes without one
+    /// (another look takes over, the scene ends).</summary>
+    void LeaveBook()
+    {
+        if (leftBook) return;
+        leftBook = closing = true;
         if (Book != null)
         {
             Book.Applied -= OnApplied;
@@ -186,14 +230,22 @@ public sealed class ItemEnchantDialogController : UiController, IDragSlotOwner
             Book.SlotReset -= OnSlotReset;
             Book.Result -= OnResult;
             Book.Reward -= OnReward;
-            Book.Restore();
-            Book.IsOpen = false;
+            if (!handsOver)
+            {
+                Book.Restore();
+                Book.IsOpen = false;
+            }
         }
         CloseAskedBoxes();             // vfunc_67 (:490)
-        ClearSlots();
-        base.Close();
-        bagChild = equipBagChild = ani = null;
-        Closed?.Invoke();
+    }
+
+    /// <summary>The movie is gone, by a close or without one: what the window follows is let go here.</summary>
+    public event Action Gone;
+
+    protected internal override void OnUnload()
+    {
+        LeaveBook();
+        Gone?.Invoke();
     }
 
     void OnCloseRequested() => Close();

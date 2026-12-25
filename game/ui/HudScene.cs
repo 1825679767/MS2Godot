@@ -586,6 +586,7 @@ public partial class HudScene : Node, IUiStageHost
         unwatchEnchantTransform?.Invoke();
         unwatchEnchantTransform = null;
         UnloadEnchantSelect();
+        UnloadUpgradeWindows();
         UnloadItemOptionCreate();
         unwatchPrestige?.Invoke();
         unwatchPrestige = null;

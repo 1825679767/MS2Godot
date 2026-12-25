@@ -119,7 +119,12 @@ public partial class EnchantWindowDriver : Node
             bag[item.Uid] = item;
         }
         book = new ItemEnchantBook { Find = u => bag.GetValueOrDefault(u), CanEnchantItem = _ => true, IsGms2 = EnchantWindowCheck.Has("--global") };
-        book.Send = p => { if (p is ItemEnchantSelectRequest r) picked = r.Uid; asked.Add($"sent {p}"); };
+        book.Send = p =>
+        {
+            if (p is ItemEnchantSelectRequest r) picked = r.Uid;
+            if (p is ItemEnchantFailStackRequest c) Callable.From(() => book.Apply(new ItemEnchantMessage.FailStackInfo(0, c.FailStack, book.FailStackUids, book.Rates))).CallDeferred();
+            asked.Add($"sent {p}");
+        };
         book.AskSign = () => () => true;   // what a step leaves unanswered was refused without a word
         book.SetModeByName(peachy ? "expMode" : "");
         await PrepareArt();
@@ -216,6 +221,9 @@ public partial class EnchantWindowDriver : Node
         "change 4", "kms unanswered 2", "kms wait 2.2", "kms is 3", "kms shot c-unanswered", "kms press", "kms applied 0", "kms wait 1.9", "kms is 4", "item 1", "accept", "wait 1.2", "is 2", "press", "refused 3", "wait 0.4", "shot c-refused",
         "twice", "item 2", "accept", "wait 1.2", "away", "wait 0.5", "is 2", "shot c-twice",
         "open ophelia 5 0", "twice", "item 1", "info 3 0 0", "away", "wait 1.2", "shot twice",
+        // drawn another way while an enchant is out: the answer comes in the new one
+        "open ophelia 5 3", "item 1", "info 3 2 0", "wait 1", "catalyst 0", "press", "windows classic", "wait 0.5", "shot s-movie", "success", "wait 1", "shot s-movie-film", "wait 3", "windows native",
+        "open ophelia 5 0", "item 1", "info 3 0 0", "wait 1", "press", "failure", "wait 0.5", "windows classic", "windows native", "wait 0.4", "shot s-film", "wait 3.4", "away", "wait 0.5", "shot s-done",
     };
 
     async Task RunSteps(string[] lines)

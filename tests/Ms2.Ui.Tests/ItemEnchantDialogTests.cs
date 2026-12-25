@@ -60,8 +60,9 @@ public partial class ItemEnchantDialogTests
         /// <summary>The boxes the window took back.</summary>
         public readonly List<MessageBoxData> Taken = new();
 
-        public Rig(byte expMode = 1, Action<Rig> before = null, bool native = false, PhoneScreen? phone = null)
+        public Rig(byte expMode = 1, Action<Rig> before = null, bool native = false, PhoneScreen? phone = null, Rig after = null)
         {
+            if (after != null) (Book, Inv, Sent) = (after.Book, after.Inv, after.Sent);   // the same talk's window, drawn another way
             Packs();
             Model = new UiModel(GameTables.Shared(packs, "en")) { HasLocalPlayer = true };
             Book.SetModeByName(expMode == 2 ? "expMode" : "");
@@ -70,6 +71,7 @@ public partial class ItemEnchantDialogTests
             Book.CanEnchantItem = i => true;
             C = new ItemEnchantDialogController
             {
+                TakesOver = after != null,
                 Book = Book, ShowData = b => { Boxes.Add(b); Assert.That(b.EnterAllowed, Is.False, "Enter answers box " + b.Type + ": " + b.Msg); },   // every box of this window: FUN_141a024a0(0)
                 BagItems = cat => cat == 0 ? Inv.Values.ToList() : Array.Empty<Ms2.Ui.Items.Item>(),
             };
@@ -78,6 +80,7 @@ public partial class ItemEnchantDialogTests
             C.BoxText += OkBoxes.Add;
             C.Closed += () => Closed++;
             before?.Invoke(this);
+            if (after != null) { after.C.HandOver(); after.Host.Unload(); }
             if (native) N = new EnchantWindowHost(C);
             if (phone is { } screen) P = new PhoneEnchantHost(C, new PhoneEnchantWindow(new PhoneKit(new PhoneMetrics(screen, PhoneEnchantWindow.LayoutWidth), new PhonePartsTests.Letters())) { Clock = () => Now });
             var p = P?.Player ?? N?.Player ?? src.Open(C.Movie, r => r.Budget = 20_000_000).Item2;
@@ -494,7 +497,7 @@ public partial class ItemEnchantDialogTests
         // (4 - 1) * 1000 in s_itemenchant_fee: the KMS strings have it, the GMS2 ones do not (its fee text is empty)
         string feeText = r.Model.Tables.Common("s_itemenchant_fee") ?? "";
         Assert.That(Rt.ToString(r.Get(o, "enchantFee")), Is.EqualTo(r.C.FeeText(1, 4)));
-        Assert.That(r.C.FeeText(1, 4), feeText.Length > 0 ? Is.Not.Empty : Is.Empty);
+        Assert.That(r.C.FeeText(1, 4), feeText.Length > 0 ? Does.Contain("3000") : Is.Empty, "the price is grouped as every price");
         Assert.That(r.Model.ItemSlots.ContainsKey(ItemEnchantDialogController.IngredientPrefix + "0"), Is.True);
         Assert.That(r.Model.ItemSlots.ContainsKey(ItemEnchantDialogController.IngredientPrefix + "1"), Is.True);
         r.C.CountByTag = _ => 9;

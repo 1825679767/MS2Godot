@@ -553,6 +553,20 @@ public partial class ItemRemakeOptionDialogTests
         r.Boxes.Last().Callback(0, r.Boxes.Last());
         Assert.That(r.Sent.Select(Hex).Single(), Is.EqualTo(Hex(ChangeAttributesRequest.Remake(41))));
         Assert.That(Stats(four), Is.EqualTo("0=1000000,3=12"));
+
+        // the scene ends with the question open: it goes too, and its yes would pay nothing
+        r = new Rig();
+        r.Add(41, 5, false, (0, 1_000_000));
+        r.Open();
+        r.Accept(41);
+        r.C.StartRemake(41, -1, true);
+        r.Sent.Clear();
+        int gone = 0;
+        r.C.Gone += () => gone++;
+        r.Host.Unload();
+        Assert.That((r.Taken.Count, gone), Is.EqualTo((1, 1)));
+        r.Boxes.Last().Callback(0, r.Boxes.Last());
+        Assert.That(r.Sent, Is.Empty);
     }
 
     [GameData]

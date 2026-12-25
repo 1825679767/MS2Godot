@@ -247,10 +247,7 @@ public sealed class ItemRemakeOptionDialogController : UiController, IDragSlotOw
     public override void Close()
     {
         if (closing) return;
-        closing = true;
-        foreach (var box in asked) CloseBox(box);
-        asked.Clear();
-        confirming = null;
+        LeaveBoxes();
         lastIngredients = null;
         selecting = bagMoved = false;
         DropBag();
@@ -261,6 +258,24 @@ public sealed class ItemRemakeOptionDialogController : UiController, IDragSlotOw
         base.Close();
         ani = null;
         Closed?.Invoke();
+    }
+
+    void LeaveBoxes()
+    {
+        closing = true;
+        foreach (var box in asked) CloseBox(box);
+        asked.Clear();
+        confirming = null;
+    }
+
+    /// <summary>The movie is gone, by a close or without one (the scene ends): what the window follows is let go here, and none of its
+    /// questions stays.</summary>
+    public event Action Gone;
+
+    protected internal override void OnUnload()
+    {
+        LeaveBoxes();
+        Gone?.Invoke();
     }
 
     /// <summary>FUN_1412761e0(m_30, enabled): the root's mouseChildren and mouseEnabled.</summary>

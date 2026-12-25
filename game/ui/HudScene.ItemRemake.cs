@@ -70,9 +70,8 @@ public partial class HudScene
         // change re-asks the picked item's cost (OnGameEventChanged :355-363)
         Action<int, string, int> gameEventChanged = (_, name, _) => { if (itemRemake == c) c.OnGameEventChanged(name); };
         live.EventStates.Changed += gameEventChanged;
-        c.Unloaded += () => live.EventStates.Changed -= gameEventChanged;
-        var stopBag = WatchBag(c.BagChanged);
-        c.Unloaded += stopBag;
+        c.Gone += () => live.EventStates.Changed -= gameEventChanged;
+        c.Gone += WatchBag(c.BagChanged);
         ShowItemRemake(c, OpenItemRemakeWith);
     }
 

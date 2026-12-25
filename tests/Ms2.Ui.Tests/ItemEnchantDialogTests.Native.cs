@@ -161,6 +161,110 @@ public partial class ItemEnchantDialogTests
         Assert.That(r.Sent.OfType<ItemEnchantRequest>().Count(), Is.EqualTo(1), "the new chance was not seen yet");
     }
 
+    public enum Look { Movie, Native, Phone }
+
+    static Rig Drawn(Look look, Rig after = null, Action<Rig> before = null) =>
+        new(before: before, native: look == Look.Native, phone: look == Look.Phone ? new PhoneScreen(2400, 1080, 400) : null, after: after);
+
+    static EnchantWindowState StateOf(Rig r) => r.N?.Window ?? r.P?.Window.State;
+
+    static void Play(Rig r, int ticks)
+    {
+        for (int i = 0; i < ticks; i++)
+        {
+            r.Host.Player.Tick();
+            r.N?.Advance(1 / 60.0);
+            if (r.P != null) { r.Now += 1 / 60.0; r.P.Advance(1 / 60.0); }
+        }
+    }
+
+    /// <summary>The window is drawn another way while an enchant is out: what is paid stays, nothing is asked again, and the answer is
+    /// shown in the new one.</summary>
+    [GameData]
+    [Test]
+    public void AWindowDrawnAnotherWayGetsTheAnswer([Values] Look from, [Values] Look to, [Values] bool early)
+    {
+        var old = Drawn(from, before: x => x.Add(5, 3));
+        old.Book.Select(5);
+        old.Book.Apply(old.Info(5));
+        Play(old, 60);
+        old.C.OnCallback("onEnchant", Array.Empty<object>());
+        var after = new EquipItem { Id = old.Inv[5].ItemId, Uid = 5 };
+        after.Enchant.Level = 4; after.Enchant.Version = 1; after.Options.Stat[0][1] = 200;
+        void Answer() => old.Book.Apply(new ItemEnchantMessage.Success(5, after, new Dictionary<int, int> { [1] = 100 }));
+        if (early) { Answer(); Play(old, 20); }
+        var stored = new List<EquipItem>();
+        old.Book.StoreItem = stored.Add;
+        old.Sent.Clear();
+
+        var r = Drawn(to, old);
+        Assert.That((r.Sent.Count, r.Book.IsOpen, r.Book.SelectedUid), Is.EqualTo((0, true, 5L)));
+        if (!early)
+        {
+            Assert.That(r.Book.Waits, Is.EqualTo(EnchantWait.Enchant));
+            Play(r, 30);
+            r.C.OnCallback("onEnchant", Array.Empty<object>());
+            Assert.That(r.Sent.OfType<ItemEnchantRequest>(), Is.Empty, "not paid again");
+            if (StateOf(r) is { } s) Assert.That((s.Phase, s.ButtonOn), Is.EqualTo((EnchantPhase.Chosen, false)));
+            Answer();
+        }
+        if (StateOf(r) is { } film) Assert.That((film.Phase, film.Outcome.Success, film.Outcome.Diff), Is.EqualTo((EnchantPhase.Film, true, true)));
+        Assert.That(stored, Is.Empty, "the bag tells nothing before the film's end");
+        Play(r, 400);
+        if (StateOf(r) is { } done) Assert.That(done.Phase, Is.EqualTo(EnchantPhase.Done));
+        Assert.That(r.Sent.OfType<ItemEnchantStepRequest>().Count(s => s.Type == 3), Is.EqualTo(1), "the smith hears of the result once");
+        Assert.That(stored, Is.EqualTo(new[] { after }));
+    }
+
+    [GameData]
+    [Test]
+    public void AWindowDrawnAnotherWayGoesOnWithWhatIsChosen([Values] Look from, [Values] Look to)
+    {
+        var old = Drawn(from, before: x => { x.Add(5, 3); x.Add(6, 3); });
+        old.Book.Select(5);
+        old.Book.Apply(old.Info(5, failMode: 1));
+        old.Book.Apply(new ItemEnchantMessage.FailStackInfo(0, 1, new long[] { 6 }, new EnchantRates(40, 0, 0, 10, 0)));
+        Play(old, 60);
+        old.Sent.Clear();
+        var r = Drawn(to, old);
+        Assert.That(r.Sent, Is.Empty, "what is put in stays, on the server too");
+        Assert.That(r.Book.FailStackUids, Is.EqualTo(new long[] { 6 }));
+        if (StateOf(r) is { } s) Assert.That((s.Phase, s.IsPut(6)), Is.EqualTo((EnchantPhase.Chosen, true)));
+        Play(r, 60);
+        r.C.OnCallback("onEnchant", Array.Empty<object>());
+        r.Book.Apply(new ItemEnchantMessage.Failure(5, r.Inv[5].Record, 0, 0, 0, 1));
+        Play(r, 400);
+        r.Sent.Clear();
+        var last = Drawn(from, r);
+        Assert.That(last.Sent.OfType<ItemEnchantSelectRequest>(), Is.EqualTo(new[] { new ItemEnchantSelectRequest(1, 5) }), "what was paid is spent: the item is chosen again");
+    }
+
+    /// <summary>A movie that goes without a close (the scene ends, another look takes over) leaves nothing behind: no window hears the
+    /// next answers, none of its questions stays, and what it followed is let go once.</summary>
+    [GameData]
+    [Test]
+    public void AWindowThatGoesWithoutACloseLetsTheBookGo([Values] Look look, [Values] bool handsOver)
+    {
+        var r = Drawn(look, before: x => x.Add(5, 3));
+        int gone = 0;
+        r.C.Gone += () => gone++;
+        r.Book.Select(5);
+        r.Book.Apply(r.Info(5));
+        r.Boxes.Clear();
+        r.C.Step(EnchantStep.AskBindingCharacter);
+        if (handsOver) r.C.HandOver();
+        r.Host.Unload();
+        Assert.That((gone, r.Book.IsOpen, r.Taken.Count), Is.EqualTo((1, handsOver, 1)));
+        r.Sent.Clear();
+        r.Boxes.Single().Callback(0, r.Boxes[0]);
+        Assert.That(r.Sent, Is.Empty, "a window that is gone pays nothing");
+        int heard = 0;
+        r.C.NoticeText += _ => heard++;
+        r.Book.Apply(new ItemEnchantMessage.Error(3));
+        r.C.Close();
+        Assert.That((heard, gone), Is.EqualTo((0, 1)));
+    }
+
     [GameData]
     [Test]
     public void NativeWindow_ReleasedGivesTheMovieBack()

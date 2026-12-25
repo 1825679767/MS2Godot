@@ -63,12 +63,18 @@ public partial class HudScene
 
     void ShowItemEnchant(Ms2.Ui.Items.ItemEnchantBook book, Func<int, IEnumerable<Ms2.Ui.Items.Item>> bag, Func<int, int> countByTag,
         Func<long> now, Action closed, Func<IEnumerable<Ms2.Ui.Items.Item>> worn = null, bool isGms2 = false,
-        Func<float> saleRate = null, Func<int, uint> eventRate = null)
+        Func<float> saleRate = null, Func<int, uint> eventRate = null) =>
+        ShowItemEnchantWindow(book, bag, countByTag, now, closed, worn, isGms2, saleRate, eventRate, TakeItemToChange(), false);
+
+    /// <summary><paramref name="takesOver"/>: in the place of the one that is open, drawn another way.</summary>
+    void ShowItemEnchantWindow(Ms2.Ui.Items.ItemEnchantBook book, Func<int, IEnumerable<Ms2.Ui.Items.Item>> bag, Func<int, int> countByTag,
+        Func<long> now, Action closed, Func<IEnumerable<Ms2.Ui.Items.Item>> worn, bool isGms2,
+        Func<float> saleRate, Func<int, uint> eventRate, long first, bool takesOver)
     {
         if (itemEnchantMovie != null) { itemEnchantMovie.Host.Unload(); itemEnchantMovie.QueueFree(); itemEnchantMovie = null; }
         var c = new ItemEnchantDialogController
         {
-            FirstItem = TakeItemToChange(),
+            FirstItem = first, TakesOver = takesOver,
             Book = book, Now = now, BagItems = bag, WornItems = worn ?? (() => System.Array.Empty<Ms2.Ui.Items.Item>()), CountByTag = countByTag,
             Enchantable = hudModel.Tables.ItemOptions.InEnchantLimit, GmLevel = () => ChatLog?.GmLevel() ?? 0,
             IsGms2 = isGms2,
@@ -89,10 +95,13 @@ public partial class HudScene
         Action<int, string, int> gameEventChanged = (_, name, change) => { if (itemEnchant == c) c.OnGameEventChanged(name, change); };
         if (events != null) events.Changed += gameEventChanged;
         var stopBag = WatchBag(c.BagChanged);
-        c.Unloaded += () =>
+        c.Gone += () =>
         {
             if (events != null) events.Changed -= gameEventChanged;
             stopBag();
+        };
+        c.Unloaded += () =>
+        {
             itemEnchantMovie?.Host.Unload(); itemEnchantMovie?.QueueFree(); itemEnchantMovie = null;
         };
         itemEnchant = c;
@@ -101,12 +110,21 @@ public partial class HudScene
         {
             if (itemEnchant != c || itemEnchantMovie == null) return;
             c.Closed -= closed;      // the talk goes on
-            long chosen = c.FirstItem != 0 ? c.FirstItem : book.SelectedUid;
-            ShowItemEnchant(book, bag, countByTag, now, closed, worn, isGms2, saleRate, eventRate);
-            if (chosen != 0) itemEnchant.Pick(chosen);
+            c.HandOver();
+            ShowItemEnchantWindow(book, bag, countByTag, now, closed, worn, isGms2, saleRate, eventRate, c.FirstItem, true);
         };
         GD.Print($"item enchant: load={itemEnchantMovie.Loaded}");
         uiRoot.AddChild(itemEnchantMovie);
+    }
+
+    /// <summary>The scene ends with the windows open: they give the book and the inventory back.</summary>
+    void UnloadUpgradeWindows()
+    {
+        var m = itemEnchantMovie;
+        itemEnchantMovie = null;
+        m?.Host.Unload();
+        m?.QueueFree();
+        DropItemRemakeMovie();
     }
 
     /// <summary>The open window follows the inventory. The items of one packet come one by one: they are taken over together, behind it.</summary>
