@@ -717,6 +717,7 @@ public partial class HudScene : Node, IUiStageHost
         RelayoutPhoneCommunityQuery();
         RelayoutPhoneMail();
         RelayoutPhoneGuild();
+        RelayoutPhoneGuildHouse();
         optionDialog?.RefreshScaleRange();      // an open Interface tab: the UI scale slider's range follows the window
         damageEffect?.Align(window);
         playerNameTag?.Resize(window);
@@ -7065,6 +7066,7 @@ public partial class HudScene : Node, IUiStageHost
         PrepareStoreArt();
         PrepareMailArt();
         PrepareGuildArt();
+        PrepareGuildHouseArt();
         PrepareGroupWindowArt();
         PreparePartyWindowArt();
         PrepareCommunityArt();

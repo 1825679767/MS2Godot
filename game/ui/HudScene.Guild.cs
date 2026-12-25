@@ -263,7 +263,7 @@ public partial class HudScene
             c.Unloaded += () => { guildHouseUpgradeMovie?.Host.Unload(); guildHouseUpgradeMovie?.QueueFree(); guildHouseUpgradeMovie = null; };
             guildHouseUpgrade = c;
         }
-        guildHouseUpgradeMovie = new MovieDialog(assets, guildHouseUpgrade, hudModel, ScreenMode.PixelSize(GetWindow()));
+        guildHouseUpgradeMovie = NewGuildHouseView(guildHouseUpgrade);
         GD.Print($"guild house upgrade: load={guildHouseUpgradeMovie.Loaded}, level {guildHouseUpgrade.Level} theme {guildHouseUpgrade.Theme}");
         uiRoot.AddChild(guildHouseUpgradeMovie);
     }

@@ -192,11 +192,15 @@ public partial class GuildWindowDriver : Node
     }
     MessageBoxData box;
 
+    /// <summary>Places are those of the window of the guild house's levels, not of the guild window.</summary>
+    bool inHouse;
+
     /// <summary>A point of the window (its own coordinates) on the screen.</summary>
     Vector2 At(double x, double y)
     {
-        var e = Entity;
-        return Movie.View.GetGlobalTransformWithCanvas() * new Vector2((float)(e.x + x), (float)(e.y + y));
+        var movie = inHouse ? Field<MovieDialog>("guildHouseUpgradeMovie") : Movie;
+        var e = (AsDisplayObject)movie.Host.Entity;
+        return movie.View.GetGlobalTransformWithCanvas() * new Vector2((float)(e.x + x), (float)(e.y + y));
     }
 
     void Move(Vector2 p)
@@ -235,7 +239,7 @@ public partial class GuildWindowDriver : Node
             for (int i = 0; i < 600 && hud == null; i++) { await Frames(1); hud = GetTree().CurrentScene as HudScene; }
             if (int.TryParse(GuildWindowCheck.Arg("--text"), out int percent)) Settings.TextSize = percent;
             await Seconds(3);
-            if (GuildWindowCheck.Arg("--steps") is { } file) await RunSteps(File.ReadAllLines(file)); else if (GuildWindowCheck.Arg("--part") == "align") await CheckAlign(); else await Pages();
+            if (GuildWindowCheck.Arg("--steps") is { } file) await RunSteps(File.ReadAllLines(file)); else if (GuildWindowCheck.Arg("--part") == "align") await CheckAlign(); else if (GuildWindowCheck.Arg("--part") == "house") await CheckHouse(); else await Pages();
         }
         catch (Exception e) { Check(false, e.ToString()); }
         GD.Print(fails.Count == 0 ? "guild window: OK" : $"guild window: FAIL ({fails.Count})");
@@ -315,11 +319,16 @@ public partial class GuildWindowDriver : Node
                 case "windows": Choose(a[1] == "classic"); await Seconds(0.8); break;
                 case "over": Move(At(Num(1), Num(2))); break;
                 case "click": await Click(Num(1), Num(2), a.Contains("right") ? MouseButton.Right : MouseButton.Left); break;
+                case "drag": Move(At(Num(1), Num(2))); await Frames(2); Button(MouseButton.Left, true); await Frames(2); for (int i = 1; i <= 8; i++) { Move(At(Num(1) + (Num(3) - Num(1)) * i / 8, Num(2) + (Num(4) - Num(2)) * i / 8)); await Frames(1); } Button(MouseButton.Left, false); await Frames(2); break;
                 case "down": Button(MouseButton.Left, true); break;
                 case "up": Button(MouseButton.Left, false); break;
                 case "away": await Away(); break;
                 case "wheel": for (int i = 0; i < Math.Abs((int)Num(1)); i++) { var w = Num(1) > 0 ? MouseButton.WheelDown : MouseButton.WheelUp; Button(w, true); Button(w, false); await Frames(2); } break;
                 case "type": await Type(line[5..]); break;
+                case "upgrade": Call("ToggleGuildHouseUpgrade"); inHouse = (bool)typeof(HudScene).GetProperty("GuildHouseUpgradeOpen", Private)!.GetValue(hud)!;
+                    if (inHouse) Field<GuildHouseUpgradeDialogController>("guildHouseUpgrade").ShowBox = d => { asked.Add($"box {d.Type} \"{d.Msg}\""); box = d; };
+                    await Seconds(0.6); break;
+                case "house": book.Apply(new GuildMessage(0x39) { Name = book.PlayerName() ?? "Me", HouseLevel = (int)Num(1), HouseTheme = (int)Num(2) }); break;
                 case "gifts": GuildFixture.Gifts(book); break;
                 case "key":
                     foreach (bool down in new[] { true, false }) { Input.ParseInputEvent(new InputEventKey { Keycode = Enum.Parse<Key>(a[1]), PhysicalKeycode = Enum.Parse<Key>(a[1]), Pressed = down }); await Frames(2); }
@@ -331,6 +340,14 @@ public partial class GuildWindowDriver : Node
                     var assets = Field<UiAssets>("assets");
                     foreach (var kv in (IReadOnlyDictionary<string, string>)typeof(UiAssets).GetMethod("StringTable", Private | BindingFlags.Public | BindingFlags.Static)!.Invoke(assets, new object[] { a.Length > 2 ? a[2] : "en" }))
                         if (kv.Key.Contains(a[1], StringComparison.OrdinalIgnoreCase)) GD.Print($"   {kv.Key} = {kv.Value}");
+                    break;
+                case "places":     // where the original has the parts of one of its clips now
+                    void Print(AsDisplayObject o, string at, int deep)
+                    {
+                        GD.Print(string.Create(CultureInfo.InvariantCulture, $"   {at}{o.name}: {o.x:0.##},{o.y:0.##} scale {o.scaleX:0.####},{o.scaleY:0.####} {o.width:0.#}x{o.height:0.#} shown {o.visible} {o.alpha:0.##}"));
+                        if (deep > 0 && o is AsContainer c) for (int i = 0; i < c.Children.Count; i++) Print(c.Children[i], at + "  ", deep - 1);
+                    }
+                    if (Field<GuildHouseUpgradeDialogController>("guildHouseUpgrade").Host.Child(a[1]) is AsDisplayObject part) Print(part, "", a.Length > 2 ? (int)Num(2) : 2);
                     break;
                 case "shot": await Seconds(0.2); await Shot(a[1]); break;
                 default: Check(false, "unknown step " + line); break;

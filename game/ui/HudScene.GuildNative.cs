@@ -55,6 +55,7 @@ public partial class HudScene
     /// <summary>The chat takes the place of the window for fingers, which covers it.</summary>
     void ClosePhoneGuild()
     {
+        if (PhoneGuildHouse != null) guildHouseUpgrade.Close();
         if (PhoneGuild != null) guild.Close();
     }
 

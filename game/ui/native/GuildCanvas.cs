@@ -8,18 +8,13 @@ namespace Ms2Godot.Ui.Native;
 /// The guild window drawn natively: the picture of <see cref="GuildWindow"/> (<see cref="NativeWindowCanvas"/>). The window says which
 /// parts there are and where; every part and every row has a layer of its own, which is drawn again only when it shows something else.
 /// </summary>
-public sealed partial class GuildCanvas : NativeWindowCanvas
+public sealed partial class GuildCanvas : GuildCanvasBase
 {
     public const string Movie = "uiguilddialog";
-    const string Dialog = "guild_dialog", Title = "export_label_title", TextField = "textField";
+    const string Dialog = "guild_dialog", Title = "export_label_title";
     const string TextBox = "export_input_textarea", SliderThumb = "export_btn_spread", MenuGround = "export_scrollinglist_black";
     static readonly StringName NodeName = "GuildCanvas";
 
-    /// <summary>A scroll bar's four parts.</summary>
-    sealed record BarSet(string Symbol, float Wide)
-    {
-        public readonly string Up = Symbol + "/upArrow", Down = Symbol + "/downArrow", Track = Symbol + "/track", Thumb = Symbol + "/thumb";
-    }
     static readonly BarSet PageBar = new("guild_member_scroll_bar", 22), HistoryBar = new("guild_qd_scroll_info", 22), SmallBar = new("export_scroll", 24);
     static readonly BarSet[] BarSets = { PageBar, HistoryBar, SmallBar };
 
@@ -42,17 +37,7 @@ public sealed partial class GuildCanvas : NativeWindowCanvas
     /// <summary>A text of the game with its values.</summary>
     string Said(string key, params object[] values) => ClientFormat.Format(assets.Str(key), values);
 
-    static Vector2 At(double x, double y) => new((float)x, (float)y);
-    static Transform2D Scaled(double x, double y) => new(new Vector2((float)x, 0), new Vector2(0, (float)y), Vector2.Zero);
-    /// <summary>A player's text where markup is read.</summary>
-    static string Escape(string s) => s.Replace("&", "&amp;").Replace("<", "&lt;");
-
     // ---- the pictures
-
-    static readonly Func<string, string, bool> Unnamed_ = static (n, c) => n is null or TextField or "m_msg" && c != Efc;
-    /// <summary>A symbol's own layers and labels, without what the window draws itself. <paramref name="within"/>: those of this child, at its place.</summary>
-    static NativePicture Own(NativePictures p, string symbol, int frame = 0, string within = null) =>
-        p.Part(symbol, within == null ? "own" : "own " + within, Unnamed_, frame, Transform2D.Identity, within);
 
     /// <summary>How wide a stretched button is in the file; the others are drawn as they are.</summary>
     static float NaturalWidth(string symbol) => symbol switch
@@ -70,51 +55,6 @@ public sealed partial class GuildCanvas : NativeWindowCanvas
     static NativePicture Face(NativePictures p, string symbol, int frame, double width, double height) =>
         symbol is GuildWindow.InputFace or GuildWindow.CountFace ? p.Stretch(symbol, (float)width, (float)height, "", null, frame)
         : NaturalWidth(symbol) is var natural && natural > 0 && natural != (float)width ? p.Get(symbol, frame, Scaled(width / natural, 1)) : p.Get(symbol, frame);
-
-    // ---- the fields the texts stand in
-
-    PictureText Named(NativePicture p, string name)
-    {
-        foreach (var t in p.Texts) if (t.Name == name) return t;
-        pics.Fail("no text field " + name);
-        return new PictureText(name, new Rect2(0, 0, 1, 1), default, Vector2.One, new PaintStyle(null, null), "");
-    }
-
-    readonly Dictionary<(string, string), PictureText> fields = new();
-    /// <summary>A named text field of a symbol, in the symbol's place.</summary>
-    PictureText Field(string symbol, string child)
-    {
-        if (fields.TryGetValue((symbol, child), out var t)) return t;
-        var pic = Only(pics, symbol, child);
-        return fields[(symbol, child)] = pic.Texts.Count > 0 ? pic.Texts[0] : Named(pic, child);
-    }
-
-    const float MostText = 1.5f;
-    /// <summary>The field around the middle of its one line, high enough for the largest text size: the line stands where the original's
-    /// does and grows both ways.</summary>
-    PictureText Line(PictureText t)
-    {
-        float line = assets.LineRatios(t.Style.FontClass).Height * t.Style.Size * t.Scale.Y, middle = t.Rect.Position.Y + 2 + line / 2;
-        float height = Math.Max(line * MostText + 8, t.Rect.Size.Y);
-        return t with { Rect = new Rect2(t.Rect.Position.X, middle - height / 2, t.Rect.Size.X, height) };
-    }
-    static PictureText Wide(PictureText t, double x, double width) => t with { Rect = new Rect2(At(x, t.Rect.Position.Y), At(width, t.Rect.Size.Y)) };
-
-    /// <summary>One line in its field, smaller when it is wider than <paramref name="room"/> (0: than the field).</summary>
-    void One(DrawLayer l, PictureText t, string s, Vector2 at, double room = 0, Color? color = null)
-    {
-        if (string.IsNullOrEmpty(s)) return;
-        t = Line(t);
-        float most = t.Rect.Size.X - 4;
-        DrawTextWithin(l, t, s, at, room > 0 ? Math.Min(most, (float)room) : most, color, middle: true);
-    }
-    void One(DrawLayer l, string symbol, string child, string s, Vector2 at, double room = 0, Color? color = null) => One(l, Field(symbol, child), s, at, room, color);
-
-    /// <summary>How wide <see cref="One"/> draws a text.</summary>
-    double WidthOf(PictureText t, string s, double room = 0) => Math.Min(TextWidth(Line(t), s), room > 0 ? room : t.Rect.Size.X - 4);
-
-    /// <summary>A text of more lines in its field, smaller until all of it fits.</summary>
-    void Lines(DrawLayer l, PictureText t, string html, Vector2 at, bool middle = false) => DrawRich(l, t with { Style = t.Style.Wrapped() }, html, at, null, middle, shrinks: true, freely: true);
 
     // ---- the parts
 
@@ -308,35 +248,6 @@ public sealed partial class GuildCanvas : NativeWindowCanvas
         back.Clear();
         DrawPicture(back, Frame(pics), Vector2.Zero);
         if (win.AttendOpen) DrawPicture(back, Only(pics, Dialog, "m_attendBG"), Vector2.Zero);
-    }
-
-    // ---- pictures that come from the players
-
-    readonly List<string> waiting = new();
-    double waited;
-    const double LateStep = 0.5;
-
-    /// <summary>An image drawn at a size; one that is still on its way is drawn when it has come.</summary>
-    void DrawImage(DrawLayer l, string path, Vector2 at, double width, double height)
-    {
-        if (string.IsNullOrEmpty(path)) return;
-        if (image(path) is not { } tex)
-        {
-            if (IsDownload(path) && !waiting.Contains(path)) { waiting.Add(path); Wake(); }
-            return;
-        }
-        l.Pages.Add(tex);
-        RenderingServer.CanvasItemAddTextureRect(l.Id, new Rect2(at, At(width, height)), tex.GetRid());
-    }
-
-    protected override bool Moves => waiting.Count > 0;
-
-    protected override void Move(double delta)
-    {
-        if (waiting.Count == 0 || (waited += delta) < LateStep) return;
-        waited = 0;
-        foreach (var path in waiting)
-            if (image(path) != null) { win.MarkAll(); return; }
     }
 
     // ---- the small windows

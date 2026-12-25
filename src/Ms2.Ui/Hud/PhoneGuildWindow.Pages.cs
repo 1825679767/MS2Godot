@@ -9,7 +9,7 @@ public sealed partial class PhoneGuildWindow
 {
     /// <summary>The sign of the days with more experience; only the Korean data has it.</summary>
     public const string BonusSign = Movie + "guild_info_page/m_guildExpEventImage";
-    const string SortMenu = "sort", CrownSign = Movie + "guild_member_renderer/m_masterIcon", CupWord = "icon_championship", CupIcon = Movie + CupWord, VsKey = "vs game";
+    const string SortMenu = "sort", CupWord = "icon_championship", CupIcon = Movie + CupWord, VsKey = "vs game";
     const uint Short = 0xff7a6b;
     const double EventShape = 148 / 110.0, HeadlineShape = 524 / 116.0;
 
@@ -21,9 +21,7 @@ public sealed partial class PhoneGuildWindow
 
     void BuildList()
     {
-        list.List.Clear();
-        list.List.Content = 0;
-        list.List.View = list.List.Bar = default;
+        Emptied(list);
         var c = ContentOf(list);
         var inner = GuildWindowState.InnerTabs(Guild.Page);
         int top = ContentTop;
@@ -66,9 +64,7 @@ public sealed partial class PhoneGuildWindow
 
     void BuildDetail()
     {
-        detail.List.Clear();
-        detail.List.Content = 0;
-        detail.List.View = detail.List.Bar = default;
+        Emptied(detail);
         switch (Guild.Page)
         {
             case GuildPage.Join: ShowGuild(); break;
@@ -426,7 +422,7 @@ public sealed partial class PhoneGuildWindow
     }
 
     /// <summary>The game against another guild is the first row, and chosen until another is.</summary>
-    bool VsNow(out int at) => (at = picked is null or VsKey ? -1 : At(Guild.Events, KeyOf, false)) < 0;
+    bool VsNow(out int at) => (at = Picked is null or VsKey ? -1 : At(Guild.Events, KeyOf, false)) < 0;
 
     void ShowEvent()
     {
@@ -453,17 +449,6 @@ public sealed partial class PhoneGuildWindow
         t.End();
     }
 
-    /// <summary>A picture as wide as the details; returns where the rest begins.</summary>
-    int Wide(string picture, double shape, int top)
-    {
-        if (string.IsNullOrEmpty(picture)) return top;
-        var c = ContentOf(detail);
-        var p = new PhonePart { Name = "wide picture", Kind = PhoneKind.Picture, Box = new PhoneRect(c.X, top, c.W, (int)Math.Round(c.W / shape)) };
-        p.Icons.Add(new PhoneIcon(picture, p.Box));
-        detail.Parts.Add(p);
-        return p.Box.Bottom + M.Gap;
-    }
-
     // ---- the house, the storage, the raids
 
     void ListHouse(PhoneRect box)
@@ -473,12 +458,7 @@ public sealed partial class PhoneGuildWindow
         list.Parts.Add(Kit.Text("area", Plain(Guild.TextOf("m_areaText")), M.S(44), White, box.Right - M.Gap, y, PhoneAlign.Right, box.W / 2));
         list.Parts.Add(Kit.Text("theme", Plain(Guild.TextOf("m_themeTitle")), M.Big, Gold, box.X + box.W / 2, box.Y + line / 2, PhoneAlign.Middle, box.W - 2 * M.Gap));
         var room = new PhoneRect(box.X, box.Y + line, box.W, box.H - 2 * line);
-        string picture = Guild.TextOf("m_housePreviewImage");
-        if (picture.Length == 0 || PictureShape(picture) is not (> 0 and var shape)) return;
-        int wide = Math.Min(room.W, (int)Math.Round(room.H * shape)), high = Math.Min(room.H, (int)Math.Round(wide / shape));
-        var p = new PhonePart { Name = "house", Kind = PhoneKind.Picture, Box = new PhoneRect(room.X + (room.W - wide) / 2, room.Y + (room.H - high) / 2, wide, high) };
-        p.Icons.Add(new PhoneIcon(picture, p.Box));
-        list.Parts.Add(p);
+        BigPicture("house", Guild.TextOf("m_housePreviewImage"), room);
     }
 
     void ShowHouse()

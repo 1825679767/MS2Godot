@@ -315,9 +315,10 @@ src/Ms2.Ui/Hud/PhoneChatPage.cs	name	1	not drawn: the name of a callback of the 
 src/Ms2.Ui/Hud/PhoneCommunityQueryWindow.cs	isName	1	not a name: which of the two fields was tapped
 src/Ms2.Ui/Hud/PhoneCommunityWindow.cs	row.Name	2	masked before: the row holds what ShownName gave
 src/Ms2.Ui/Hud/PhoneGuildHost.cs	Rt.ToString(name)	-	game data
+src/Ms2.Ui/Hud/PhoneGuildPages.cs	name	2	masked before: the controller gives the window the shown name and finds the real one for the request
 src/Ms2.Ui/Hud/PhoneGuildWindow.Pages.cs	name + " name"	1	not a name of a player: the name of a drawn part
 src/Ms2.Ui/Hud/PhoneGuildWindow.Popups.cs	Guild.GiftTo?.Name ?? T("$s_guild_stroage_gift_popup_select_member")	2	masked before: the controller gives the window the shown name and finds the real one for the request
-src/Ms2.Ui/Hud/PhoneGuildWindow.cs	name	3	masked before: the controller gives the window the shown name and finds the real one for the request
+src/Ms2.Ui/Hud/PhoneGuildWindow.cs	name	1	masked before: the controller gives the window the shown name and finds the real one for the request
 src/Ms2.Ui/Hud/PhoneMailSendWindow.cs	name + " label"	1	not a name: the label of a field
 src/Ms2.Ui/Hud/PhoneMailWindow.cs	card.Groom + " & " + card.Bride	1	masked where it is made: the value is the shown name
 src/Ms2.Ui/Hud/PhoneMailWindow.cs	open.Sender	1	masked where it is made: the value is the shown name

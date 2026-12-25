@@ -961,7 +961,7 @@ public sealed class GuildWindow : GuildWindowState, IDrawnWindow
     public bool Wheel(double x, double y, int steps)
     {
         Lay();
-        if (OnHouse(x, y)) { House.Zoom(steps, x, y); return true; }
+        if (OnHouse(x, y)) { House.Zoom(steps); return true; }
         if (Under(x, y) is not { } s) return false;
         s.Wheel(steps);
         MouseMove(x, y);

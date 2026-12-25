@@ -1,9 +1,11 @@
 namespace Ms2.Ui.Hud;
 
-/// <summary>A picture behind a frame of a window, moved by dragging and enlarged with the wheel; it always fills the frame.</summary>
+/// <summary>A picture behind a frame of a window, moved by dragging and enlarged with the wheel up to its own size; it always fills the
+/// frame.</summary>
 public sealed class PictureView
 {
-    const double Most = 3, Step = 1.1;
+    /// <summary>The turns of the wheel from the whole picture to its own size.</summary>
+    const int Turns = 10;
 
     public readonly double X, Y, Width, Height;
     public Action Moved;
@@ -44,13 +46,16 @@ public sealed class PictureView
     public void Drag(double x, double y) { if (held) Set(x - grabX, y - grabY); }
     public void Release() => held = false;
 
-    /// <summary>Larger or smaller around the mouse.</summary>
-    public void Zoom(int steps, double x, double y)
+    /// <summary>Larger or smaller around the middle of the frame.</summary>
+    public void Zoom(int steps)
     {
-        double to = Math.Clamp(scale * Math.Pow(Step, steps), Least, Least * Most), by = to / scale;
-        if (by == 1) return;
-        var (px, py) = (x - X, y - Y);
+        double least = Least, most = Math.Max(least, 1), to = Math.Clamp(scale + steps * (most - least) / Turns, least, most), by = to / scale;
+        if (Math.Abs(by - 1) < 1e-9) return;
+        var (x, y) = (left, top);
         scale = to;
-        Set(px - (px - left) * by, py - (py - top) * by);
+        Put(Width / 2 - (Width / 2 - x) * by, Height / 2 - (Height / 2 - y) * by);
+        // a picture that is held goes on from where it is now
+        (grabX, grabY) = (grabX + x - left, grabY + y - top);
+        Moved?.Invoke();
     }
 }

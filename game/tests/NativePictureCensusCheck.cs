@@ -61,7 +61,8 @@ public partial class NativePictureCensusCheck : Node
         Walk(set, assets, QuestCanvas.Movie, QuestCanvas.Ask, typeof(QuestCanvas), typeof(NativeWindowCanvas));
         Walk(set, assets, CommunityCanvas.Movie, CommunityCanvas.Ask, typeof(CommunityCanvas), typeof(NativeWindowCanvas));
         Walk(set, assets, CommunityQueryCanvas.Movie, CommunityQueryCanvas.Ask, typeof(CommunityQueryCanvas), typeof(NativeWindowCanvas));
-        Walk(set, assets, GuildCanvas.Movie, GuildCanvas.Ask, typeof(GuildCanvas), typeof(NativeWindowCanvas));
+        Walk(set, assets, GuildCanvas.Movie, GuildCanvas.Ask, typeof(GuildCanvas), typeof(GuildCanvasBase), typeof(NativeWindowCanvas));
+        Walk(set, assets, GuildHouseCanvas.Movie, GuildHouseCanvas.Ask, typeof(GuildHouseCanvas), typeof(GuildCanvasBase), typeof(NativeWindowCanvas));
         Walk(set, assets, MailCanvas.Movie, MailCanvas.Ask, typeof(MailCanvas), typeof(NativeWindowCanvas));
         Walk(set, assets, MailSendCanvas.Movie, MailSendCanvas.Ask, typeof(MailSendCanvas), typeof(NativeWindowCanvas));
         Walk(set, assets, WorldMapCanvas.Movie, WorldMapCanvas.Ask, typeof(WorldMapCanvas), typeof(MapPainter), typeof(NativeWindowCanvas));
@@ -105,7 +106,7 @@ public partial class NativePictureCensusCheck : Node
     /// chat channel's old price, which the canvas draws as a plain bar.</summary>
     static bool OnlyAnArea(NativePictures pics, string movie, string symbol, int frame)
     {
-        var areas = movie == MainInfoCanvas.Movie ? BarAreas : movie == GuildCanvas.Movie ? GuildAreas : Areas;
+        var areas = movie == MainInfoCanvas.Movie ? BarAreas : movie == GuildCanvas.Movie || movie == GuildHouseCanvas.Movie ? GuildAreas : Areas;
         return Array.IndexOf(areas, symbol[(symbol.LastIndexOf('/') + 1)..]) >= 0
             || !pics.Part(symbol, "seen", (name, _) => Array.IndexOf(areas, name) < 0, frame, Transform2D.Identity, nested: frame).Left.Contains("polygon");
     }

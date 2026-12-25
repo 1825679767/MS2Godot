@@ -10,7 +10,7 @@ public sealed partial class GuildCanvas
     const string JoinPage = "guild_join_page", SearchTab = "guild_join_page_search_guild_tab", MyTab = "guild_join_page_search_my_tab", CreatePage = "guild_create_page",
         InfoPage = "guild_info_page", MemberPage = "guild_member_page", ManagePage = "guild_manage_page", AcceptPage = "guild_accept_request_page", SkillPage = "guild_skill_page",
         EventPage = "UIGuildDialog_EventPage", Headline = EventPage + "/m_guildEventVsGame", HousePage = "guild_house_page", House = HousePage + "/m_house", HouseInfo = House + "/m_houseInfo",
-        HouseNpcs = HousePage + "/m_npc", Viewer = "export_image_viewer", StoragePage = "guild_storage_page", Storage = StoragePage + "/m_storage", RaidPage = "guild_raid_page",
+        HouseNpcs = HousePage + "/m_npc", StoragePage = "guild_storage_page", Storage = StoragePage + "/m_storage", RaidPage = "guild_raid_page",
         RaidInfo = RaidPage + "/m_info", RaidHistory = RaidPage + "/m_history", CupPage = "guild_champion_ship_page", CupGauge = CupPage + "/m_ratingGague", CupMark = CupPage + "/m_championMark",
         HistoryPage = "guild_pvp_history_page", CurrentHead = HistoryPage + "/m_currentHeader", PastHistory = HistoryPage + "/m_prevHistory", Participate = "participate_label",
         LevelGauge = "UIGuildDialog_levelGauge";
@@ -85,28 +85,7 @@ public sealed partial class GuildCanvas
         (GuildWindow.MenuFace, 152), (GuildWindow.MenuFace, 128), (GuildWindow.MenuFace, 202), (GuildWindow.MenuFace, 178), (GuildWindow.MenuFace, 198), (GuildWindow.MenuFace, 174),
     };
 
-    /// <summary>The sign for dragging has no name of its own in the file.</summary>
-    const string MouseDrag = "__id29_";
-    static NativePicture ViewerFrame(NativePictures p) => p.Part(Viewer, "frame", static (n, c) => n == null && c == null, 0, Transform2D.Identity);
-    static NativePicture ViewerHints(NativePictures p) => p.Part(Viewer, "hints", static (n, c) => n is "m_mouseBg" or "m_mouseWheel" or MouseDrag, 0, Transform2D.Identity);
-
     // ---- the page
-
-    /// <summary>A symbol's own layers with its labels.</summary>
-    void Ground(DrawLayer l, string symbol, Vector2 at)
-    {
-        var own = Own(pics, symbol);
-        DrawPicture(l, own, at);
-        foreach (var t in own.Texts) Label(l, t, at);
-    }
-
-    /// <summary>A label of the game's own text, which may be marked up: one line, or as many as its field is made for.</summary>
-    void Label(DrawLayer l, PictureText t, Vector2 at, double room = 0)
-    {
-        string s = assets.Str(t.Initial);
-        if (t.Style.Wrap && t.Rect.Size.Y > 2 * assets.LineRatios(t.Style.FontClass).Height * t.Style.Size && TextWidth(t, s) > t.Rect.Size.X - 4) Lines(l, t, s, at);
-        else One(l, t, s, at, room);
-    }
 
     void DrawPage()
     {
@@ -283,12 +262,7 @@ public sealed partial class GuildCanvas
         var at = PageAt + (pics.PlaceOf(HousePage, "m_house") ?? At(10, 53.45));
         var frame = at + (pics.PlaceOf(House, "m_housePreviewImage") ?? At(1.8, -6));
         DrawPicture(page, ViewerFrame(pics), frame);
-        var box = win.House;
-        RenderingServer.CanvasItemSetCustomRect(photo.Id, true, new Rect2(At(box.X, box.Y), At(box.Width, box.Height)));
-        RenderingServer.CanvasItemSetClip(photo.Id, true);
-        string path = win.TextOf("m_housePreviewImage");
-        if (path.Length > 0 && image(path) is { } tex) box.SetSize(tex.GetWidth(), tex.GetHeight());
-        DrawImage(photo, path, At(box.Place.X, box.Place.Y), box.Place.Width, box.Place.Height);
+        DrawView(photo, win.House, win.TextOf("m_housePreviewImage"));
         DrawPicture(over, ViewerHints(pics), frame);
         Ground(over, House, at);
         One(over, House, "m_themeTitle", win.TextOf("m_themeTitle"), at);
@@ -437,10 +411,7 @@ public sealed partial class GuildCanvas
                 Stacked(p.Layer, Field(NpcRow, "m_shopName"), win.Npcs[p.Index].Name, at);
                 Stacked(p.Layer, Field(NpcRow, "m_condition"), win.Npcs[p.Index].Condition, at);
                 break;
-            case FacilityRow:
-                One(p.Layer, FacilityRow, "m_facility1", win.Facilities[p.Index].One, at);
-                One(p.Layer, FacilityRow, "m_facility2", win.Facilities[p.Index].Two, at);
-                break;
+            case FacilityRow: Facilities(p.Layer, FacilityRow, win.Facilities[p.Index], at); break;
             case RaidRow:
                 DrawPicture(p.Layer, Own(pics, RaidRow), at);
                 One(p.Layer, RaidRow, "m_text", win.Raids[p.Index].Text, at);

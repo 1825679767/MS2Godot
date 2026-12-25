@@ -90,6 +90,7 @@ public partial class HudScene
         ShowCommunityAsChosen();
         ShowMailWindows();
         ShowGuildWindow();
+        ShowGuildHouseWindow();
         ShowWorldMap();
     }
 }

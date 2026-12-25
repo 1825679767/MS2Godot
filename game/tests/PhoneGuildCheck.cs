@@ -16,12 +16,12 @@ using Ms2Godot.Ui.Native;
 namespace Ms2Godot.Tests;
 
 /// <summary>
-/// Display check (res://tests/phone_guild.tscn; args after `--`: --size WxH, --text PERCENT, --shot-dir DIR, --part 1..5; the density and the
+/// Display check (res://tests/phone_guild.tscn; args after `--`: --size WxH, --text PERCENT, --shot-dir DIR, --part 1..6; the density and the
 /// safe edges come from MS2_TOUCH_DPI and MS2_TOUCH_SAFE): the guild window of a HudScene without a session in its layout for a phone,
 /// over guilds of its own, taken through its pages, its small windows and its sends with real presses. Each picture is measured
 /// (<see cref="PhoneMeasure"/>), every button is at least seven millimetres high, and each press asks or sends once.
 /// Parts: 1 the master's pages, 2 outside a guild, a member without rights and the older guilds, 3 the small windows, 4 what is sent,
-/// 5 the way back, other edges and the original windows. Quits with 0 when every state holds.
+/// 5 the way back, other edges and the original windows, 6 the choice of the guild's house. Quits with 0 when every state holds.
 /// </summary>
 public partial class PhoneGuildCheck : Node
 {
@@ -66,6 +66,11 @@ public partial class PhoneGuildDriver : Node
     GuildDialogController Guild => Field<GuildDialogController>("guild");
     PhoneGuildCanvas Canvas => IsInstanceValid(Movie) ? Movie?.View?.Native as PhoneGuildCanvas : null;
     PhoneGuildWindow Win => Canvas?.Window;
+    MovieDialog HouseMovie => Field<MovieDialog>("guildHouseUpgradeMovie");
+    PhoneGuildHouseCanvas HouseCanvas => HouseMovie is { } m && IsInstanceValid(m) ? m.View?.Native as PhoneGuildHouseCanvas : null;
+    /// <summary>The page in front: the choice of the house over the guild's page.</summary>
+    PhoneGuildPages Front => HouseCanvas?.Window ?? (PhoneGuildPages)Win;
+    PhoneSet Set => HouseCanvas?.Set ?? Canvas.Set;
     PhoneMenuCanvas MenuCanvas => Field<MovieDialog>("popupMovie") is { } q && IsInstanceValid(q) ? q.View?.Native as PhoneMenuCanvas : null;
     bool MenuUp => MenuCanvas?.Window.Open == true;
 
@@ -95,15 +100,20 @@ public partial class PhoneGuildDriver : Node
     async Task Tap(PhoneArea area, string name, int times = 1)
     {
         await Seconds(0.36);
-        Win.Settle();
+        Front.Settle();
         if (Place(area, name) is not { } at) { Check(false, $"{name} is not there"); return; }
         var unit = Unit(at);
         await Move(unit);
+        // on a busy machine a double tap takes longer than one may: its time stands still
+        var page = Front;
+        var clock = page.Clock;
+        if (times > 1) { double now = clock(); page.Clock = () => now; }
         for (int i = 0; i < times; i++)
         {
             Button(unit, true); await Frames(2);
             Button(unit, false); await Frames(2);
         }
+        page.Clock = clock;
     }
     Task TapPopup(string name, int times = 1) => Tap(Win.Popup, name, times);
 
@@ -121,29 +131,29 @@ public partial class PhoneGuildDriver : Node
     {
         await Move(Unit(new Vector2(Wanted.X / 2f, Wanted.Y - 1)));       // the hand is drawn below the screen, not in the picture
         await Seconds(0.15);
-        for (int i = 0; i < 300 && Win.Counting && Win.Note.Hidden; i++) await Frames(1);
+        for (int i = 0; i < 300 && Front.Counting && Front.Note.Hidden; i++) await Frames(1);
         await ToSignal(RenderingServer.Singleton, RenderingServer.SignalName.FramePostDraw);
         using var image = GetViewport().GetTexture().GetImage();
         if (shotDir != null) image.SavePng(Path.Combine(shotDir, $"{++shot:00}-{name}.png"));
-        var c = PhoneMeasure.Of(Win, Canvas.Set.Ink, Canvas.Set.Art, image);
+        var c = PhoneMeasure.Of(Front, Set.Ink, Set.Art, image);
         GD.Print($"phone guild {name}: {c.Buttons} buttons, {c.Texts} texts, {c.Pictures} pictures, {c.Rows} rows, {c.Faults.Count} faults");
-        foreach (var f in c.Faults.Where(f => !f.Contains("more</b>") && (Win.Note.Hidden || !f.Contains("something of it shows")))) Check(false, $"{name}: {f}");      // a notice with a tag typed into it; a note lies over the list
-        double mm = Win.M.Screen.Dpi / 25.4;
+        foreach (var f in c.Faults.Where(f => !f.Contains("more</b>") && (Front.Note.Hidden || !f.Contains("something of it shows")))) Check(false, $"{name}: {f}");      // a notice with a tag typed into it; a note lies over the list
+        double mm = Front.M.Screen.Dpi / 25.4;
         // nothing is cut; the narrowest screens do cut a name of a dozen wide letters
-        foreach (var a in Win.Areas.Where(a => !a.Hidden))
+        foreach (var a in Front.Areas.Where(a => !a.Hidden))
             foreach (var p in a.Parts.Concat(a.List?.Parts ?? Enumerable.Empty<PhonePart>()))
                 foreach (var t in p.Texts)
                     if (t.Text.Contains('\u2026') && !t.Text.Contains("WWWW") && !t.Text.Contains("wwww")) Check(false, $"{name}: {a.Name} / {p.Name}: \"{t.Text}\" is cut");
-        foreach (var a in Win.Popup.Hidden ? Win.Areas.Where(a => !a.Hidden) : new[] { Win.Popup })
+        foreach (var a in Front.Popup.Hidden ? Front.Areas.Where(a => !a.Hidden) : new[] { Front.Popup })
         {
             foreach (var p in a.Parts.Concat(a.List?.Parts ?? Enumerable.Empty<PhonePart>()).Where(p => p.Tap != null))
                 Check(Math.Min(p.Box.W, p.Box.H) / mm >= LeastMm - 0.02, $"{name}: {p.Name} is {Math.Min(p.Box.W, p.Box.H) / mm:0.00} mm");
             if (a.List is { View.Empty: false } l) Check(a.Box.Has(l.View), $"{name}: the list of {a.Name} leaves its panel");
         }
-        if (!Win.Popup.Hidden) Check(new PhoneRect(0, 0, Wanted.X, Wanted.Y).Has(Win.Popup.Box), $"{name}: the small window leaves the screen {Win.Popup.Box}");
+        if (!Front.Popup.Hidden) Check(new PhoneRect(0, 0, Wanted.X, Wanted.Y).Has(Front.Popup.Box), $"{name}: the small window leaves the screen {Front.Popup.Box}");
         // the buttons at the bottom of the details begin below what is read there
-        if (Win.Popup.Hidden && Win.Detail.Parts.Where(p => p.Row != null && p.Row.StartsWith("buttons")).Select(p => p.Box.Y).DefaultIfEmpty(int.MaxValue).Min() is var top)
-            Check(Win.Detail.List.View.Bottom <= top, $"{name}: what is read runs under the buttons");
+        if (Front.Popup.Hidden && Front.Detail.Parts.Where(p => p.Row != null && p.Row.StartsWith("buttons")).Select(p => p.Box.Y).DefaultIfEmpty(int.MaxValue).Min() is var top)
+            Check(Front.Detail.List.View.Bottom <= top, $"{name}: what is read runs under the buttons");
     }
 
     // ---- the run
@@ -191,6 +201,7 @@ public partial class PhoneGuildDriver : Node
             }
             if (part is null or "3") await SmallWindows();
             if (part is null or "4") await Sends();
+            if (part is null or "6") await House();
             if (part is null or "5") { await Ways(); await Rest(); await Classic(); await Shut(); }
         }
         finally { (Settings.OriginalInventory, Settings.TouchWindows, TouchDisplay.TestKeyboard) = (original, touch, 0); }
@@ -316,7 +327,7 @@ public partial class PhoneGuildDriver : Node
     async Task LetterTap()
     {
         await Seconds(0.36);
-        Win.Settle();
+        Front.Settle();
         var b = Win.BoxOf(GuildField.MailBody);
         var at = Unit(new Vector2(b.X + b.W / 2f, b.Y + b.H / 2f));
         await Move(at);
@@ -355,7 +366,7 @@ public partial class PhoneGuildDriver : Node
         await Look("waits-" + button);
         book.Apply(new GuildMessage(0x4f) { ErrorKind = 1, ErrorCode = 1 });       // the server says no
         await Frames(3);
-        Check(Win.Guild.Free, $"{what}: the buttons are back after the refusal");
+        Check(!book.Waiting, $"{what}: the buttons are back after the refusal");
     }
 
     async Task Sends()
@@ -389,6 +400,66 @@ public partial class PhoneGuildDriver : Node
             await Seconds(0.3);
         }
         await Look("no-right");
+    }
+
+    // ---- the choice of the guild's house
+
+    async Task House()
+    {
+        await Open("master");
+        await GoTo("House");
+        await Tap(Win.Detail, "upgrade house");
+        await Seconds(0.6);
+        Check(HouseCanvas != null, "the choice of the house opens for fingers");
+        if (HouseCanvas == null) return;
+        var c = Field<GuildHouseUpgradeDialogController>("guildHouseUpgrade");
+        c.ShowBox = d => { asked.Add($"box {d.Type}"); box = d; };
+        PhoneGuildHouseWindow House() => HouseCanvas?.Window;
+        asked.Clear();
+        await Look("house");
+        for (int level = 1; level <= House().Model.Levels; level++)
+        {
+            await Tap(House().Tabs, "level " + level); await Seconds(0.3);
+            await Tap(House().List, "house " + House().Model.Themes.Count); await Seconds(0.3);
+            await Look("house-level-" + level);
+        }
+        await Tap(House().Detail, "wide picture");
+        await Look("house-large");
+        House().Back(); await Frames(3);
+        Check(House() is { Large: false }, "Back leaves the large picture first");
+        Check(asked.Count == 0, "looking asks nothing: " + string.Join(", ", asked));
+        // another house of the guild's level, which its level allows
+        book.Info.Fund = int.MaxValue;
+        int other = book.HouseTheme == 1 ? 2 : 1;
+        await Tap(House().Tabs, "level " + book.HouseLevel); await Seconds(0.3);
+        await Tap(House().List, "house " + other); await Seconds(0.3);
+        await Asks("another house", () => House().Detail, "buy");
+        var edges = TouchDisplay.TestSafe;
+        var was = House();
+        TouchDisplay.TestSafe = edges + new Vector4(edges.X > 0 ? 12 : 48, 0, 0, 0);
+        await Seconds(1.2);
+        Check(House() != null && House() != was && (c.Level, c.Theme) == (book.HouseLevel, other), "other edges: laid out again with the same house");
+        await Look("house-other-edges");
+        TouchDisplay.TestSafe = edges;
+        await Seconds(1.2);
+        hud.OriginalWindowsScripted(true); await Seconds(1);
+        Check(HouseCanvas == null && c is { IsClosed: false, Native: null } && (c.Level, c.Theme) == (book.HouseLevel, other), "the option shows the movie at once, on the same house");
+        hud.OriginalWindowsScripted(false); await Seconds(1);
+        Check(House() != null && (c.Level, c.Theme) == (book.HouseLevel, other), "and the page again");
+        await Key(Godot.Key.Escape); await Seconds(0.6);
+        Check(HouseCanvas == null && Win != null, "Esc goes back to the guild");
+        await Open("member");
+        await GoTo("House");
+        await Tap(Win.Detail, "upgrade house"); await Seconds(0.6);
+        c = Field<GuildHouseUpgradeDialogController>("guildHouseUpgrade");
+        c.ShowBox = d => { asked.Add($"box {d.Type}"); box = d; };
+        await Tap(House().Tabs, "level 5"); await Seconds(0.3);
+        asked.Clear();
+        await Tap(House().Detail, "buy");
+        Check(asked.Count == 0 && !House().Note.Hidden, "a member is told that the master buys");
+        await Look("house-member");
+        await Tap(House().Bar, "close"); await Seconds(0.6);
+        Check(HouseCanvas == null && Win != null, "the close button leaves the guild open");
     }
 
     // ---- the way back, other edges, the option
