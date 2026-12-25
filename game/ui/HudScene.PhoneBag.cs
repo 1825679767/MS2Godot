@@ -150,13 +150,16 @@ public partial class HudScene
         var skills = PhoneSkills;
         var goods = PhoneShop;
         var map = PhoneMapPage?.Window;
-        if (phoneBag == null && quests == null && skills == null && goods == null && map == null && PhoneMail == null && PhoneMailSend == null) return;
+        if (phoneBag == null && quests == null && skills == null && goods == null && map == null && PhoneMail == null && PhoneMailSend == null
+            && PhoneCommunity == null && PhoneCommunityQuery == null) return;
         var screen = PhoneUi.ScreenOf(GetWindow());
         var layout = screen.Layout;
         if (phoneBag != null && layout != phoneBag.M.Screen.Layout) RelayoutPhoneBag();
         if (quests != null && layout != quests.M.Screen.Layout) RelayoutPhoneQuests();
         if (skills != null && layout != skills.M.Screen.Layout) RelayoutPhoneSkills();
         if (goods != null && layout != goods.M.Screen.Layout) RelayoutPhoneShop();
+        if (PhoneCommunity is { } community && layout != community.M.Screen.Layout) RelayoutPhoneCommunity();
+        if (PhoneCommunityQuery is { } question && layout != question.M.Screen.Layout) RelayoutPhoneCommunityQuery();
         if (map != null && layout != map.M.Screen.Layout) RelayoutPhoneMap();
         RelayoutPhoneMail(screen);
     }

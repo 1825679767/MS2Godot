@@ -1017,6 +1017,8 @@ public partial class PhoneWindowsDriver : Node
             ("the enchant window", () => Call("OpenItemEnchantShot")), ("the skills", () => Call("OpenSkillBook")),
             ("the quests", () => Call("ToggleQuestLog")), ("the map", () => Call("ToggleWorldMap")), ("the player menu", OpenMenu),
             ("the mailbox", () => Call("ToggleMail")), ("the letter page", () => Call("OpenMailSendShot")),
+            ("the friends", () => Call("ToggleCommunity")),
+            ("the question for a name", () => ((CommunityQueryController)Call("CommunityQuery")).OnQuery(0, 1)),
         })
         {
             open();
