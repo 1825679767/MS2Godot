@@ -101,6 +101,28 @@ public sealed partial class PhoneMarketWindow : PhoneTradeWindow
         MarkAll();
     }
 
+    /// <summary>Shows what the window showed that this one replaces on a changed screen, as far as it is still there.</summary>
+    public void Follow(PhoneMarketWindow before)
+    {
+        if (before.Page != Page) return;
+        fromBag = before.fromBag && (Page != 1 || Bag != null);
+        if (before.chosen != 0) for (int i = 0; i < State.RowCount; i++) if (State.IdAt(i) == before.chosen) (chosen, sheetTab) = (before.chosen, before.sheetTab);
+        if (chosen == 0 && State.Sale != null) sheetTab = before.sheetTab;
+        static double Down(PhoneArea a) => a.List.Scroll.Max > 0 ? a.List.Scroll.Offset / (double)a.List.Scroll.Max : 0;
+        (goodsDown, detailsDown) = (before.goodsDown ?? Down(before.Goods), before.detailsDown ?? Down(before.Details));
+        Edges();
+        MarkAll();
+    }
+    double? goodsDown, detailsDown;      // how far down the lists of the window before were, until they are built here
+
+    void TakePlace(PhoneArea area, ref double? down)
+    {
+        if (down is not { } d) return;
+        down = null;
+        area.List.Scroll.Jump(d * area.List.Scroll.Max);
+        if (area == Goods && ChosenRow >= 0 && area.List.Parts.Find(p => p.Chosen) is { } card) area.List.Show(card);
+    }
+
     /// <summary>The window is gone from its stage.</summary>
     public void Closed()
     {
@@ -279,8 +301,8 @@ public sealed partial class PhoneMarketWindow : PhoneTradeWindow
     {
         if (area == Pages) BuildPages();
         else if (area == Kinds) BuildKinds();
-        else if (area == Goods) BuildGoods();
-        else BuildDetails();
+        else if (area == Goods) { BuildGoods(); TakePlace(Goods, ref goodsDown); }
+        else { BuildDetails(); TakePlace(Details, ref detailsDown); }
     }
 
     // ---- the item's name

@@ -70,11 +70,13 @@ public partial class HudScene
     {
         // the movie does not tell what is filled in: what the drawn window had last stands there again
         var filled = (blackMarket.Native as BlackMarketWindowState)?.Fill ?? marketFilled;
+        var phone = PhoneMarket;
         blackMarket.BeforeReplaced();
         DropMarketView();
         ShowMarketView();
         PhoneMarket?.ReadyBag();       // what lay on the counter is looked for in it
         if (blackMarket.Native is BlackMarketWindowState next) next.Fill = filled;
+        if (phone != null) PhoneMarket?.Follow(phone);
         marketFilled = filled;
     }
 

@@ -126,4 +126,30 @@ public partial class BlackMarketWindowTests
         box.Callback(0, box); box.Callback(0, box);
         Assert.That(r.Take().OfType<BlackMarketCancelRequest>().Select(c => c.Id), Is.EqualTo(new[] { 4L }));
     }
+
+    [Test, GameData]
+    public void APhoneThatIsTurnedShowsTheSameGoodsAndTheSameChoice([Values] bool own)
+    {
+        var r = new Rig().OnPhone(Phones[2]);
+        var goods = Enumerable.Range(1, 10).Select(i => r.Product(i, seller: own ? 77 : 5)).ToArray();
+        if (own)
+        {
+            r.Own(goods);
+            r.Phone.Open(true, false);
+            r.Phone.ShowOwn(true);
+        }
+        else r.FindOnPhone(goods);
+        r.Tap(r.Phone.Goods, "page on");
+        long id = r.Phone.State.IdAt(2);
+        r.Tap(r.Phone.Goods, "listing " + id);
+        var (before, filled) = (r.Phone, r.Phone.State.Fill);
+        r.OnPhone(Phones[1]);
+        r.Phone.State.Fill = filled;
+        r.Phone.Follow(before);
+        r.Phone.Settle();
+        Assert.That((r.Phone.Selling, r.Phone.State.PageNumber, r.Phone.ChosenRow, r.Phone.State.IdAt(2)), Is.EqualTo((false, 2, 2, id)));
+        var list = r.Phone.Goods.List;
+        var card = r.Phone.Goods.Find("listing " + id);
+        Assert.That((card.Box.Y >= list.Scroll.Offset, card.Box.Y + card.Box.H <= list.Scroll.Offset + list.View.H), Is.EqualTo((true, true)), "in sight");
+    }
 }
