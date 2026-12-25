@@ -5,9 +5,11 @@ using System.Linq;
 using System.Reflection;
 using System.Threading.Tasks;
 using Godot;
+using Ms2.Avm2.Flash;
 using Ms2.Formats.Options;
 using Ms2.Net;
 using Ms2.Net.Packets;
+using Ms2.Ui;
 using Ms2.Ui.Touch;
 using Ms2Godot.Net;
 using Ms2Godot.Ui;
@@ -140,5 +142,91 @@ public partial class PhoneHomeDriver : Node
                         GD.Print($"phone home NOTE: {tag}: {name} {box} lies over {part} {r}");     // the PC's places, until they have a page for fingers
             }
         }
+        await Again();
+    }
+
+    static bool Drawn(MovieDialog m) => m != null && GodotObject.IsInstanceValid(m) && !m.Released && m.IsVisibleInTree() && !m.Folded;
+    void Expect(string tag, bool drawn, params string[] names) { foreach (var name in names) Check(Drawn(Movie(name)) == drawn, $"{tag}: {name} is {(drawn ? "away" : "on the screen")}"); }
+
+    /// <summary>What happens to the windows while they are away: they come back with the menu, whole and up to date.</summary>
+    async Task Again()
+    {
+        // the owner's words change while they are away
+        const string Words = "Mind the step";
+        typeof(CubeMapInfo).GetProperty("Message").SetValue(session.CubeMap, Words);
+        Call("OnHomeInfoRefresh", LiveSession.HomeInfoRefresh.Notice);
+        await Frames(10);
+        Expect("words", false, Windows);
+        await Open(1);
+        Expect("words", true, Windows);
+        Check(Said(Movie("homeInfoMovie").Host.Entity as AsContainer).Any(t => t.Contains(Words)), "words: the new ones show with the menu");
+        await Shot("words");
+
+        // opened anew, with the menu open and closed: no frame shows one while the menu is closed
+        foreach (int open in new[] { 1, 0 })
+        {
+            await Open(open);
+            Call("OpenHomeInfo");
+            Call("OpenHomeMenu");
+            bool seen = false;
+            for (int i = 0; i < 60; i++)
+            {
+                await ToSignal(RenderingServer.Singleton, RenderingServer.SignalName.FramePreDraw);
+                seen |= Drawn(Movie("homeInfoMovie")) || Drawn(Movie("homeMenuMovie"));
+            }
+            Check(seen == (open == 1), $"opened anew with {open} open: {(seen ? "seen" : "not seen")}");
+            Expect($"opened anew with {open} open", open == 1, Windows);
+        }
+
+        // the controls with everything on the screen: nothing is put away there
+        var compact = Settings.TouchCompactControls;
+        Settings.TouchCompactControls = TouchOptions.Mode.Off;
+        await Frames(40);
+        Expect("full controls", true, Windows);
+        Settings.TouchCompactControls = compact;
+        await Frames(40);
+        Expect("small controls again", false, Windows);
+        Settings.TouchMode = TouchOptions.Mode.Off;
+        await Frames(40);
+        Expect("no controls", true, Windows);
+        Settings.TouchMode = TouchOptions.Mode.On;
+        await Frames(40);
+        Expect("controls again", false, Windows);
+
+        // the player dies with the menu open, and is up again
+        await Open(1);
+        var player = ((UiModel)typeof(HudScene).GetField("hudModel", Private).GetValue(hud)).Player;
+        player.HpCur = 0;
+        await Frames(30);
+        player.HpCur = player.HpMax;
+        await Open(0);
+        await Open(1);
+        Expect("after a death", true, Windows);
+
+        // somebody else's house: only the owner's words, by the same rule
+        await Open(0);
+        typeof(CubeMapInfo).GetProperty("Owner").SetValue(session.CubeMap, Own + 1);
+        Call("OpenHomeInfo");
+        await Frames(60);
+        Expect("a guest", false, "homeInfoMovie");
+        await Open(1);
+        Expect("a guest", true, "homeInfoMovie");
+        await Shot("guest");
+
+        // out of the house with the menu open: the windows go, and the menu's own parts stay
+        foreach (var name in new[] { "homeInfo", "homeMenu", "housingPoint" })
+            (typeof(HudScene).GetField(name, Private).GetValue(hud) as UiController)?.Close();
+        await Frames(40);
+        foreach (var name in Windows) Check(!Drawn(Movie(name)), $"left: {name} is still there");
+        Expect("left", true, "gameMenuMovie");
+        await Open(0);
+        Expect("left", false, "gameMenuMovie");
+    }
+
+    static IEnumerable<string> Said(AsContainer of)
+    {
+        foreach (var c in of.Children)
+            if (c is AsTextField f) yield return f.Text;
+            else if (c is AsContainer inner) foreach (string t in Said(inner)) yield return t;
     }
 }
