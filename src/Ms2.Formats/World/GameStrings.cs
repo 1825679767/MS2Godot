@@ -697,7 +697,6 @@ public sealed class GameStrings
         ["$s_ms2godot_setup_machine"] = "Compiling the UI code for this device",
         ["$s_ms2godot_setup_layouts"] = "Reading the client's UI layouts",
         ["$s_ms2godot_setup_images"] = "Reading the client's UI images",
-        ["$s_ms2godot_setup_npcs"] = "Baking the npc animations",
         ["$s_ms2godot_setup_players"] = "Baking the player animations",
         ["$s_ms2godot_setup_lamps"] = "Reading the lamps",
         ["$s_ms2godot_setup_done"] = "Done",

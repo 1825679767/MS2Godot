@@ -10,7 +10,7 @@ namespace Ms2Godot.Tests;
 
 /// <summary>
 /// Headless check (res://tests/clip_shared.tscn) that the bodies of one npc model share its clips (<see cref="ClipCache"/>):
-/// two npcs of one row play the same sequences, on the skeleton route and on the baked route; the second body makes no clip of its own, both players hold the same clip
+/// two npcs of one row play the same sequences, on the engine's route and on the skeleton's; the second body makes no clip of its own, both players hold the same clip
 /// object for each, each clip keeps the loop mode of its kf's cycle, and no play on one body clears the other player's track
 /// caches. Quits with 0 when all hold, else 1.
 /// </summary>
@@ -25,30 +25,29 @@ public partial class ClipSharedCheck : Node3D
         var fails = new List<string>();
         int npcId = new[] { 21000001, 21000002, 21000003, 11000001 }.FirstOrDefault(id => table.Find(id) != null);
         if (npcId == 0) { Done(fails, "no npc row", 0); return; }
-        // both routes: two skeleton bodies share the model's full clips, two baked bodies its copies with no bone track
-        bool setting = Settings.BakedNpcAnimation;
-        NpcBakes.Blocking = true;
+        // both routes: two bodies the engine poses share the model's copies with no bone track, two skeleton bodies its full clips
+        // (the engine's first: the layer reads the model once, and for it only while the setting is on)
+        bool setting = Settings.NativeNpcPoses;
         int played = 0;
         string head = $"npc {npcId}:";
-        foreach (bool baked in new[] { false, true })
+        foreach (bool baked in ModelRoutes.Routes())
         {
-            Settings.BakedNpcAnimation = baked;
+            Settings.NativeNpcPoses = baked;
             int first = baked ? 3 : 1, second = first + 1;
             npcs.Add(new NpcAddedEvent(0, new FieldAddNpc { ObjectId = first, NpcId = npcId }));
             npcs.Add(new NpcAddedEvent(0, new FieldAddNpc { ObjectId = second, NpcId = npcId }));
             var (n1, c1) = Pair(npcs, packs, first, second, baked, fails);
             played += n1;
-            head += $" {(baked ? "baked" : "skeleton")} {n1} sequences on two bodies, {c1} cache clears;";
+            head += $" {(baked ? "engine" : "skeleton")} {n1} sequences on two bodies, {c1} cache clears;";
         }
-        Settings.BakedNpcAnimation = setting;
-        NpcBakes.Blocking = false;
+        Settings.NativeNpcPoses = setting;
         Done(fails, head, played);
     }
 
     /// <summary>Plays every named sequence of the model on <paramref name="first"/>, then on <paramref name="second"/>.</summary>
     static (int Played, int Clears) Pair(NpcLayer npcs, PackSet packs, int first, int second, bool baked, List<string> fails)
     {
-        string route = baked ? "baked" : "skeleton";
+        string route = baked ? "engine" : "skeleton";
         var a = Player(npcs, first);
         var b = Player(npcs, second);
         if (a == null || b == null) { fails.Add($"{route}: an npc has no player"); return (0, 0); }

@@ -630,7 +630,7 @@ its per-frame paths:
 - Flipbook frames are decoded from the archive, not read back from the GPU.
 - A ShaderMaterial is copied with `MaterialCopy.Of`, never `Duplicate()`. `Resource.Duplicate` walks the material's
   property list, which asks the server for the shader's uniform list and then each uniform's default: one wait each,
-  16 for a character material. A field of NPCs makes hundreds of such copies when it loads (their baked animation forms,
+  16 for a character material. A field of NPCs makes hundreds of such copies when it loads (the forms a body without a skeleton draws,
   fades, shadow casters), and on `separate` each waits for a busy render thread. `MaterialCopy` asks for a shader's
   uniform names once and keeps them, then copies the values the material has set (those are read from the material,
   not the server). The `material_copy` check scene builds the heavy boss models and compares both copies of all their

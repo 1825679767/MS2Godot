@@ -28,7 +28,7 @@ public static class OwnPhoneText
         "community_more", "quest_track", "bag_not_now", "skill_not_now",
         "touch_help_page", "touch_help_potion", "touch_help_menu", "scale_set", "scale_keep", "scale_classic",
         "setup_checking", "setup_ui", "setup_movies", "setup_translating", "setup_compiling", "setup_machine",
-        "setup_layouts", "setup_images", "setup_npcs", "setup_players", "setup_lamps", "setup_done",
+        "setup_layouts", "setup_images", "setup_players", "setup_lamps", "setup_done",
         "setup_graphics", "setup_opening", "setup_field", "setup_frames",
     };
 
@@ -54,7 +54,7 @@ public static class OwnPhoneText
             "Mehr", "Verfolgen", "Im Moment nicht möglich", "Im Moment nicht möglich.",
             "Wische über die Fähigkeiten, um umzublättern.", "Halte den Trankknopf für den zweiten Gegenstand.", "Tippe für alles andere auf das Menüsymbol.", "Oberfläche für deinen Bildschirm auf {0} % eingestellt ({1} -> {2}).", "Behalten", "100 % verwenden",
             "UI-Code wird geprüft", "Die Oberfläche wird aus deinen Spieldateien erstellt (erster Start mit diesen Dateien)...", "UI-Filme werden gelesen", "UI-Code wird übersetzt", "UI-Code wird kompiliert", "UI-Code wird für dieses Gerät kompiliert",
-            "UI-Layouts werden gelesen", "UI-Bilder werden gelesen", "NPC-Animationen werden vorbereitet", "Charakteranimationen werden vorbereitet", "Straßenlampen werden gelesen", "Fertig", "Die Grafik wird für dieses Gerät vorbereitet (einmalig)...", "Die Fenster des Spiels werden geöffnet", "Das Gebiet wird geladen", "Die Grafik des Gebiets wird kompiliert: bisher {0} Bilder"),
+            "UI-Layouts werden gelesen", "UI-Bilder werden gelesen", "Charakteranimationen werden vorbereitet", "Straßenlampen werden gelesen", "Fertig", "Die Grafik wird für dieses Gerät vorbereitet (einmalig)...", "Die Fenster des Spiels werden geöffnet", "Das Gebiet wird geladen", "Die Grafik des Gebiets wird kompiliert: bisher {0} Bilder"),
         ["pt"] = Rows(
             "Merets", "Mais", "Escolha um item", "Este", "Equipado",
             "Só no equipado", "Prévia", "Mostrar no chat", "Guia", "Ação principal",
@@ -75,7 +75,7 @@ public static class OwnPhoneText
             "Mais", "Acompanhar", "Não é possível agora", "Não é possível agora.",
             "Deslize sobre as habilidades para virar a página.", "Segure o botão da poção para o segundo item.", "Toque no ícone do menu para todo o resto.", "Interface ajustada para {0}% na sua tela ({1} -> {2}).", "Manter", "Usar 100%",
             "Verificando o código da interface", "Criando a interface com os arquivos do seu jogo (primeira vez com estes arquivos)...", "Lendo os filmes da interface", "Convertendo o código da interface", "Compilando o código da interface", "Compilando o código da interface para este dispositivo",
-            "Lendo os layouts da interface", "Lendo as imagens da interface", "Preparando as animações dos NPCs", "Preparando as animações dos personagens", "Lendo os postes de luz", "Pronto", "Preparando os gráficos para este dispositivo (só uma vez)...", "Abrindo as janelas do jogo", "Carregando o mapa", "Compilando os gráficos do mapa: {0} quadros até agora"),
+            "Lendo os layouts da interface", "Lendo as imagens da interface", "Preparando as animações dos personagens", "Lendo os postes de luz", "Pronto", "Preparando os gráficos para este dispositivo (só uma vez)...", "Abrindo as janelas do jogo", "Carregando o mapa", "Compilando os gráficos do mapa: {0} quadros até agora"),
         ["fr"] = Rows(
             "Merets", "Plus", "Choisis un objet", "Celui-ci", "Équipé",
             "Seulement sur l'objet équipé", "Aperçu", "Montrer dans le chat", "Guide", "Action principale",
@@ -96,7 +96,7 @@ public static class OwnPhoneText
             "Plus", "Suivre", "Impossible pour le moment", "Impossible pour le moment.",
             "Glisse sur les compétences pour changer de page.", "Maintiens le bouton de potion pour le second objet.", "Touche l'icône du menu pour tout le reste.", "Interface réglée sur {0} % pour ton écran ({1} -> {2}).", "Garder", "Utiliser 100 %",
             "Vérification du code de l'interface", "Création de l'interface à partir de vos fichiers du jeu (premier lancement avec ces fichiers)...", "Lecture des animations de l'interface", "Conversion du code de l'interface", "Compilation du code de l'interface", "Compilation du code de l'interface pour cet appareil",
-            "Lecture des mises en page de l'interface", "Lecture des images de l'interface", "Préparation des animations des PNJ", "Préparation des animations des personnages", "Lecture des lampadaires", "Terminé", "Préparation des graphismes pour cet appareil (une seule fois)...", "Ouverture des fenêtres du jeu", "Chargement de la carte", "Compilation des graphismes de la carte : {0} images pour l'instant"),
+            "Lecture des mises en page de l'interface", "Lecture des images de l'interface", "Préparation des animations des personnages", "Lecture des lampadaires", "Terminé", "Préparation des graphismes pour cet appareil (une seule fois)...", "Ouverture des fenêtres du jeu", "Chargement de la carte", "Compilation des graphismes de la carte : {0} images pour l'instant"),
         ["es"] = Rows(
             "Merets", "Más", "Elige un objeto", "Este", "Equipado",
             "Solo en el equipado", "Vista previa", "Mostrar en el chat", "Guía", "Acción principal",
@@ -117,7 +117,7 @@ public static class OwnPhoneText
             "Más", "Seguir", "Ahora no es posible", "Ahora no es posible.",
             "Desliza sobre las habilidades para pasar de página.", "Mantén pulsado el botón de poción para el segundo objeto.", "Toca el icono del menú para todo lo demás.", "Interfaz ajustada al {0} % para tu pantalla ({1} -> {2}).", "Conservar", "Usar 100 %",
             "Comprobando el código de la interfaz", "Creando la interfaz con los archivos de tu juego (primer inicio con estos archivos)...", "Leyendo las animaciones de la interfaz", "Convirtiendo el código de la interfaz", "Compilando el código de la interfaz", "Compilando el código de la interfaz para este dispositivo",
-            "Leyendo los diseños de la interfaz", "Leyendo las imágenes de la interfaz", "Preparando las animaciones de los PNJ", "Preparando las animaciones de los personajes", "Leyendo las farolas", "Listo", "Preparando los gráficos para este dispositivo (solo una vez)...", "Abriendo las ventanas del juego", "Cargando el mapa", "Compilando los gráficos del mapa: {0} fotogramas hasta ahora"),
+            "Leyendo los diseños de la interfaz", "Leyendo las imágenes de la interfaz", "Preparando las animaciones de los personajes", "Leyendo las farolas", "Listo", "Preparando los gráficos para este dispositivo (solo una vez)...", "Abriendo las ventanas del juego", "Cargando el mapa", "Compilando los gráficos del mapa: {0} fotogramas hasta ahora"),
         ["cn"] = Rows(OwnChineseText.Rows,
             "蘑菇币", "更多", "请选择道具", "此道具", "已装备",
             "仅限已装备的道具", "预览", "发送到聊天", "指南", "主要操作",
@@ -138,7 +138,7 @@ public static class OwnPhoneText
             "更多", "追踪", "现在无法进行", "现在无法进行。",
             "在技能上滑动即可翻页。", "长按药水按钮可使用第二个道具。", "其他功能请点按菜单图标。", "已根据您的屏幕将界面大小设为{0}%（{1} -> {2}）。", "保留", "使用100%",
             "正在检查界面代码", "正在用客户端文件制作界面（首次启动）...", "正在读取界面动画", "正在转换界面代码", "正在编译界面代码", "正在为此设备编译界面代码",
-            "正在读取界面布局", "正在读取界面图片", "正在准备NPC动作", "正在准备角色动作", "正在读取路灯", "完成", "正在为此设备准备画面（仅一次）...", "正在打开游戏窗口", "正在载入地图", "正在编译地图画面：已完成{0}帧"),
+            "正在读取界面布局", "正在读取界面图片", "正在准备角色动作", "正在读取路灯", "完成", "正在为此设备准备画面（仅一次）...", "正在打开游戏窗口", "正在载入地图", "正在编译地图画面：已完成{0}帧"),
         ["jp"] = Rows(
             "メレット", "その他", "アイテムを選んでください", "このアイテム", "装備中",
             "装備中のものだけ", "プレビュー", "チャットに表示", "ガイド", "メイン操作",
@@ -159,7 +159,7 @@ public static class OwnPhoneText
             "その他", "追跡", "今はできません", "今はできません。",
             "スキルの上をフリックするとページが変わります。", "ポーションボタンを長押しすると2つ目のアイテムを使えます。", "その他の機能はメニューアイコンをタップしてください。", "画面に合わせてUIの大きさを{0}%にしました（{1} -> {2}）。", "このまま", "100%にする",
             "UIコードを確認中", "ゲームファイルからUIを作成中（このファイルでの初回起動）...", "UIムービーを読み込み中", "UIコードを変換中", "UIコードをコンパイル中", "この端末用にUIコードをコンパイル中",
-            "UIレイアウトを読み込み中", "UI画像を読み込み中", "NPCの動きを準備中", "キャラクターの動きを準備中", "街灯を読み込み中", "完了", "この端末用にグラフィックを準備中（初回のみ）...", "ゲームのウィンドウを開いています", "マップを読み込み中", "マップのグラフィックをコンパイル中：現在{0}フレーム"),
+            "UIレイアウトを読み込み中", "UI画像を読み込み中", "キャラクターの動きを準備中", "街灯を読み込み中", "完了", "この端末用にグラフィックを準備中（初回のみ）...", "ゲームのウィンドウを開いています", "マップを読み込み中", "マップのグラフィックをコンパイル中：現在{0}フレーム"),
     };
 
     static Dictionary<string, string> Rows(IReadOnlyDictionary<string, string> more, params string[] words)

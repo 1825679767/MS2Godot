@@ -179,7 +179,6 @@ public static class OwnKoreanText
         ["$s_ms2godot_setup_machine"] = "\uC774 \uAE30\uAE30\uC5D0 \uB9DE\uAC8C UI \uCF54\uB4DC \uCEF4\uD30C\uC77C \uC911",
         ["$s_ms2godot_setup_layouts"] = "UI \uB808\uC774\uC544\uC6C3 \uC77D\uB294 \uC911",
         ["$s_ms2godot_setup_images"] = "UI \uC774\uBBF8\uC9C0 \uC77D\uB294 \uC911",
-        ["$s_ms2godot_setup_npcs"] = "NPC \uB3D9\uC791 \uC900\uBE44 \uC911",
         ["$s_ms2godot_setup_players"] = "\uCE90\uB9AD\uD130 \uB3D9\uC791 \uC900\uBE44 \uC911",
         ["$s_ms2godot_setup_lamps"] = "\uAC00\uB85C\uB4F1 \uC77D\uB294 \uC911",
         ["$s_ms2godot_setup_done"] = "\uC644\uB8CC",

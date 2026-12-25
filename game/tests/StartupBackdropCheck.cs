@@ -158,7 +158,7 @@ public partial class StartupBackdropCheck : Control
                 float wide = font.GetStringSize(shown, HorizontalAlignment.Left, -1, size).X;
                 if (wide > 2 * 560) Fail($"{folder} {key}: {wide:0} wide");
             }
-        Check(lines == 8 * 16, $"status lines of the first start in eight languages ({lines})");
+        Check(lines == 8 * 15, $"status lines of the first start in eight languages ({lines})");
     }
 
     void ApplyNextSizeAndMode()

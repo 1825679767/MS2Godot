@@ -12,8 +12,8 @@ namespace Ms2Godot.Net;
 /// and decode the textures the texture cache lacks (no engine call but the decoded pixels, under
 /// <see cref="EngineCalls.Gate"/>); while the loading screen covers the field the main thread then takes the model as the
 /// row's (<see cref="ModelFor(NpcRow)"/>), builds one body of it (its meshes, materials and textures stay with the model,
-/// <see cref="Model.Meshes"/>, which every later body of the row draws) and frees that body, and asks for its bake. The
-/// loading screen waits for them as for the npcs' bakes (one hold, one cap). A row spawned before its turn takes its prep
+/// <see cref="Model.Meshes"/>, which every later body of the row draws) and frees that body. The
+/// loading screen waits for them (one hold, one cap). A row spawned before its turn takes its prep
 /// as it is (the spawn waits for a worker still on it) and builds its body itself; after the loading screen no model is
 /// built ahead. In a live session (<see cref="BodiesOnWorkers"/>) an npc arriving in play whose row has no model yet (one
 /// the list does not name, or whose workers still run) gets a prep of its own and waits hidden for it
@@ -41,6 +41,7 @@ public sealed partial class NpcLayer
         public Dictionary<int, ClipData> Clips;
         public KfAnimation Free;
         public float FreeReach;
+        public AnimBake Live;
         public List<string> ClipWarnings;
         /// <summary>The row has its model (a step or a spawn took the prep).</summary>
         public bool Taken;
@@ -162,7 +163,8 @@ public sealed partial class NpcLayer
                     textures.Add((ModelBuilder.TextureKey(at.Archive, at.Entry), at.Archive, at.Entry));
             p.KfmEntry = kfmEntry; p.Folder = folder; p.Kfm = kfm; p.NifEntry = nif; p.Textures = textures;
             p.Data = md;
-            var read = ReadClips(kfmEntry, folder, md, kfm, null);
+            var read = ReadClips(kfmEntry, folder, md, kfm, null, p.Live = NativePoses.On ? AnimBake.MakeLive(md, kfm.Root) : null);
+            if (p.Live is not { Refused: null }) NativeMeshes.Ahead(md);   // a body that plays in the engine has meshes of its own form
             p.CompanionEntry = read.CompanionEntry; p.Companion = read.Companion;
             p.Clips = read.Clips;
             p.Free = read.Free; p.FreeReach = read.FreeReach;
@@ -187,7 +189,7 @@ public sealed partial class NpcLayer
     /// <summary>The clips of every sequence of <paramref name="kfm"/> (<see cref="ReadClip"/>, as BuildAnim reads them), the
     /// companion xml read once first unless <paramref name="companion"/> holds it. No engine call: a worker runs it; a field
     /// left stops it.</summary>
-    ClipSet ReadClips(string kfmEntry, string folder, ModelData md, KfmFile kfm, Dictionary<string, List<(double time, string text)>> companion)
+    ClipSet ReadClips(string kfmEntry, string folder, ModelData md, KfmFile kfm, Dictionary<string, List<(double time, string text)>> companion, AnimBake live = null)
     {
         var set = new ClipSet { Warnings = new List<string>(), Clips = new Dictionary<int, ClipData>() };
         string x = set.CompanionEntry = KfCompanionKeys.XmlEntry(kfmEntry);
@@ -201,15 +203,17 @@ public sealed partial class NpcLayer
         {
             if (prepDropped) break;
             if (set.Clips.ContainsKey(seq.Id)) continue;
-            try { set.Clips[seq.Id] = ReadClip(packs, mb.Spec, folder, md, kfm.Root, seq, set.Companion); }
+            try { set.Clips[seq.Id] = ReadClip(packs, mb.Spec, folder, md, kfm.Root, seq, set.Companion, live); }
             catch (Exception ex) { set.Clips[seq.Id] = null; set.Warnings.Add($"kf {ClipEntry(folder, seq)}: {ex.Message}"); }
         }
+        live?.FillFrom(kfm.ByName("Idle_A")?.Id ?? -1, set.Clips.Keys);
         if (prepDropped || md.Controlled.Count == 0) return set;
         try
         {
             var bodies = new List<KfAnimation>(set.Clips.Count);
             foreach (var c in set.Clips.Values) if (c != null) bodies.Add(c.Kf);
             set.Free = KfAnimation.FreeControllers(packs, mb.Spec, NpcArchive, KfmFile.Resolve(kfmEntry, kfm.Nif), md, bodies);
+            live?.SetFree(set.Free);
             if (set.Free != null) set.FreeReach = World.OffscreenAnimation.Reach(md, set.Free);
         }
         catch (Exception ex) { set.Warnings.Add($"{kfmEntry} controllers: {ex.Message}"); }
@@ -224,7 +228,7 @@ public sealed partial class NpcLayer
         foreach (var (key, archive, entry) in p.ToDecode)
         {
             if (prepDropped || p.Dropped) break;
-            if (mb.DecodeOffThread(archive, entry) is { } img) images.Add((key, img));
+            if (mb.DecodeOffThread(archive, entry, true) is { } img) images.Add((key, img));
         }
         lock (EngineCalls.Gate)
         {
@@ -239,7 +243,7 @@ public sealed partial class NpcLayer
 
     /// <summary>The row's model from its prep (its workers done first): its load warnings pushed, its decoded pixels staged
     /// for the next build (<see cref="ReleaseStaged"/> lets go of what that build did not take); with
-    /// <paramref name="warm"/> one body built and freed and its bake asked for; under the loading screen its clips queued for
+    /// <paramref name="warm"/> one body built and freed; under the loading screen its clips queued for
     /// the covered frames (<see cref="WarmClip"/>). Null when the row has no model.</summary>
     Model TakePrep(ModelPrep p, bool warm)
     {
@@ -253,7 +257,7 @@ public sealed partial class NpcLayer
         else if (p.Data != null)
         {
             foreach (var w in p.Data.Warnings) GD.PushWarning($"model {NpcArchive}/{p.NifEntry}: {w}");
-            m = new Model { Data = p.Data, Kfm = p.Kfm, Folder = p.Folder, Row = p.Row, KfmEntry = p.KfmEntry, Clips = p.Clips, Free = p.Free, FreeReach = p.FreeReach };
+            m = new Model { Data = p.Data, Kfm = p.Kfm, Folder = p.Folder, Row = p.Row, KfmEntry = p.KfmEntry, Clips = p.Clips, Free = p.Free, FreeReach = p.FreeReach, Live = p.Live };
             PrepReadOff++;
             if (p.ClipWarnings != null) foreach (var w in p.ClipWarnings) GD.PushWarning(w);
             if (p.CompanionEntry != null) companionKeys.TryAdd(p.CompanionEntry, p.Companion);
@@ -269,16 +273,16 @@ public sealed partial class NpcLayer
         }
         if (m == null) return m;
         ListKeyEffects(m);
-        bool baked = Settings.BakedNpcAnimation && m.Data.Bones.Count > 0;
+        bool posed = m.Live is { Refused: null } && m.Data.Bones.Count > 0;   // the engine poses it: its clips are the copies with no bone track
         if (warm)
         {
-            mb.Build(m.Data, p.Row.Kfm, m.Meshes).Free();
-            if (baked) Bakes().Get(m.KfmEntry, m.Data, m.Kfm, m.Folder, mb);
+            bool live = m.Live?.FinishLive(mb) == true;
+            mb.Build(m.Data, p.Row.Kfm, live ? m.Live.StandIns : m.Meshes).Free();
             PrepBuilt++;
             ReleaseStaged();
         }
         // a row a spawn takes under the loading screen has its clips made there too, not at their first play
-        if ((warm || NpcBakes.Covered()) && m.Clips != null) foreach (int seqId in m.Clips.Keys) clipWarm.Enqueue((m, seqId, baked));
+        if ((warm || Covered()) && m.Clips != null) foreach (int seqId in m.Clips.Keys) clipWarm.Enqueue((m, seqId, posed));
         return m;
     }
 
@@ -313,8 +317,8 @@ public sealed partial class NpcLayer
     readonly Queue<(Model M, int SeqId, bool Baked)> clipWarm = new();
 
     /// <summary>Under the loading screen: a clip a worker read is made, as <see cref="Anim"/> makes it for the route the
-    /// model's bodies take (on the baked route with no bone track), so the sequence's first play in the field makes none.
-    /// The read stays on the model for the other route's clip (a body that is not baked yet).</summary>
+    /// model's bodies take (for a body the engine poses with no bone track), so the sequence's first play in the field makes none.
+    /// The read stays on the model for the other route's clip (a body on its skeleton).</summary>
     void WarmClip(Model m, int seqId, bool baked)
     {
         if ((baked ? m.PoseFree : m.Anims).ContainsKey(seqId) || m.Clips == null || !m.Clips.TryGetValue(seqId, out var c)) return;
@@ -354,7 +358,7 @@ public sealed partial class NpcLayer
             if (q.Taken || q.Stage == 3 || Prepare(q, false)) continue;
             if (++ahead >= PrepAhead) break;
         }
-        if (!NpcBakes.Covered()) return;            // in play no body is built ahead: a spawn builds its own
+        if (!Covered()) return;            // in play no body is built ahead: a spawn builds its own
         long t0 = Stopwatch.GetTimestamp();
         int built = 0;
         while (prepQueue.Count > 0)
@@ -422,7 +426,7 @@ public sealed partial class NpcLayer
     /// done with the row's spawn effects built).</summary>
     ModelPrep ArrivalPrep(NpcRow row, string kfm)
     {
-        if (BodiesOnWorkers?.Invoke() != true || NpcBakes.Covered()) return null;
+        if (BodiesOnWorkers?.Invoke() != true || Covered()) return null;
         if (!string.Equals(kfm, row.Kfm, StringComparison.OrdinalIgnoreCase)) return null;
         // the model here (or the prep done): the body builds in the add, unless the row's spawn effects still build; the body
         // waits for them, as a body whose prep runs does in ArrivedBodies (with the model here, a prep taken already)
