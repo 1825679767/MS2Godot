@@ -251,20 +251,27 @@ public partial class MailWindowDriver
 
     async Task Cost()
     {
-        foreach (string which in new[] { "first", "second", "third" })
+        double[] list = new double[12], writing = new double[12];
+        for (int i = 0; i < list.Length; i++)
         {
-            await Seconds(0.5);
+            await Seconds(0.3);
+            int collected = GC.CollectionCount(0);
             var watch = Stopwatch.StartNew();
             long bytes = GC.GetAllocatedBytesForCurrentThread();
             Call("OpenMail");
-            double ms = watch.Elapsed.TotalMilliseconds; long kb = (GC.GetAllocatedBytesForCurrentThread() - bytes) / 1024;
+            list[i] = watch.Elapsed.TotalMilliseconds;
+            long kb = (GC.GetAllocatedBytesForCurrentThread() - bytes) / 1024;
             await Frames(1);
+            int between = GC.CollectionCount(0);
             watch.Restart(); bytes = GC.GetAllocatedBytesForCurrentThread();
             Call("OpenMailSend", new object[] { null });
-            GD.Print($"   cost {which}: mailbox {ms:0.0} ms {kb} KB, writing {watch.Elapsed.TotalMilliseconds:0.0} ms {(GC.GetAllocatedBytesForCurrentThread() - bytes) / 1024} KB");
-            await Seconds(0.5);
+            writing[i] = watch.Elapsed.TotalMilliseconds;
+            GD.Print($"   cost {i + 1}: mailbox {list[i]:0.0} ms {kb} KB, writing {writing[i]:0.0} ms {(GC.GetAllocatedBytesForCurrentThread() - bytes) / 1024} KB, collections {between - collected} + {GC.CollectionCount(0) - between}");
+            await Seconds(0.3);
             Mail.Close(); Send.Close();
         }
+        static string Of(double[] ms) { var again = ms[1..]; Array.Sort(again); return $"{ms[0]:0.0} ms first, then {again[again.Length / 2]:0.0} (at most {again[^1]:0.0})"; }
+        GD.Print($"   cost: mailbox {Of(list)}, writing {Of(writing)}");
         await Seconds(0.6);
     }
 }
