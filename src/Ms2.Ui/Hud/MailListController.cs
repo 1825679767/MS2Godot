@@ -636,7 +636,6 @@ public sealed class MailListController : UiController
         if (Native != null)
         {
             ShowRows();
-            Native.ClearCheckAll();
             UpdateMailCount();
             Native.SetPageButtons(IsPageValid(page - 1), IsPageValid(page + 1));
             return;
@@ -856,7 +855,6 @@ public sealed class MailListController : UiController
     void ClearChecks()
     {
         checkedMails.Clear();
-        Native?.ClearCheckAll();
         if (Child("m_checkAll") is { } all) Host.Set(all, "selected", false);
     }
 

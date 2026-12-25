@@ -67,8 +67,6 @@ public interface IMailListWindow
     void ShowLetter(MailLetter letter);
     /// <summary>A letter was read: its row says so.</summary>
     void MarkRead(long id);
-    /// <summary>The mark "all" goes.</summary>
-    void ClearCheckAll();
     /// <summary>The server was asked for something that changes the letters, and has not answered yet.</summary>
     void SetWaiting(bool waiting);
 

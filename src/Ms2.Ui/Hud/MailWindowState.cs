@@ -65,8 +65,8 @@ public abstract class MailWindowState : IMailListWindow
     public int PageNumber { get; private set; } = 1;
     public bool CanGoBack { get; private set; }
     public bool CanGoOn { get; private set; }
-    /// <summary>The mark that sets all marks of the page.</summary>
-    public bool AllMarked { get; private set; }
+    /// <summary>The mark that sets all marks of the page: it is on while every letter that can have a mark has one.</summary>
+    public bool AllMarked => CanMarkAny && rows.All(static r => r.Checked || r.Ad);
     public int Unread(int tab) => unread[tab];
     public static string TabLabel(int tab) => tab == PlayerTab ? "$s_mail_tab_normal" : "$s_mail_tab_system";
 
@@ -88,7 +88,6 @@ public abstract class MailWindowState : IMailListWindow
     {
         if (tab == Tab || (uint)tab >= Tabs) return;
         Tab = tab;
-        AllMarked = false;
         Mark(MailDirty.Tabs | MailDirty.List | MailDirty.Buttons);
     }
 
@@ -123,13 +122,6 @@ public abstract class MailWindowState : IMailListWindow
     }
 
     public void MarkRead(long id) { if (IndexOf(id) is >= 0 and var row) SetRow(row, rows[row] with { Read = true }); }
-
-    public void ClearCheckAll()
-    {
-        if (!AllMarked) return;
-        AllMarked = false;
-        Mark(MailDirty.List);
-    }
 
     // ---- the open letter
 
@@ -219,12 +211,6 @@ public abstract class MailWindowState : IMailListWindow
     {
         if ((uint)row >= (uint)rows.Count || !CanMark(row)) return;
         SetMark(row, !rows[row].Checked);
-        bool all = rows.All(static r => r.Checked || r.Ad);
-        if (all != AllMarked)
-        {
-            AllMarked = all;
-            Mark(MailDirty.List);
-        }
         PickRow(row);
     }
 
@@ -241,9 +227,8 @@ public abstract class MailWindowState : IMailListWindow
     public void PickAll()
     {
         if (!CanMarkAny) return;
-        AllMarked = !AllMarked;
-        for (int i = 0; i < rows.Count; i++) SetMark(i, AllMarked);
-        Mark(MailDirty.List);
+        bool on = !AllMarked;
+        for (int i = 0; i < rows.Count; i++) SetMark(i, on);
     }
 
     public bool CanMarkAny => rows.Any(static r => !r.Ad);

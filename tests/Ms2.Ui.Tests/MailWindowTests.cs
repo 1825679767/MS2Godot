@@ -241,6 +241,20 @@ public class MailWindowTests
         }
     }
 
+    /// <summary>The mark for all says what the page's marks say, also after the list was written again.</summary>
+    [Test, GameData]
+    public void TheMarkForAllFollowsTheList()
+    {
+        var b = new Box(phone, M(101, 1, 5, read: 1), M(101, 2, 6, read: 1));
+        b.W.PickAll();
+        Assert.That(b.W.AllMarked, Is.True);
+        b.C.RefreshMailList();
+        Assert.That((b.W.AllMarked, b.W.Rows.All(r => r.Checked)), Is.EqualTo((true, true)));
+        b.Answer(new MailMessage.Listed(new[] { M(101, 3, 7) }));
+        b.Answer(new MailMessage.EndList());
+        Assert.That((b.W.AllMarked, b.W.Rows.Count(r => r.Checked)), Is.EqualTo((false, 2)));
+    }
+
     /// <summary>The refusal of a letter that is sent is no answer to a request of the list.</summary>
     [Test, GameData]
     public void ARefusedLetterIsNoAnswerToATake()
