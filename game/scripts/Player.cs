@@ -298,6 +298,7 @@ public partial class Player : CharacterBody3D
     Ladder lsub;
     Climbables.Climb ladder;
     bool upFlip, downFlip, stepRunning, stepBegan;
+    float cycleT, cycleLen;   // the climb cycle's time, and when the next may start
     float stepT, stepDur, stepPrevRatio;
     Vector3 la, lb, lc;
     float lt, ldur;
@@ -1620,15 +1621,25 @@ public partial class Player : CharacterBody3D
                 return;
         }
 
-        // EndOfSequence of a climb cycle: the other hand next time; the next cycle starts at once while the key is held
-        if (lsub is Ladder.Up or Ladder.Down && !stepRunning && stepBegan && !Anim.IsPlaying())
+        // the step's 200 ms are over: with its key held the cycle plays to its end (EndOfSequence, stateladder.cpp:321-343), then
+        // the other hand's starts; released or turned round, the state is idle at once (vfunc_3, stateladder.cpp:226-239)
+        float over = 0;
+        if (lsub is Ladder.Up or Ladder.Down && !stepRunning && stepBegan)
         {
-            if (lsub == Ladder.Up) upFlip = !upFlip; else downFlip = !downFlip;
-            lsub = Ladder.Idle;
+            if (lsub == Ladder.Up ? rawInput.Y <= 0 : rawInput.Y >= 0) lsub = Ladder.Idle;
+            else if (cycleT >= cycleLen - 1e-4f)
+            {
+                if (lsub == Ladder.Up) upFlip = !upFlip; else downFlip = !downFlip;
+                lsub = Ladder.Idle;
+                over = Mathf.Min(cycleT - cycleLen, dt);
+            }
         }
-        // StateLadder::vfunc_3: a climb cycle per up / down key; 75 units over 200 ms from the sequence's "begin" key
+        // StateLadder::vfunc_3: a climb cycle per up / down key; 75 units over 200 ms from the sequence's "begin" key. The idle
+        // comes in through a blend first (0.1 s), which NiActorManager::Update plays to its end before the next sequence starts
+        // (NiActorManager.cpp:452-775): the hands rest that long after the take and after a step let go
         if (lsub == Ladder.Idle)
         {
+            if (blendHold >= 0) return;
             if (rawInput.Y > 0)
             {
                 // vfunc_3 sets 0x2b (stateladder.cpp:236-237) and UpdateClimb puts 0x2a back in the same update when the top
@@ -1640,7 +1651,10 @@ public partial class Player : CharacterBody3D
             else if (rawInput.Y < 0) { lsub = Ladder.Down; stepRunning = false; stepBegan = false; }
             else return;
             PlayAct(lsub == Ladder.Up ? (upFlip ? Act.LadderLUp : Act.LadderRUp) : (downFlip ? Act.LadderLDown : Act.LadderRDown), restart: true);
+            cycleT = over;
+            cycleLen = Mathf.Max(blendHold, 0) + (Anim.IsPlaying() ? (float)Anim.CurrentAnimationLength : MoveConfig.LadderStepTime) + MoveConfig.LadderCycleGap;
         }
+        cycleT += dt;
 
         float rate = 1f;
         if (!stepBegan)
@@ -1649,7 +1663,7 @@ public partial class Player : CharacterBody3D
             if (begin < 0 || Anim.CurrentAnimationPosition >= begin)
             {
                 stepBegan = stepRunning = true;
-                stepT = 0;
+                stepT = over;
                 stepPrevRatio = 0;
                 stepDur = MoveConfig.LadderStepTime / rate;
             }

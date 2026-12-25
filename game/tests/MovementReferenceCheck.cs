@@ -19,10 +19,16 @@ namespace Ms2Godot.Tests;
 /// one whose keys it read, this client in the same one, so its place a frame earlier is compared; "within" (units) widens a
 /// course's tolerance. The places come from the controller library the original is linked with, driven by its state rules
 /// (StateIdle, StateWalk, StateJump, StateFall, StateLand; PCBase::vfunc_68; GameObjectController::Move) in these courses.
+/// With <see cref="States"/> (res://tests/movement_states.tscn, needs MS2_DATA and MS2_NIFXML or local.cfg) the body has its sequences
+/// and the courses are those of the other states: "ladder" (place, yaw, extrude), "cube" (a grid cell), "gliderow" and "marker"
+/// (a moving block: bottom centre, size, direction, speed, wait, way and wait in ms) in the world, "climbs", "face" and "at"
+/// (seconds, then dash, glide or hit with its push) in a course; see MovementReferenceStates.cs.
 /// Env: MS2_MOVE_COURSES (another course file) and MS2_MOVE_OUT (writes one line per frame: course, frame, state, x, y, z, on the ground).
 /// </summary>
 public partial class MovementReferenceCheck : Node3D
 {
+    /// <summary>The courses of the ladder, the climb, the dash, the glide, the hit and the moving blocks.</summary>
+    [Export] public bool States;
     readonly NxController.FaceGrids faceGrids = new();
     readonly List<string> fails = new();
     Player pc;
@@ -39,11 +45,15 @@ public partial class MovementReferenceCheck : Node3D
 
     public override void _Ready()
     {
-        coursesFile = Env("MS2_MOVE_COURSES") is { Length: > 0 } other ? other : ProjectSettings.GlobalizePath("res://tests/movement_reference.txt");
-        var visual = new Node3D();
-        var anim = new AnimationPlayer();
-        visual.AddChild(anim);
-        pc = Player.Create(visual, anim, faceGrids);
+        coursesFile = Env("MS2_MOVE_COURSES") is { Length: > 0 } other ? other : ProjectSettings.GlobalizePath(States ? "res://tests/movement_states.txt" : "res://tests/movement_reference.txt");
+        if (States) pc = DataBody();
+        else
+        {
+            var visual = new Node3D();
+            var anim = new AnimationPlayer();
+            visual.AddChild(anim);
+            pc = Player.Create(visual, anim, faceGrids);
+        }
         AddChild(pc);
         pc.SetProcess(false);
         pc.SetPhysicsProcess(false);
@@ -125,8 +135,10 @@ public partial class MovementReferenceCheck : Node3D
         {
             if (bodies.Count == 0 && world < worlds.Count)
             {
+                ClearStates();
                 foreach (var t in worlds[world])
-                    if (t[0] == "floor") Floor(t);
+                    if (WorldLine(t)) { }
+                    else if (t[0] == "floor") Floor(t);
                     else if (t[0] == "box") Box(t);
                     else if (t[0] == "mesh") Mesh(t);
                     else if (t[0] == "npc") Npc(t);
@@ -195,7 +207,13 @@ public partial class MovementReferenceCheck : Node3D
                     Rate(1, 1);
                     within = Within;
                     courses++;
+                    acts.Clear();
+                    pc.CheckClimb = false;
+                    face = 0;
                     break;
+                case "climbs": pc.CheckClimb = true; break;
+                case "face": face = Mathf.RadToDeg(Mathf.Atan2(F(t[1]), -F(t[2]))); break;
+                case "at": acts.Add((F(t[1]), t)); break;
                 case "speed": Rate(F(t[2]), F(t[3])); break;
                 case "key": keys.Add(new Key(F(t[1]), F(t[2]), new Vector2(F(t[3]), F(t[4])), t[5] != "0")); break;
                 case "within": within = F(t[1]); break;
@@ -213,6 +231,7 @@ public partial class MovementReferenceCheck : Node3D
                     break;
                 case "end":
                     Place(start);
+                    if (States) PlaceStates();
                     way.Clear();
                     double dt = 1 / fps;
                     int frames = (int)(F(t[1]) * fps + 0.5);
@@ -229,7 +248,9 @@ public partial class MovementReferenceCheck : Node3D
                             }
                         pc.Input2 = input;
                         pc.JumpHeld = jump;
+                        if (States) BeforeStep(i, dt);
                         step(dt);
+                        if (States) pc.Anim.Advance(dt);
                         var p = pc.GlobalPosition;
                         way.Add(p);
                         output?.Write(string.Format(CultureInfo.InvariantCulture, "{0}\t{1}\t{2}\t{3:F4}\t{4:F4}\t{5:F4}\t{6}\n", name, i, pc.State, p.X, -p.Z, p.Y, pc.Grounded ? 4 : 0));

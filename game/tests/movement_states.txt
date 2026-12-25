@@ -1,0 +1,5353 @@
+world
+seq 6 0.2333 -1 0
+seq 7 0.3667 0.1666 0
+seq 8 0.2 0 0
+seq 9 0.2 0 0
+seq 11 0.2 0 0
+seq 13 0.2 0 0
+seq 14 0.2 0 0
+seq 10 0.13333 0 0
+seq 12 1.0667 0 1
+seq 15 0.26667 0 0
+seq 16 0.13333 0 0
+seq 17 1.0667 -1 1
+seq 18 0.2 0 0
+seq 19 0.36667 0 0
+seq 20 0.2 0 0
+seq 21 0.2 0 0
+seq 22 0.36667 0 0
+seq 23 0.2 0 0
+seq 24 0.46667 0.25 0
+seq 25 0.2 0 0
+seq 26 0.2 0 0
+seq 27 0.46667 0 0
+seq 53 0.5 -1 0
+seq 100 0.33333 -1 1
+seq 101 0.8 -1 0
+floor -1200 1800 -900 900 0 150
+box 0 0.0 400.0 300.0 150.0 300.0 300.0
+ladder 0 95 0 0 30
+ladder 0 95 150 0 30
+ladder 0 95 300 0 30
+ladder 0 95 450 0 30
+course ladder_up_tap@30 0.0 40.0 1.0 30
+within 18
+speed 350 1 1 1
+land .05
+key 0.3 0.35 0 1 0
+end 2.4
+expect 5 0 40 1
+expect 10 0 45.6 12.1
+expect 15 0 65 51
+expect 20 0 65 51
+expect 25 0 65 51
+expect 30 0 65 51
+expect 35 0 65 51
+expect 40 0 65 51
+expect 45 0 65 51
+expect 50 0 65 51
+expect 55 0 65 51
+expect 60 0 65 51
+expect 65 0 65 51
+expect 70 0 65 51
+course ladder_up_tap@60 0.0 40.0 1.0 60
+within 10
+speed 350 1 1 1
+land .05
+key 0.3 0.35 0 1 0
+end 2.4
+expect 10 0 40 1
+expect 20 0 45.6 12.1
+expect 30 0 65 51
+expect 40 0 65 51
+expect 50 0 65 51
+expect 60 0 65 51
+expect 70 0 65 51
+expect 80 0 65 51
+expect 90 0 65 51
+expect 100 0 65 51
+expect 110 0 65 51
+expect 120 0 65 51
+expect 130 0 65 51
+expect 140 0 65 51
+course ladder_up_tap@144 0.0 40.0 1.0 144
+within 8
+speed 350 1 1 1
+land .05
+key 0.3 0.35 0 1 0
+end 2.4
+expect 24 0 40 1
+expect 48 0 45.6 12.1
+expect 72 0 65 51
+expect 96 0 65 51
+expect 120 0 65 51
+expect 144 0 65 51
+expect 168 0 65 51
+expect 192 0 65 51
+expect 216 0 65 51
+expect 240 0 65 51
+expect 264 0 65 51
+expect 288 0 65 51
+expect 312 0 65 51
+expect 336 0 65 51
+course ladder_up_short@30 0.0 40.0 1.0 30
+within 18
+speed 350 1 1 1
+land .05
+key 0.3 0.5 0 1 0
+end 2.4
+expect 5 0 40 1
+expect 10 0 45.6 12.1
+expect 15 0 65 51
+expect 20 0 65 51
+expect 25 0 65 51
+expect 30 0 65 51
+expect 35 0 65 51
+expect 40 0 65 51
+expect 45 0 65 51
+expect 50 0 65 51
+expect 55 0 65 51
+expect 60 0 65 51
+expect 65 0 65 51
+expect 70 0 65 51
+course ladder_up_short@60 0.0 40.0 1.0 60
+within 10
+speed 350 1 1 1
+land .05
+key 0.3 0.5 0 1 0
+end 2.4
+expect 10 0 40 1
+expect 20 0 45.6 12.1
+expect 30 0 65 51
+expect 40 0 65 51
+expect 50 0 65 51
+expect 60 0 65 51
+expect 70 0 65 51
+expect 80 0 65 51
+expect 90 0 65 51
+expect 100 0 65 51
+expect 110 0 65 51
+expect 120 0 65 51
+expect 130 0 65 51
+expect 140 0 65 51
+course ladder_up_short@144 0.0 40.0 1.0 144
+within 8
+speed 350 1 1 1
+land .05
+key 0.3 0.5 0 1 0
+end 2.4
+expect 24 0 40 1
+expect 48 0 45.6 12.1
+expect 72 0 65 51
+expect 96 0 65 51
+expect 120 0 65 51
+expect 144 0 65 51
+expect 168 0 65 51
+expect 192 0 65 51
+expect 216 0 65 51
+expect 240 0 65 51
+expect 264 0 65 51
+expect 288 0 65 51
+expect 312 0 65 51
+expect 336 0 65 51
+course ladder_up_mid@30 0.0 40.0 1.0 30
+within 18
+speed 350 1 1 1
+land .05
+key 0.3 0.8 0 1 0
+end 2.4
+expect 5 0 40 1
+expect 10 0 45.6 12.1
+expect 15 0 65 51
+expect 20 0 65 88.5
+expect 25 0 65 126
+expect 30 0 65 126
+expect 35 0 65 126
+expect 40 0 65 126
+expect 45 0 65 126
+expect 50 0 65 126
+expect 55 0 65 126
+expect 60 0 65 126
+expect 65 0 65 126
+expect 70 0 65 126
+course ladder_up_mid@60 0.0 40.0 1.0 60
+within 10
+speed 350 1 1 1
+land .05
+key 0.3 0.8 0 1 0
+end 2.4
+expect 10 0 40 1
+expect 20 0 45.6 12.1
+expect 30 0 65 51
+expect 40 0 65 88.5
+expect 50 0 65 126
+expect 60 0 65 126
+expect 70 0 65 126
+expect 80 0 65 126
+expect 90 0 65 126
+expect 100 0 65 126
+expect 110 0 65 126
+expect 120 0 65 126
+expect 130 0 65 126
+expect 140 0 65 126
+course ladder_up_mid@144 0.0 40.0 1.0 144
+within 8
+speed 350 1 1 1
+land .05
+key 0.3 0.8 0 1 0
+end 2.4
+expect 24 0 40 1
+expect 48 0 45.6 12.1
+expect 72 0 65 51
+expect 96 0 65 88.5
+expect 120 0 65 126
+expect 144 0 65 126
+expect 168 0 65 126
+expect 192 0 65 126
+expect 216 0 65 126
+expect 240 0 65 126
+expect 264 0 65 126
+expect 288 0 65 126
+expect 312 0 65 126
+expect 336 0 65 126
+course ladder_up_long@30 0.0 40.0 1.0 30
+within 18
+speed 350 1 1 1
+land .05
+key 0.3 1.6 0 1 0
+end 2.4
+expect 5 0 40 1
+expect 10 0 45.6 12.1
+expect 15 0 65 51
+expect 20 0 65 88.5
+expect 25 0 65 126
+expect 30 0 65 157.2
+expect 35 0 65 207.2
+expect 40 0 65 269.8
+expect 45 0 65 319.8
+expect 50 0 65 351
+expect 55 0 65 351
+expect 60 0 65 351
+expect 65 0 65 351
+expect 70 0 65 351
+course ladder_up_long@60 0.0 40.0 1.0 60
+within 10
+speed 350 1 1 1
+land .05
+key 0.3 1.6 0 1 0
+end 2.4
+expect 10 0 40 1
+expect 20 0 45.6 12.1
+expect 30 0 65 51
+expect 40 0 65 88.5
+expect 50 0 65 126
+expect 60 0 65 157.2
+expect 70 0 65 207.2
+expect 80 0 65 269.8
+expect 90 0 65 319.8
+expect 100 0 65 351
+expect 110 0 65 351
+expect 120 0 65 351
+expect 130 0 65 351
+expect 140 0 65 351
+course ladder_up_long@144 0.0 40.0 1.0 144
+within 9
+speed 350 1 1 1
+land .05
+key 0.3 1.6 0 1 0
+end 2.4
+expect 24 0 40 1
+expect 48 0 45.6 12.1
+expect 72 0 65 51
+expect 96 0 65 88.5
+expect 120 0 65 126
+expect 144 0 65 157.2
+expect 168 0 65 207.2
+expect 192 0 65 269.8
+expect 216 0 65 319.8
+expect 240 0 65 351
+expect 264 0 65 351
+expect 288 0 65 351
+expect 312 0 65 351
+expect 336 0 65 351
+course ladder_up_over@30 0.0 40.0 1.0 30
+within 34
+speed 350 1 1 1
+land .05
+key 0.3 3.4 0 1 0
+end 4.0
+expect 5 0 40 1
+expect 10 0 45.6 12.1
+expect 15 0 65 51
+expect 20 0 65 88.5
+expect 25 0 65 126
+expect 30 0 65 157.2
+expect 35 0 65 207.2
+expect 40 0 65 269.8
+expect 45 0 65 319.8
+expect 50 0 65 369.8
+expect 55 0 65 426
+expect 60 0 65 482.2
+expect 65 0 65 548.2
+expect 70 0 140 605
+expect 75 0 198.3 601
+expect 80 0 256.7 601
+expect 85 0 315 601
+expect 90 0 373.3 601
+expect 95 0 431.7 601
+expect 100 0 490 601
+expect 105 0 513.3 601
+expect 110 0 513.3 601
+expect 115 0 513.3 601
+course ladder_up_over@60 0.0 40.0 1.0 60
+within 10
+speed 350 1 1 1
+land .05
+key 0.3 3.4 0 1 0
+end 4.0
+expect 10 0 40 1
+expect 20 0 45.6 12.1
+expect 30 0 65 51
+expect 40 0 65 88.5
+expect 50 0 65 126
+expect 60 0 65 157.2
+expect 70 0 65 207.2
+expect 80 0 65 269.8
+expect 90 0 65 319.8
+expect 100 0 65 369.8
+expect 110 0 65 426
+expect 120 0 65 482.2
+expect 130 0 65 548.2
+expect 140 0 140 605
+expect 150 0 198.3 601
+expect 160 0 256.7 601
+expect 170 0 315 601
+expect 180 0 373.3 601
+expect 190 0 431.7 601
+expect 200 0 490 601
+expect 210 0 513.3 601
+expect 220 0 513.3 601
+expect 230 0 513.3 601
+course ladder_up_over@144 0.0 40.0 1.0 144
+within 31
+speed 350 1 1 1
+land .05
+key 0.3 3.4 0 1 0
+end 4.0
+expect 24 0 40 1
+expect 48 0 45.6 12.1
+expect 72 0 65 51
+expect 96 0 65 88.5
+expect 120 0 65 126
+expect 144 0 65 157.2
+expect 168 0 65 207.2
+expect 192 0 65 269.8
+expect 216 0 65 319.8
+expect 240 0 65 369.8
+expect 264 0 65 426
+expect 288 0 65 482.2
+expect 312 0 65 548.2
+expect 336 0 140 605
+expect 360 0 198.3 601
+expect 384 0 256.7 601
+expect 408 0 315 601
+expect 432 0 373.3 601
+expect 456 0 431.7 601
+expect 480 0 490 601
+expect 504 0 513.3 601
+expect 528 0 513.3 601
+expect 552 0 513.3 601
+course ladder_reverse@30 0.0 40.0 1.0 30
+within 34
+speed 350 1 1 1
+land .05
+key 0.3 1.5 0 1 0
+key 1.5 2.6 0 -1 0
+end 3.0
+expect 5 0 40 1
+expect 10 0 45.6 12.1
+expect 15 0 65 51
+expect 20 0 65 88.5
+expect 25 0 65 126
+expect 30 0 65 157.2
+expect 35 0 65 207.2
+expect 40 0 65 269.8
+expect 45 0 65 319.8
+expect 50 0 65 313.5
+expect 55 0 65 269.8
+expect 60 0 65 244.8
+expect 65 0 65 194.8
+expect 70 0 65 132.2
+expect 75 0 65 82.2
+expect 80 0 65 44.8
+expect 85 0 65 44.8
+course ladder_reverse@60 0.0 40.0 1.0 60
+within 18
+speed 350 1 1 1
+land .05
+key 0.3 1.5 0 1 0
+key 1.5 2.6 0 -1 0
+end 3.0
+expect 10 0 40 1
+expect 20 0 45.6 12.1
+expect 30 0 65 51
+expect 40 0 65 88.5
+expect 50 0 65 126
+expect 60 0 65 157.2
+expect 70 0 65 207.2
+expect 80 0 65 269.8
+expect 90 0 65 319.8
+expect 100 0 65 313.5
+expect 110 0 65 269.8
+expect 120 0 65 244.8
+expect 130 0 65 194.8
+expect 140 0 65 132.2
+expect 150 0 65 82.2
+expect 160 0 65 44.8
+expect 170 0 65 44.8
+course ladder_reverse@144 0.0 40.0 1.0 144
+within 10
+speed 350 1 1 1
+land .05
+key 0.3 1.5 0 1 0
+key 1.5 2.6 0 -1 0
+end 3.0
+expect 24 0 40 1
+expect 48 0 45.6 12.1
+expect 72 0 65 51
+expect 96 0 65 88.5
+expect 120 0 65 126
+expect 144 0 65 157.2
+expect 168 0 65 207.2
+expect 192 0 65 269.8
+expect 216 0 65 319.8
+expect 240 0 65 313.5
+expect 264 0 65 269.8
+expect 288 0 65 244.8
+expect 312 0 65 194.8
+expect 336 0 65 132.2
+expect 360 0 65 82.2
+expect 384 0 65 44.8
+expect 408 0 65 44.8
+course ladder_reverse_gap@30 0.0 40.0 1.0 30
+within 26
+speed 350 1 1 1
+land .05
+key 0.3 1.35 0 1 0
+key 1.45 2.6 0 -1 0
+end 3.0
+expect 5 0 40 1
+expect 10 0 45.6 12.1
+expect 15 0 65 51
+expect 20 0 65 88.5
+expect 25 0 65 126
+expect 30 0 65 157.2
+expect 35 0 65 207.2
+expect 40 0 65 269.8
+expect 45 0 65 269.8
+expect 50 0 65 207.2
+expect 55 0 65 201
+expect 60 0 65 138.5
+expect 65 0 65 88.5
+expect 70 0 65 38.5
+expect 75 0 65 1
+expect 80 0 65 1
+expect 85 0 65 1
+course ladder_reverse_gap@60 0.0 40.0 1.0 60
+within 10
+speed 350 1 1 1
+land .05
+key 0.3 1.35 0 1 0
+key 1.45 2.6 0 -1 0
+end 3.0
+expect 10 0 40 1
+expect 20 0 45.6 12.1
+expect 30 0 65 51
+expect 40 0 65 88.5
+expect 50 0 65 126
+expect 60 0 65 157.2
+expect 70 0 65 207.2
+expect 80 0 65 269.8
+expect 90 0 65 269.8
+expect 100 0 65 207.2
+expect 110 0 65 201
+expect 120 0 65 138.5
+expect 130 0 65 88.5
+expect 140 0 65 38.5
+expect 150 0 65 1
+expect 160 0 65 1
+expect 170 0 65 1
+course ladder_reverse_gap@144 0.0 40.0 1.0 144
+within 19
+speed 350 1 1 1
+land .05
+key 0.3 1.35 0 1 0
+key 1.45 2.6 0 -1 0
+end 3.0
+expect 24 0 40 1
+expect 48 0 45.6 12.1
+expect 72 0 65 51
+expect 96 0 65 88.5
+expect 120 0 65 126
+expect 144 0 65 157.2
+expect 168 0 65 207.2
+expect 192 0 65 269.8
+expect 216 0 65 269.8
+expect 240 0 65 207.2
+expect 264 0 65 201
+expect 288 0 65 138.5
+expect 312 0 65 88.5
+expect 336 0 65 38.5
+expect 360 0 65 1
+expect 384 0 65 1
+expect 408 0 65 1
+course ladder_up_down_land@30 0.0 40.0 1.0 30
+within 34
+speed 350 1 1 1
+land .05
+key 0.3 1.2 0 1 0
+key 1.3 3.0 0 -1 0
+end 3.4
+expect 5 0 40 1
+expect 10 0 45.6 12.1
+expect 15 0 65 51
+expect 20 0 65 88.5
+expect 25 0 65 126
+expect 30 0 65 157.2
+expect 35 0 65 207.2
+expect 40 0 65 269.8
+expect 45 0 65 213.5
+expect 50 0 65 169.8
+expect 55 0 65 119.8
+expect 60 0 65 57.2
+expect 65 0 65 7.2
+expect 70 0 65 1
+expect 75 0 53.3 1
+expect 80 0 -5 1
+expect 85 0 -63.3 1
+expect 90 0 -121.7 1
+expect 95 0 -121.7 1
+expect 100 0 -121.7 1
+course ladder_up_down_land@60 0.0 40.0 1.0 60
+within 18
+speed 350 1 1 1
+land .05
+key 0.3 1.2 0 1 0
+key 1.3 3.0 0 -1 0
+end 3.4
+expect 10 0 40 1
+expect 20 0 45.6 12.1
+expect 30 0 65 51
+expect 40 0 65 88.5
+expect 50 0 65 126
+expect 60 0 65 157.2
+expect 70 0 65 207.2
+expect 80 0 65 269.8
+expect 90 0 65 213.5
+expect 100 0 65 169.8
+expect 110 0 65 119.8
+expect 120 0 65 57.2
+expect 130 0 65 7.2
+expect 140 0 65 1
+expect 150 0 53.3 1
+expect 160 0 -5 1
+expect 170 0 -63.3 1
+expect 180 0 -121.7 1
+expect 190 0 -121.7 1
+expect 200 0 -121.7 1
+course ladder_up_down_land@144 0.0 40.0 1.0 144
+within 24
+speed 350 1 1 1
+land .05
+key 0.3 1.2 0 1 0
+key 1.3 3.0 0 -1 0
+end 3.4
+expect 24 0 40 1
+expect 48 0 45.6 12.1
+expect 72 0 65 51
+expect 96 0 65 88.5
+expect 120 0 65 126
+expect 144 0 65 157.2
+expect 168 0 65 207.2
+expect 192 0 65 269.8
+expect 216 0 65 213.5
+expect 240 0 65 169.8
+expect 264 0 65 119.8
+expect 288 0 65 57.2
+expect 312 0 65 7.2
+expect 336 0 65 1
+expect 360 0 53.3 1
+expect 384 0 -5 1
+expect 408 0 -63.3 1
+expect 432 0 -121.7 1
+expect 456 0 -121.7 1
+expect 480 0 -121.7 1
+course ladder_taps@30 0.0 40.0 1.0 30
+within 18
+speed 350 1 1 1
+land .05
+key 0.3 0.45 0 1 0
+key 0.7 0.85 0 1 0
+key 1.1 1.25 0 1 0
+key 1.5 1.65 0 1 0
+key 1.9 2.05 0 1 0
+key 2.3 2.45 0 1 0
+key 2.7 2.85 0 1 0
+end 3.4
+expect 5 0 40 1
+expect 10 0 45.6 12.1
+expect 15 0 65 51
+expect 20 0 65 51
+expect 25 0 65 94.8
+expect 30 0 65 119.8
+expect 35 0 65 144.8
+expect 40 0 65 194.8
+expect 45 0 65 194.8
+expect 50 0 65 257.2
+expect 55 0 65 269.8
+expect 60 0 65 307.2
+expect 65 0 65 344.8
+expect 70 0 65 357.2
+expect 75 0 65 419.8
+expect 80 0 65 419.8
+expect 85 0 65 469.8
+expect 90 0 65 494.8
+expect 95 0 65 494.8
+expect 100 0 65 494.8
+course ladder_taps@60 0.0 40.0 1.0 60
+within 10
+speed 350 1 1 1
+land .05
+key 0.3 0.45 0 1 0
+key 0.7 0.85 0 1 0
+key 1.1 1.25 0 1 0
+key 1.5 1.65 0 1 0
+key 1.9 2.05 0 1 0
+key 2.3 2.45 0 1 0
+key 2.7 2.85 0 1 0
+end 3.4
+expect 10 0 40 1
+expect 20 0 45.6 12.1
+expect 30 0 65 51
+expect 40 0 65 51
+expect 50 0 65 94.8
+expect 60 0 65 119.8
+expect 70 0 65 144.8
+expect 80 0 65 194.8
+expect 90 0 65 194.8
+expect 100 0 65 257.2
+expect 110 0 65 269.8
+expect 120 0 65 307.2
+expect 130 0 65 344.8
+expect 140 0 65 357.2
+expect 150 0 65 419.8
+expect 160 0 65 419.8
+expect 170 0 65 469.8
+expect 180 0 65 494.8
+expect 190 0 65 494.8
+expect 200 0 65 494.8
+course ladder_taps@144 0.0 40.0 1.0 144
+within 10
+speed 350 1 1 1
+land .05
+key 0.3 0.45 0 1 0
+key 0.7 0.85 0 1 0
+key 1.1 1.25 0 1 0
+key 1.5 1.65 0 1 0
+key 1.9 2.05 0 1 0
+key 2.3 2.45 0 1 0
+key 2.7 2.85 0 1 0
+end 3.4
+expect 24 0 40 1
+expect 48 0 45.6 12.1
+expect 72 0 65 51
+expect 96 0 65 51
+expect 120 0 65 94.8
+expect 144 0 65 119.8
+expect 168 0 65 144.8
+expect 192 0 65 194.8
+expect 216 0 65 194.8
+expect 240 0 65 257.2
+expect 264 0 65 269.8
+expect 288 0 65 307.2
+expect 312 0 65 344.8
+expect 336 0 65 357.2
+expect 360 0 65 419.8
+expect 384 0 65 419.8
+expect 408 0 65 469.8
+expect 432 0 65 494.8
+expect 456 0 65 494.8
+expect 480 0 65 494.8
+course ladder_walk_into@30 0.0 -150.0 1.0 30
+within 26
+speed 350 1 1 1
+land .05
+key 0.3 1.8 0 1 0
+end 2.2
+expect 5 0 -150 1
+expect 10 0 -138.3 1
+expect 15 0 -80 1
+expect 20 0 -21.7 1
+expect 25 0 34.4 17.7
+expect 30 0 65 51
+expect 35 0 65 94.8
+expect 40 0 65 126
+expect 45 0 65 163.5
+expect 50 0 65 213.5
+expect 55 0 65 269.8
+expect 60 0 65 269.8
+expect 65 0 65 269.8
+course ladder_walk_into@60 0.0 -150.0 1.0 60
+within 12
+speed 350 1 1 1
+land .05
+key 0.3 1.8 0 1 0
+end 2.2
+expect 10 0 -150 1
+expect 20 0 -138.3 1
+expect 30 0 -80 1
+expect 40 0 -21.7 1
+expect 50 0 34.4 17.7
+expect 60 0 65 51
+expect 70 0 65 94.8
+expect 80 0 65 126
+expect 90 0 65 163.5
+expect 100 0 65 213.5
+expect 110 0 65 269.8
+expect 120 0 65 269.8
+expect 130 0 65 269.8
+course ladder_walk_into@144 0.0 -150.0 1.0 144
+within 14
+speed 350 1 1 1
+land .05
+key 0.3 1.8 0 1 0
+end 2.2
+expect 24 0 -150 1
+expect 48 0 -138.3 1
+expect 72 0 -80 1
+expect 96 0 -21.7 1
+expect 120 0 34.4 17.7
+expect 144 0 65 51
+expect 168 0 65 94.8
+expect 192 0 65 126
+expect 216 0 65 163.5
+expect 240 0 65 213.5
+expect 264 0 65 269.8
+expect 288 0 65 269.8
+expect 312 0 65 269.8
+course ladder_jump_onto@60 0.0 -60.0 1.0 60
+within 10
+speed 350 1 1 1
+land .05
+key 0.3 1.8 0 1 0
+key 0.45 0.5 0 0 1
+end 2.2
+expect 10 0 -60 1
+expect 20 0 -48.3 1
+expect 30 0 10 59.2
+expect 40 0 65 201
+expect 50 0 65 238.5
+expect 60 0 65 276
+expect 70 0 65 307.2
+expect 80 0 65 357.2
+expect 90 0 65 419.8
+expect 100 0 65 469.8
+expect 110 0 65 519.8
+expect 120 0 115 605
+expect 130 0 140 601
+course ladder_jump_onto@144 0.0 -60.0 1.0 144
+within 29
+speed 350 1 1 1
+land .05
+key 0.3 1.8 0 1 0
+key 0.45 0.5 0 0 1
+end 2.2
+expect 24 0 -60 1
+expect 48 0 -48.3 1
+expect 72 0 10 59.2
+expect 96 0 65 201
+expect 120 0 65 238.5
+expect 144 0 65 276
+expect 168 0 65 307.2
+expect 192 0 65 357.2
+expect 216 0 65 419.8
+expect 240 0 65 469.8
+expect 264 0 65 519.8
+expect 288 0 115 605
+expect 312 0 140 601
+course ladder_jump_off@30 0.0 40.0 1.0 30
+within 18
+speed 350 1 1 1
+land .05
+key 0.3 1.2 0 1 0
+key 1.4 1.45 0 0 1
+end 2.6
+expect 5 0 40 1
+expect 10 0 45.6 12.1
+expect 15 0 65 51
+expect 20 0 65 88.5
+expect 25 0 65 126
+expect 30 0 65 157.2
+expect 35 0 65 207.2
+expect 40 0 65 269.8
+expect 45 0 65 376.2
+expect 50 0 65 464.8
+expect 55 0 65 442.3
+expect 60 0 65 308.7
+expect 65 0 65 64
+expect 70 0 65 1
+expect 75 0 65 1
+course ladder_jump_off@60 0.0 40.0 1.0 60
+within 10
+speed 350 1 1 1
+land .05
+key 0.3 1.2 0 1 0
+key 1.4 1.45 0 0 1
+end 2.6
+expect 10 0 40 1
+expect 20 0 45.6 12.1
+expect 30 0 65 51
+expect 40 0 65 88.5
+expect 50 0 65 126
+expect 60 0 65 157.2
+expect 70 0 65 207.2
+expect 80 0 65 269.8
+expect 90 0 65 376.2
+expect 100 0 65 464.8
+expect 110 0 65 442.3
+expect 120 0 65 308.7
+expect 130 0 65 64
+expect 140 0 65 1
+expect 150 0 65 1
+course ladder_jump_off@144 0.0 40.0 1.0 144
+within 17
+speed 350 1 1 1
+land .05
+key 0.3 1.2 0 1 0
+key 1.4 1.45 0 0 1
+end 2.6
+expect 24 0 40 1
+expect 48 0 45.6 12.1
+expect 72 0 65 51
+expect 96 0 65 88.5
+expect 120 0 65 126
+expect 144 0 65 157.2
+expect 168 0 65 207.2
+expect 192 0 65 269.8
+expect 216 0 65 376.2
+expect 240 0 65 464.8
+expect 264 0 65 442.3
+expect 288 0 65 308.7
+expect 312 0 65 64
+expect 336 0 65 1
+expect 360 0 65 1
+course ladder_jump_off_side@30 0.0 40.0 1.0 30
+within 19
+speed 350 1 1 1
+land .05
+key 0.3 1.2 0 1 0
+key 1.3 1.9 1 0 0
+key 1.4 1.45 0 0 1
+end 2.6
+expect 5 0 40 1
+expect 10 0 45.6 12.1
+expect 15 0 65 51
+expect 20 0 65 88.5
+expect 25 0 65 126
+expect 30 0 65 157.2
+expect 35 0 65 207.2
+expect 40 0 65 269.8
+expect 45 35 65 376.2
+expect 50 93.3 65 464.8
+expect 55 151.7 65 442.3
+expect 60 210 65 308.7
+expect 65 268.3 65 64
+expect 70 285.8 65 1
+expect 75 285.8 65 1
+course ladder_jump_off_side@60 0.0 40.0 1.0 60
+within 13
+speed 350 1 1 1
+land .05
+key 0.3 1.2 0 1 0
+key 1.3 1.9 1 0 0
+key 1.4 1.45 0 0 1
+end 2.6
+expect 10 0 40 1
+expect 20 0 45.6 12.1
+expect 30 0 65 51
+expect 40 0 65 88.5
+expect 50 0 65 126
+expect 60 0 65 157.2
+expect 70 0 65 207.2
+expect 80 0 65 269.8
+expect 90 35 65 376.2
+expect 100 93.3 65 464.8
+expect 110 151.7 65 442.3
+expect 120 210 65 308.7
+expect 130 268.3 65 64
+expect 140 285.8 65 1
+expect 150 285.8 65 1
+course ladder_jump_off_side@144 0.0 40.0 1.0 144
+within 17
+speed 350 1 1 1
+land .05
+key 0.3 1.2 0 1 0
+key 1.3 1.9 1 0 0
+key 1.4 1.45 0 0 1
+end 2.6
+expect 24 0 40 1
+expect 48 0 45.6 12.1
+expect 72 0 65 51
+expect 96 0 65 88.5
+expect 120 0 65 126
+expect 144 0 65 157.2
+expect 168 0 65 207.2
+expect 192 0 65 269.8
+expect 216 35 65 376.2
+expect 240 93.3 65 464.8
+expect 264 151.7 65 442.3
+expect 288 210 65 308.7
+expect 312 268.3 65 64
+expect 336 285.8 65 1
+expect 360 285.8 65 1
+course ladder_down_from_top@30 0.0 130.0 601.0 30
+within 44
+speed 350 1 1 1
+land .05
+key 0.3 3.4 0 -1 0
+end 3.6
+expect 5 0 130 601
+expect 10 0 108.3 601
+expect 15 0 65 501
+expect 20 0 65 482.2
+expect 25 0 65 426
+expect 30 0 65 413.5
+expect 35 0 65 351
+expect 40 0 65 301
+expect 45 0 65 251
+expect 50 0 65 201
+expect 55 0 65 138.5
+expect 60 0 65 88.5
+expect 65 0 65 38.5
+expect 70 0 65 1
+expect 75 0 65 1
+expect 80 0 24.2 1
+expect 85 0 -34.2 1
+expect 90 0 -92.5 1
+expect 95 0 -150.8 1
+expect 100 0 -209.2 1
+expect 105 0 -232.5 1
+course ladder_down_from_top@60 0.0 130.0 601.0 60
+within 23
+speed 350 1 1 1
+land .05
+key 0.3 3.4 0 -1 0
+end 3.6
+expect 10 0 130 601
+expect 20 0 108.3 601
+expect 30 0 65 501
+expect 40 0 65 482.2
+expect 50 0 65 426
+expect 60 0 65 413.5
+expect 70 0 65 351
+expect 80 0 65 301
+expect 90 0 65 251
+expect 100 0 65 201
+expect 110 0 65 138.5
+expect 120 0 65 88.5
+expect 130 0 65 38.5
+expect 140 0 65 1
+expect 150 0 65 1
+expect 160 0 24.2 1
+expect 170 0 -34.2 1
+expect 180 0 -92.5 1
+expect 190 0 -150.8 1
+expect 200 0 -209.2 1
+expect 210 0 -232.5 1
+course ladder_down_from_top@144 0.0 130.0 601.0 144
+within 29
+speed 350 1 1 1
+land .05
+key 0.3 3.4 0 -1 0
+end 3.6
+expect 24 0 130 601
+expect 48 0 108.3 601
+expect 72 0 65 501
+expect 96 0 65 482.2
+expect 120 0 65 426
+expect 144 0 65 413.5
+expect 168 0 65 351
+expect 192 0 65 301
+expect 216 0 65 251
+expect 240 0 65 201
+expect 264 0 65 138.5
+expect 288 0 65 88.5
+expect 312 0 65 38.5
+expect 336 0 65 1
+expect 360 0 65 1
+expect 384 0 24.2 1
+expect 408 0 -34.2 1
+expect 432 0 -92.5 1
+expect 456 0 -150.8 1
+expect 480 0 -209.2 1
+expect 504 0 -232.5 1
+course ladder_fall_onto@30 0.0 20.0 421.0 30
+within 45
+speed 350 1 1 1
+land .05
+end 2.0
+expect 5 0 20 353.6
+expect 10 0 20 175.7
+expect 15 0 42.5 26
+expect 20 0 65 51
+expect 25 0 65 51
+expect 30 0 65 51
+expect 35 0 65 51
+expect 40 0 65 51
+expect 45 0 65 51
+expect 50 0 65 51
+expect 55 0 65 51
+course ladder_fall_onto@60 0.0 20.0 421.0 60
+within 31
+speed 350 1 1 1
+land .05
+end 2.0
+expect 10 0 20 353.6
+expect 20 0 20 175.7
+expect 30 0 42.5 26
+expect 40 0 65 51
+expect 50 0 65 51
+expect 60 0 65 51
+expect 70 0 65 51
+expect 80 0 65 51
+expect 90 0 65 51
+expect 100 0 65 51
+expect 110 0 65 51
+course ladder_fall_onto@144 0.0 20.0 421.0 144
+within 31
+speed 350 1 1 1
+land .05
+end 2.0
+expect 24 0 20 353.6
+expect 48 0 20 175.7
+expect 72 0 42.5 26
+expect 96 0 65 51
+expect 120 0 65 51
+expect 144 0 65 51
+expect 168 0 65 51
+expect 192 0 65 51
+expect 216 0 65 51
+expect 240 0 65 51
+expect 264 0 65 51
+course ladder_fall_onto_up@30 0.0 20.0 421.0 30
+within 48
+speed 350 1 1 1
+land .05
+key 0.05 1.5 0 1 0
+end 2.0
+expect 5 0 55 481.2
+expect 10 0 65 507.2
+expect 15 0 90 605
+expect 20 0 175 601
+expect 25 0 233.3 601
+expect 30 0 291.7 601
+expect 35 0 350 601
+expect 40 0 408.3 601
+expect 45 0 466.7 601
+expect 50 0 466.7 601
+expect 55 0 466.7 601
+course ladder_fall_onto_up@60 0.0 20.0 421.0 60
+within 18
+speed 350 1 1 1
+land .05
+key 0.05 1.5 0 1 0
+end 2.0
+expect 10 0 55 481.2
+expect 20 0 65 507.2
+expect 30 0 90 605
+expect 40 0 175 601
+expect 50 0 233.3 601
+expect 60 0 291.7 601
+expect 70 0 350 601
+expect 80 0 408.3 601
+expect 90 0 466.7 601
+expect 100 0 466.7 601
+expect 110 0 466.7 601
+course ladder_fall_onto_up@144 0.0 20.0 421.0 144
+within 14
+speed 350 1 1 1
+land .05
+key 0.05 1.5 0 1 0
+end 2.0
+expect 24 0 55 481.2
+expect 48 0 65 507.2
+expect 72 0 90 605
+expect 96 0 175 601
+expect 120 0 233.3 601
+expect 144 0 291.7 601
+expect 168 0 350 601
+expect 192 0 408.3 601
+expect 216 0 466.7 601
+expect 240 0 466.7 601
+expect 264 0 466.7 601
+world
+seq 6 0.2333 -1 0
+seq 7 0.3667 0.1666 0
+seq 8 0.2 0 0
+seq 9 0.2 0 0
+seq 11 0.2 0 0
+seq 13 0.2 0 0
+seq 14 0.2 0 0
+seq 10 0.13333 0 0
+seq 12 1.0667 0 1
+seq 15 0.26667 0 0
+seq 16 0.13333 0 0
+seq 17 1.0667 -1 1
+seq 18 0.2 0 0
+seq 19 0.36667 0 0
+seq 20 0.2 0 0
+seq 21 0.2 0 0
+seq 22 0.36667 0 0
+seq 23 0.2 0 0
+seq 24 0.46667 0.25 0
+seq 25 0.2 0 0
+seq 26 0.2 0 0
+seq 27 0.46667 0 0
+seq 53 0.5 -1 0
+seq 100 0.33333 -1 1
+seq 101 0.8 -1 0
+floor -1200 1800 -900 900 0 150
+cube -3 2 1
+box 0 -450.0 300.0 75.0 75.0 75.0 75.0
+cube -3 3 1
+box 0 -450.0 450.0 75.0 75.0 75.0 75.0
+cube -3 2 2
+box 0 -450.0 300.0 225.0 75.0 75.0 75.0
+cube -3 3 2
+box 0 -450.0 450.0 225.0 75.0 75.0 75.0
+cube -3 2 3
+box 0 -450.0 300.0 375.0 75.0 75.0 75.0
+cube -3 3 3
+box 0 -450.0 450.0 375.0 75.0 75.0 75.0
+cube -2 2 1
+box 0 -300.0 300.0 75.0 75.0 75.0 75.0
+cube -2 3 1
+box 0 -300.0 450.0 75.0 75.0 75.0 75.0
+cube -2 2 2
+box 0 -300.0 300.0 225.0 75.0 75.0 75.0
+cube -2 3 2
+box 0 -300.0 450.0 225.0 75.0 75.0 75.0
+cube -2 2 3
+box 0 -300.0 300.0 375.0 75.0 75.0 75.0
+cube -2 3 3
+box 0 -300.0 450.0 375.0 75.0 75.0 75.0
+cube -1 2 1
+box 0 -150.0 300.0 75.0 75.0 75.0 75.0
+cube -1 3 1
+box 0 -150.0 450.0 75.0 75.0 75.0 75.0
+cube -1 2 2
+box 0 -150.0 300.0 225.0 75.0 75.0 75.0
+cube -1 3 2
+box 0 -150.0 450.0 225.0 75.0 75.0 75.0
+cube -1 2 3
+box 0 -150.0 300.0 375.0 75.0 75.0 75.0
+cube -1 3 3
+box 0 -150.0 450.0 375.0 75.0 75.0 75.0
+cube 0 2 1
+box 0 0.0 300.0 75.0 75.0 75.0 75.0
+cube 0 3 1
+box 0 0.0 450.0 75.0 75.0 75.0 75.0
+cube 0 2 2
+box 0 0.0 300.0 225.0 75.0 75.0 75.0
+cube 0 3 2
+box 0 0.0 450.0 225.0 75.0 75.0 75.0
+cube 0 2 3
+box 0 0.0 300.0 375.0 75.0 75.0 75.0
+cube 0 3 3
+box 0 0.0 450.0 375.0 75.0 75.0 75.0
+cube 1 2 1
+box 0 150.0 300.0 75.0 75.0 75.0 75.0
+cube 1 3 1
+box 0 150.0 450.0 75.0 75.0 75.0 75.0
+cube 1 2 2
+box 0 150.0 300.0 225.0 75.0 75.0 75.0
+cube 1 3 2
+box 0 150.0 450.0 225.0 75.0 75.0 75.0
+cube 1 2 3
+box 0 150.0 300.0 375.0 75.0 75.0 75.0
+cube 1 3 3
+box 0 150.0 450.0 375.0 75.0 75.0 75.0
+cube 2 2 1
+box 0 300.0 300.0 75.0 75.0 75.0 75.0
+cube 2 3 1
+box 0 300.0 450.0 75.0 75.0 75.0 75.0
+cube 2 2 2
+box 0 300.0 300.0 225.0 75.0 75.0 75.0
+cube 2 3 2
+box 0 300.0 450.0 225.0 75.0 75.0 75.0
+cube 2 2 3
+box 0 300.0 300.0 375.0 75.0 75.0 75.0
+cube 2 3 3
+box 0 300.0 450.0 375.0 75.0 75.0 75.0
+cube 3 2 1
+box 0 450.0 300.0 75.0 75.0 75.0 75.0
+cube 3 3 1
+box 0 450.0 450.0 75.0 75.0 75.0 75.0
+cube 3 2 2
+box 0 450.0 300.0 225.0 75.0 75.0 75.0
+cube 3 3 2
+box 0 450.0 450.0 225.0 75.0 75.0 75.0
+cube 3 2 3
+box 0 450.0 300.0 375.0 75.0 75.0 75.0
+cube 3 3 3
+box 0 450.0 450.0 375.0 75.0 75.0 75.0
+course climb_up_over@30 0.0 100.0 1.0 30
+within 41
+speed 350 1 1 1
+land .05
+climbs
+key 0.2 3.9 0 1 0
+key 0.3 0.35 0 0 1
+end 4.2
+expect 5 0 100 1
+expect 10 0 146.7 40.9
+expect 15 0 199 174
+expect 20 0 197 201
+expect 25 0 197 201
+expect 30 0 197 211
+expect 35 0 197 261
+expect 40 0 197 311
+expect 45 0 197 361
+expect 50 0 199 389.3
+expect 55 0 206.9 444.8
+expect 60 0 224.4 452
+expect 65 0 276.9 451
+expect 70 0 335.2 451
+expect 75 0 393.6 451
+expect 80 0 451.9 451
+expect 85 0 510.2 451
+expect 90 0 568.6 423.6
+expect 95 0 626.9 290.3
+expect 100 0 685.2 45.8
+expect 105 0 737.7 1
+expect 110 0 796.1 1
+expect 115 0 854.4 1
+expect 120 0 877.7 1
+expect 125 0 877.7 1
+course climb_up_over@60 0.0 100.0 1.0 60
+within 42
+speed 350 1 1 1
+land .05
+climbs
+key 0.2 3.9 0 1 0
+key 0.3 0.35 0 0 1
+end 4.2
+expect 10 0 100 1
+expect 20 0 146.7 40.9
+expect 30 0 199 174
+expect 40 0 197 201
+expect 50 0 197 201
+expect 60 0 197 211
+expect 70 0 197 261
+expect 80 0 197 311
+expect 90 0 197 361
+expect 100 0 199 389.3
+expect 110 0 206.9 444.8
+expect 120 0 224.4 452
+expect 130 0 276.9 451
+expect 140 0 335.2 451
+expect 150 0 393.6 451
+expect 160 0 451.9 451
+expect 170 0 510.2 451
+expect 180 0 568.6 423.6
+expect 190 0 626.9 290.3
+expect 200 0 685.2 45.8
+expect 210 0 737.7 1
+expect 220 0 796.1 1
+expect 230 0 854.4 1
+expect 240 0 877.7 1
+expect 250 0 877.7 1
+course climb_hang@30 0.0 100.0 1.0 30
+within 6
+speed 350 1 1 1
+land .05
+climbs
+key 0.2 1.2 0 1 0
+key 0.3 0.35 0 0 1
+end 2.4
+expect 5 0 100 1
+expect 10 0 146.7 40.9
+expect 15 0 199 174
+expect 20 0 197 201
+expect 25 0 197 201
+expect 30 0 197 211
+expect 35 0 197 261
+expect 40 0 197 271
+expect 45 0 197 271
+expect 50 0 197 271
+expect 55 0 197 271
+expect 60 0 197 271
+expect 65 0 197 271
+expect 70 0 197 271
+course climb_hang@60 0.0 100.0 1.0 60
+within 6
+speed 350 1 1 1
+land .05
+climbs
+key 0.2 1.2 0 1 0
+key 0.3 0.35 0 0 1
+end 2.4
+expect 10 0 100 1
+expect 20 0 146.7 40.9
+expect 30 0 199 174
+expect 40 0 197 201
+expect 50 0 197 201
+expect 60 0 197 211
+expect 70 0 197 261
+expect 80 0 197 271
+expect 90 0 197 271
+expect 100 0 197 271
+expect 110 0 197 271
+expect 120 0 197 271
+expect 130 0 197 271
+expect 140 0 197 271
+course climb_hang@144 0.0 100.0 1.0 144
+within 11
+speed 350 1 1 1
+land .05
+climbs
+key 0.2 1.2 0 1 0
+key 0.3 0.35 0 0 1
+end 2.4
+expect 24 0 100 1
+expect 48 0 146.7 40.9
+expect 72 0 199 174
+expect 96 0 197 201
+expect 120 0 197 201
+expect 144 0 197 211
+expect 168 0 197 261
+expect 192 0 197 271
+expect 216 0 197 271
+expect 240 0 197 271
+expect 264 0 197 271
+expect 288 0 197 271
+expect 312 0 197 271
+expect 336 0 197 271
+course climb_down_land@30 0.0 100.0 1.0 30
+within 55
+speed 350 1 1 1
+land .05
+climbs
+key 0.2 1.6 0 1 0
+key 0.3 0.35 0 0 1
+key 1.7 3.0 0 -1 0
+end 3.4
+expect 5 0 100 1
+expect 10 0 146.7 40.9
+expect 15 0 199 174
+expect 20 0 197 201
+expect 25 0 197 201
+expect 30 0 197 211
+expect 35 0 197 261
+expect 40 0 197 311
+expect 45 0 197 361
+expect 50 0 199 389.3
+expect 55 0 206.9 444.8
+expect 60 0 224.4 452
+expect 65 0 171.9 414.4
+expect 70 0 113.6 269.8
+expect 75 0 55.2 14.1
+expect 80 0 2.7 1
+expect 85 0 -55.6 1
+expect 90 0 -113.9 1
+expect 95 0 -113.9 1
+expect 100 0 -113.9 1
+course climb_down_land@144 0.0 100.0 1.0 144
+within 44
+speed 350 1 1 1
+land .05
+climbs
+key 0.2 1.6 0 1 0
+key 0.3 0.35 0 0 1
+key 1.7 3.0 0 -1 0
+end 3.4
+expect 24 0 100 1
+expect 48 0 146.7 40.9
+expect 72 0 199 174
+expect 96 0 197 201
+expect 120 0 197 201
+expect 144 0 197 211
+expect 168 0 197 261
+expect 192 0 197 311
+expect 216 0 197 361
+expect 240 0 199 389.3
+expect 264 0 206.9 444.8
+expect 288 0 224.4 452
+expect 312 0 171.9 414.4
+expect 336 0 113.6 269.8
+expect 360 0 55.2 14.1
+expect 384 0 2.7 1
+expect 408 0 -55.6 1
+expect 432 0 -113.9 1
+expect 456 0 -113.9 1
+expect 480 0 -113.9 1
+course climb_side@30 0.0 100.0 1.0 30
+within 6
+speed 350 1 1 1
+land .05
+climbs
+key 0.2 1.4 0 1 0
+key 0.3 0.35 0 0 1
+key 1.5 2.6 1 0 0
+key 2.7 3.2 -1 0 0
+end 3.4
+expect 5 0 100 1
+expect 10 0 146.7 40.9
+expect 15 0 199 174
+expect 20 0 197 201
+expect 25 0 197 201
+expect 30 0 197 211
+expect 35 0 197 261
+expect 40 0 197 311
+expect 45 0 197 331
+expect 50 16.7 197 331
+expect 55 33.3 197 331
+expect 60 50 197 331
+expect 65 66.7 197 331
+expect 70 83.3 197 331
+expect 75 100 197 331
+expect 80 110 197 331
+expect 85 96.7 197 331
+expect 90 80 197 331
+expect 95 63.3 197 331
+expect 100 60 197 331
+course climb_side@60 0.0 100.0 1.0 60
+within 6
+speed 350 1 1 1
+land .05
+climbs
+key 0.2 1.4 0 1 0
+key 0.3 0.35 0 0 1
+key 1.5 2.6 1 0 0
+key 2.7 3.2 -1 0 0
+end 3.4
+expect 10 0 100 1
+expect 20 0 146.7 40.9
+expect 30 0 199 174
+expect 40 0 197 201
+expect 50 0 197 201
+expect 60 0 197 211
+expect 70 0 197 261
+expect 80 0 197 311
+expect 90 0 197 331
+expect 100 16.7 197 331
+expect 110 33.3 197 331
+expect 120 50 197 331
+expect 130 66.7 197 331
+expect 140 83.3 197 331
+expect 150 100 197 331
+expect 160 110 197 331
+expect 170 96.7 197 331
+expect 180 80 197 331
+expect 190 63.3 197 331
+expect 200 60 197 331
+course climb_side@144 0.0 100.0 1.0 144
+within 12
+speed 350 1 1 1
+land .05
+climbs
+key 0.2 1.4 0 1 0
+key 0.3 0.35 0 0 1
+key 1.5 2.6 1 0 0
+key 2.7 3.2 -1 0 0
+end 3.4
+expect 24 0 100 1
+expect 48 0 146.7 40.9
+expect 72 0 199 174
+expect 96 0 197 201
+expect 120 0 197 201
+expect 144 0 197 211
+expect 168 0 197 261
+expect 192 0 197 311
+expect 216 0 197 331
+expect 240 16.7 197 331
+expect 264 33.3 197 331
+expect 288 50 197 331
+expect 312 66.7 197 331
+expect 336 83.3 197 331
+expect 360 100 197 331
+expect 384 110 197 331
+expect 408 96.7 197 331
+expect 432 80 197 331
+expect 456 63.3 197 331
+expect 480 60 197 331
+course climb_diag@30 0.0 100.0 1.0 30
+within 11
+speed 350 1 1 1
+land .05
+climbs
+key 0.2 1.2 0 1 0
+key 0.3 0.35 0 0 1
+key 1.2 2.0 1 1 0
+end 2.8
+expect 5 0 100 1
+expect 10 0 146.7 40.9
+expect 15 0 199 174
+expect 20 0 197 201
+expect 25 0 197 201
+expect 30 0 197 211
+expect 35 0 197 261
+expect 40 13.3 197 311
+expect 45 30 197 361
+expect 50 30 199 389.3
+expect 55 30 206.9 444.8
+expect 60 30 224.4 452
+expect 65 30 224.4 451
+expect 70 30 224.4 451
+expect 75 30 224.4 451
+expect 80 30 224.4 451
+course climb_diag@60 0.0 100.0 1.0 60
+within 8
+speed 350 1 1 1
+land .05
+climbs
+key 0.2 1.2 0 1 0
+key 0.3 0.35 0 0 1
+key 1.2 2.0 1 1 0
+end 2.8
+expect 10 0 100 1
+expect 20 0 146.7 40.9
+expect 30 0 199 174
+expect 40 0 197 201
+expect 50 0 197 201
+expect 60 0 197 211
+expect 70 0 197 261
+expect 80 13.3 197 311
+expect 90 30 197 361
+expect 100 30 199 389.3
+expect 110 30 206.9 444.8
+expect 120 30 224.4 452
+expect 130 30 224.4 451
+expect 140 30 224.4 451
+expect 150 30 224.4 451
+expect 160 30 224.4 451
+course climb_diag@144 0.0 100.0 1.0 144
+within 19
+speed 350 1 1 1
+land .05
+climbs
+key 0.2 1.2 0 1 0
+key 0.3 0.35 0 0 1
+key 1.2 2.0 1 1 0
+end 2.8
+expect 24 0 100 1
+expect 48 0 146.7 40.9
+expect 72 0 199 174
+expect 96 0 197 201
+expect 120 0 197 201
+expect 144 0 197 211
+expect 168 0 197 261
+expect 192 13.3 197 311
+expect 216 30 197 361
+expect 240 30 199 389.3
+expect 264 30 206.9 444.8
+expect 288 30 224.4 452
+expect 312 30 224.4 451
+expect 336 30 224.4 451
+expect 360 30 224.4 451
+expect 384 30 224.4 451
+course climb_jump_off@30 0.0 100.0 1.0 30
+within 11
+speed 350 1 1 1
+land .05
+climbs
+key 0.2 1.6 0 1 0
+key 0.3 0.35 0 0 1
+key 1.9 1.95 0 0 1
+end 3.0
+expect 5 0 100 1
+expect 10 0 146.7 40.9
+expect 15 0 199 174
+expect 20 0 197 201
+expect 25 0 197 201
+expect 30 0 197 211
+expect 35 0 197 261
+expect 40 0 197 311
+expect 45 0 197 361
+expect 50 0 199 389.3
+expect 55 0 206.9 444.8
+expect 60 0 213.9 562.7
+expect 65 0 213.9 651.3
+expect 70 0 213.9 628.7
+expect 75 0 213.9 495.1
+expect 80 0 213.9 448.4
+expect 85 0 213.9 448.4
+course climb_jump_off@60 0.0 100.0 1.0 60
+within 7
+speed 350 1 1 1
+land .05
+climbs
+key 0.2 1.6 0 1 0
+key 0.3 0.35 0 0 1
+key 1.9 1.95 0 0 1
+end 3.0
+expect 10 0 100 1
+expect 20 0 146.7 40.9
+expect 30 0 199 174
+expect 40 0 197 201
+expect 50 0 197 201
+expect 60 0 197 211
+expect 70 0 197 261
+expect 80 0 197 311
+expect 90 0 197 361
+expect 100 0 199 389.3
+expect 110 0 206.9 444.8
+expect 120 0 213.9 562.7
+expect 130 0 213.9 651.3
+expect 140 0 213.9 628.7
+expect 150 0 213.9 495.1
+expect 160 0 213.9 448.4
+expect 170 0 213.9 448.4
+course climb_jump_off@144 0.0 100.0 1.0 144
+within 21
+speed 350 1 1 1
+land .05
+climbs
+key 0.2 1.6 0 1 0
+key 0.3 0.35 0 0 1
+key 1.9 1.95 0 0 1
+end 3.0
+expect 24 0 100 1
+expect 48 0 146.7 40.9
+expect 72 0 199 174
+expect 96 0 197 201
+expect 120 0 197 201
+expect 144 0 197 211
+expect 168 0 197 261
+expect 192 0 197 311
+expect 216 0 197 361
+expect 240 0 199 389.3
+expect 264 0 206.9 444.8
+expect 288 0 213.9 562.7
+expect 312 0 213.9 651.3
+expect 336 0 213.9 628.7
+expect 360 0 213.9 495.1
+expect 384 0 213.9 448.4
+expect 408 0 213.9 448.4
+course climb_jump_off_side@30 0.0 100.0 1.0 30
+within 19
+speed 350 1 1 1
+land .05
+climbs
+key 0.2 1.6 0 1 0
+key 0.3 0.35 0 0 1
+key 1.8 2.6 1 0 0
+key 1.9 1.95 0 0 1
+end 3.0
+expect 5 0 100 1
+expect 10 0 146.7 40.9
+expect 15 0 199 174
+expect 20 0 197 201
+expect 25 0 197 201
+expect 30 0 197 211
+expect 35 0 197 261
+expect 40 0 197 311
+expect 45 0 197 361
+expect 50 0 199 389.3
+expect 55 0 206.9 444.8
+expect 60 35 213.9 562.7
+expect 65 93.3 213.9 651.3
+expect 70 151.7 213.9 628.7
+expect 75 210 213.9 495.1
+expect 80 245 213.9 448.4
+expect 85 245 213.9 448.4
+course climb_jump_off_side@60 0.0 100.0 1.0 60
+within 11
+speed 350 1 1 1
+land .05
+climbs
+key 0.2 1.6 0 1 0
+key 0.3 0.35 0 0 1
+key 1.8 2.6 1 0 0
+key 1.9 1.95 0 0 1
+end 3.0
+expect 10 0 100 1
+expect 20 0 146.7 40.9
+expect 30 0 199 174
+expect 40 0 197 201
+expect 50 0 197 201
+expect 60 0 197 211
+expect 70 0 197 261
+expect 80 0 197 311
+expect 90 0 197 361
+expect 100 0 199 389.3
+expect 110 0 206.9 444.8
+expect 120 35 213.9 562.7
+expect 130 93.3 213.9 651.3
+expect 140 151.7 213.9 628.7
+expect 150 210 213.9 495.1
+expect 160 245 213.9 448.4
+expect 170 245 213.9 448.4
+course climb_jump_off_side@144 0.0 100.0 1.0 144
+within 22
+speed 350 1 1 1
+land .05
+climbs
+key 0.2 1.6 0 1 0
+key 0.3 0.35 0 0 1
+key 1.8 2.6 1 0 0
+key 1.9 1.95 0 0 1
+end 3.0
+expect 24 0 100 1
+expect 48 0 146.7 40.9
+expect 72 0 199 174
+expect 96 0 197 201
+expect 120 0 197 201
+expect 144 0 197 211
+expect 168 0 197 261
+expect 192 0 197 311
+expect 216 0 197 361
+expect 240 0 199 389.3
+expect 264 0 206.9 444.8
+expect 288 35 213.9 562.7
+expect 312 93.3 213.9 651.3
+expect 336 151.7 213.9 628.7
+expect 360 210 213.9 495.1
+expect 384 245 213.9 448.4
+expect 408 245 213.9 448.4
+course climb_fall_onto@30 0.0 190.0 421.0 30
+within 10
+speed 350 1 1 1
+land .05
+climbs
+key 0.05 0.8 0 1 0
+end 2.4
+expect 5 0 230.8 451
+expect 10 0 289.2 451
+expect 15 0 347.5 451
+expect 20 0 405.8 451
+expect 25 0 452.5 451
+expect 30 0 452.5 451
+expect 35 0 452.5 451
+expect 40 0 452.5 451
+expect 45 0 452.5 451
+expect 50 0 452.5 451
+expect 55 0 452.5 451
+expect 60 0 452.5 451
+expect 65 0 452.5 451
+expect 70 0 452.5 451
+course climb_fall_onto@60 0.0 190.0 421.0 60
+within 6
+speed 350 1 1 1
+land .05
+climbs
+key 0.05 0.8 0 1 0
+end 2.4
+expect 10 0 230.8 451
+expect 20 0 289.2 451
+expect 30 0 347.5 451
+expect 40 0 405.8 451
+expect 50 0 452.5 451
+expect 60 0 452.5 451
+expect 70 0 452.5 451
+expect 80 0 452.5 451
+expect 90 0 452.5 451
+expect 100 0 452.5 451
+expect 110 0 452.5 451
+expect 120 0 452.5 451
+expect 130 0 452.5 451
+expect 140 0 452.5 451
+course climb_fall_onto@144 0.0 190.0 421.0 144
+within 6
+speed 350 1 1 1
+land .05
+climbs
+key 0.05 0.8 0 1 0
+end 2.4
+expect 24 0 230.8 451
+expect 48 0 289.2 451
+expect 72 0 347.5 451
+expect 96 0 405.8 451
+expect 120 0 452.5 451
+expect 144 0 452.5 451
+expect 168 0 452.5 451
+expect 192 0 452.5 451
+expect 216 0 452.5 451
+expect 240 0 452.5 451
+expect 264 0 452.5 451
+expect 288 0 452.5 451
+expect 312 0 452.5 451
+expect 336 0 452.5 451
+world
+seq 6 0.2333 -1 0
+seq 7 0.3667 0.1666 0
+seq 8 0.2 0 0
+seq 9 0.2 0 0
+seq 11 0.2 0 0
+seq 13 0.2 0 0
+seq 14 0.2 0 0
+seq 10 0.13333 0 0
+seq 12 1.0667 0 1
+seq 15 0.26667 0 0
+seq 16 0.13333 0 0
+seq 17 1.0667 -1 1
+seq 18 0.2 0 0
+seq 19 0.36667 0 0
+seq 20 0.2 0 0
+seq 21 0.2 0 0
+seq 22 0.36667 0 0
+seq 23 0.2 0 0
+seq 24 0.46667 0.25 0
+seq 25 0.2 0 0
+seq 26 0.2 0 0
+seq 27 0.46667 0 0
+seq 53 0.5 -1 0
+seq 100 0.33333 -1 1
+seq 101 0.8 -1 0
+floor -1200 1800 -900 900 0 150
+gliderow 6 0 0 -1.5 0 0 0 0.5 2 0
+course glide_fast@30 -900.0 0.0 901.0 30
+within 15
+speed 350 1 1 1
+land .05
+key 0.05 2.8 1 0 0
+at 0.1 glide
+end 3.0
+expect 5 -838.3 0 872.5
+expect 10 -738.3 0 854.5
+expect 15 -638.3 0 833.4
+expect 20 -538.3 0 808.2
+expect 25 -438.3 0 778.9
+expect 30 -338.3 0 746.7
+expect 35 -238.3 0 713.4
+expect 40 -138.3 0 681.4
+expect 45 -38.3 0 652.5
+expect 50 61.7 0 627.7
+expect 55 161.7 0 607
+expect 60 261.7 0 589.2
+expect 65 361.7 0 572.5
+expect 70 461.7 0 554.5
+expect 75 561.7 0 533.4
+expect 80 661.7 0 508.2
+expect 85 741.7 0 478.9
+course glide_fast@60 -900.0 0.0 901.0 60
+within 11
+speed 350 1 1 1
+land .05
+key 0.05 2.8 1 0 0
+at 0.1 glide
+end 3.0
+expect 10 -838.3 0 872.5
+expect 20 -738.3 0 854.5
+expect 30 -638.3 0 833.4
+expect 40 -538.3 0 808.2
+expect 50 -438.3 0 778.9
+expect 60 -338.3 0 746.7
+expect 70 -238.3 0 713.4
+expect 80 -138.3 0 681.4
+expect 90 -38.3 0 652.5
+expect 100 61.7 0 627.7
+expect 110 161.7 0 607
+expect 120 261.7 0 589.2
+expect 130 361.7 0 572.5
+expect 140 461.7 0 554.5
+expect 150 561.7 0 533.4
+expect 160 661.7 0 508.2
+expect 170 741.7 0 478.9
+course glide_fast@144 -900.0 0.0 901.0 144
+within 12
+speed 350 1 1 1
+land .05
+key 0.05 2.8 1 0 0
+at 0.1 glide
+end 3.0
+expect 24 -838.3 0 872.5
+expect 48 -738.3 0 854.5
+expect 72 -638.3 0 833.4
+expect 96 -538.3 0 808.2
+expect 120 -438.3 0 778.9
+expect 144 -338.3 0 746.7
+expect 168 -238.3 0 713.4
+expect 192 -138.3 0 681.4
+expect 216 -38.3 0 652.5
+expect 240 61.7 0 627.7
+expect 264 161.7 0 607
+expect 288 261.7 0 589.2
+expect 312 361.7 0 572.5
+expect 336 461.7 0 554.5
+expect 360 561.7 0 533.4
+expect 384 661.7 0 508.2
+expect 408 741.7 0 478.9
+course glide_fast_turn@30 -900.0 0.0 901.0 30
+within 38
+speed 350 1 1 1
+land .05
+key 0.05 1.0 1 0 0
+key 1.0 1.6 1 1 0
+key 1.6 2.0 0 1 0
+at 0.1 glide
+end 3.0
+expect 5 -838.3 0 872.5
+expect 10 -738.3 0 854.5
+expect 15 -638.3 0 833.4
+expect 20 -538.3 0 808.2
+expect 25 -438.3 0 778.9
+expect 30 -338.3 0 746.7
+expect 35 -267.6 70.7 713.4
+expect 40 -196.9 141.4 681.4
+expect 45 -126.2 212.1 652.5
+expect 50 -62.6 285.8 627.7
+expect 55 -62.6 385.8 607
+expect 60 -62.6 485.8 589.2
+expect 65 -62.6 485.8 572.5
+expect 70 -62.6 485.8 554.5
+expect 75 -62.6 485.8 533.4
+expect 80 -62.6 485.8 508.2
+expect 85 -62.6 485.8 478.9
+course glide_fast_turn@60 -900.0 0.0 901.0 60
+within 17
+speed 350 1 1 1
+land .05
+key 0.05 1.0 1 0 0
+key 1.0 1.6 1 1 0
+key 1.6 2.0 0 1 0
+at 0.1 glide
+end 3.0
+expect 10 -838.3 0 872.5
+expect 20 -738.3 0 854.5
+expect 30 -638.3 0 833.4
+expect 40 -538.3 0 808.2
+expect 50 -438.3 0 778.9
+expect 60 -338.3 0 746.7
+expect 70 -267.6 70.7 713.4
+expect 80 -196.9 141.4 681.4
+expect 90 -126.2 212.1 652.5
+expect 100 -62.6 285.8 627.7
+expect 110 -62.6 385.8 607
+expect 120 -62.6 485.8 589.2
+expect 130 -62.6 485.8 572.5
+expect 140 -62.6 485.8 554.5
+expect 150 -62.6 485.8 533.4
+expect 160 -62.6 485.8 508.2
+expect 170 -62.6 485.8 478.9
+course glide_fast_turn@144 -900.0 0.0 901.0 144
+within 12
+speed 350 1 1 1
+land .05
+key 0.05 1.0 1 0 0
+key 1.0 1.6 1 1 0
+key 1.6 2.0 0 1 0
+at 0.1 glide
+end 3.0
+expect 24 -838.3 0 872.5
+expect 48 -738.3 0 854.5
+expect 72 -638.3 0 833.4
+expect 96 -538.3 0 808.2
+expect 120 -438.3 0 778.9
+expect 144 -338.3 0 746.7
+expect 168 -267.6 70.7 713.4
+expect 192 -196.9 141.4 681.4
+expect 216 -126.2 212.1 652.5
+expect 240 -62.6 285.8 627.7
+expect 264 -62.6 385.8 607
+expect 288 -62.6 485.8 589.2
+expect 312 -62.6 485.8 572.5
+expect 336 -62.6 485.8 554.5
+expect 360 -62.6 485.8 533.4
+expect 384 -62.6 485.8 508.2
+expect 408 -62.6 485.8 478.9
+world
+seq 6 0.2333 -1 0
+seq 7 0.3667 0.1666 0
+seq 8 0.2 0 0
+seq 9 0.2 0 0
+seq 11 0.2 0 0
+seq 13 0.2 0 0
+seq 14 0.2 0 0
+seq 10 0.13333 0 0
+seq 12 1.0667 0 1
+seq 15 0.26667 0 0
+seq 16 0.13333 0 0
+seq 17 1.0667 -1 1
+seq 18 0.2 0 0
+seq 19 0.36667 0 0
+seq 20 0.2 0 0
+seq 21 0.2 0 0
+seq 22 0.36667 0 0
+seq 23 0.2 0 0
+seq 24 0.46667 0.25 0
+seq 25 0.2 0 0
+seq 26 0.2 0 0
+seq 27 0.46667 0 0
+seq 53 0.5 -1 0
+seq 100 0.33333 -1 1
+seq 101 0.8 -1 0
+floor -1200 1800 -900 900 0 150
+gliderow 2 1.5 5 -0.5 -1 -3 0 0 0 0
+course glide_accel@30 -900.0 0.0 901.0 30
+within 17
+speed 350 1 1 1
+land .05
+key 0.05 2.8 1 0 0
+at 0.1 glide
+end 3.0
+expect 5 -871 0 851.7
+expect 10 -833.3 0 793.4
+expect 15 -791.5 0 735
+expect 20 -745.4 0 676.7
+expect 25 -695.2 0 618.4
+expect 30 -640.8 0 560
+expect 35 -582.3 0 501.7
+expect 40 -519.6 0 443.4
+expect 45 -452.7 0 385
+expect 50 -381.7 0 326.7
+expect 55 -306.5 0 268.4
+expect 60 -227.1 0 210
+expect 65 -143.5 0 151.7
+expect 70 -59 0 98.6
+expect 75 -0.6 0 32.3
+expect 80 57.7 0 1
+expect 85 104.4 0 1
+course glide_accel@60 -900.0 0.0 901.0 60
+within 17
+speed 350 1 1 1
+land .05
+key 0.05 2.8 1 0 0
+at 0.1 glide
+end 3.0
+expect 10 -871 0 851.7
+expect 20 -833.3 0 793.4
+expect 30 -791.5 0 735
+expect 40 -745.4 0 676.7
+expect 50 -695.2 0 618.4
+expect 60 -640.8 0 560
+expect 70 -582.3 0 501.7
+expect 80 -519.6 0 443.4
+expect 90 -452.7 0 385
+expect 100 -381.7 0 326.7
+expect 110 -306.5 0 268.4
+expect 120 -227.1 0 210
+expect 130 -143.5 0 151.7
+expect 140 -59 0 98.6
+expect 150 -0.6 0 32.3
+expect 160 57.7 0 1
+expect 170 104.4 0 1
+course glide_accel@144 -900.0 0.0 901.0 144
+within 18
+speed 350 1 1 1
+land .05
+key 0.05 2.8 1 0 0
+at 0.1 glide
+end 3.0
+expect 24 -871 0 851.7
+expect 48 -833.3 0 793.4
+expect 72 -791.5 0 735
+expect 96 -745.4 0 676.7
+expect 120 -695.2 0 618.4
+expect 144 -640.8 0 560
+expect 168 -582.3 0 501.7
+expect 192 -519.6 0 443.4
+expect 216 -452.7 0 385
+expect 240 -381.7 0 326.7
+expect 264 -306.5 0 268.4
+expect 288 -227.1 0 210
+expect 312 -143.5 0 151.7
+expect 336 -59 0 98.6
+expect 360 -0.6 0 32.3
+expect 384 57.7 0 1
+expect 408 104.4 0 1
+course glide_accel_turn@30 -900.0 0.0 901.0 30
+within 29
+speed 350 1 1 1
+land .05
+key 0.05 1.0 1 0 0
+key 1.0 1.6 1 1 0
+key 1.6 2.0 0 1 0
+at 0.1 glide
+end 3.0
+expect 5 -871 0 851.7
+expect 10 -833.3 0 793.4
+expect 15 -791.5 0 735
+expect 20 -745.4 0 676.7
+expect 25 -695.2 0 618.4
+expect 30 -640.8 0 560
+expect 35 -599.4 41.4 501.7
+expect 40 -555.1 85.7 443.4
+expect 45 -507.8 133 385
+expect 50 -462.7 185.4 326.7
+expect 55 -462.7 260.6 268.4
+expect 60 -462.7 340 210
+expect 65 -462.7 340 151.7
+expect 70 -462.7 340 98.6
+expect 75 -462.7 340 32.3
+expect 80 -462.7 340 1
+expect 85 -462.7 340 1
+course glide_accel_turn@60 -900.0 0.0 901.0 60
+within 19
+speed 350 1 1 1
+land .05
+key 0.05 1.0 1 0 0
+key 1.0 1.6 1 1 0
+key 1.6 2.0 0 1 0
+at 0.1 glide
+end 3.0
+expect 10 -871 0 851.7
+expect 20 -833.3 0 793.4
+expect 30 -791.5 0 735
+expect 40 -745.4 0 676.7
+expect 50 -695.2 0 618.4
+expect 60 -640.8 0 560
+expect 70 -599.4 41.4 501.7
+expect 80 -555.1 85.7 443.4
+expect 90 -507.8 133 385
+expect 100 -462.7 185.4 326.7
+expect 110 -462.7 260.6 268.4
+expect 120 -462.7 340 210
+expect 130 -462.7 340 151.7
+expect 140 -462.7 340 98.6
+expect 150 -462.7 340 32.3
+expect 160 -462.7 340 1
+expect 170 -462.7 340 1
+course glide_accel_turn@144 -900.0 0.0 901.0 144
+within 17
+speed 350 1 1 1
+land .05
+key 0.05 1.0 1 0 0
+key 1.0 1.6 1 1 0
+key 1.6 2.0 0 1 0
+at 0.1 glide
+end 3.0
+expect 24 -871 0 851.7
+expect 48 -833.3 0 793.4
+expect 72 -791.5 0 735
+expect 96 -745.4 0 676.7
+expect 120 -695.2 0 618.4
+expect 144 -640.8 0 560
+expect 168 -599.4 41.4 501.7
+expect 192 -555.1 85.7 443.4
+expect 216 -507.8 133 385
+expect 240 -462.7 185.4 326.7
+expect 264 -462.7 260.6 268.4
+expect 288 -462.7 340 210
+expect 312 -462.7 340 151.7
+expect 336 -462.7 340 98.6
+expect 360 -462.7 340 32.3
+expect 384 -462.7 340 1
+expect 408 -462.7 340 1
+world
+seq 6 0.2333 -1 0
+seq 7 0.3667 0.1666 0
+seq 8 0.2 0 0
+seq 9 0.2 0 0
+seq 11 0.2 0 0
+seq 13 0.2 0 0
+seq 14 0.2 0 0
+seq 10 0.13333 0 0
+seq 12 1.0667 0 1
+seq 15 0.26667 0 0
+seq 16 0.13333 0 0
+seq 17 1.0667 -1 1
+seq 18 0.2 0 0
+seq 19 0.36667 0 0
+seq 20 0.2 0 0
+seq 21 0.2 0 0
+seq 22 0.36667 0 0
+seq 23 0.2 0 0
+seq 24 0.46667 0.25 0
+seq 25 0.2 0 0
+seq 26 0.2 0 0
+seq 27 0.46667 0 0
+seq 53 0.5 -1 0
+seq 100 0.33333 -1 1
+seq 101 0.8 -1 0
+floor -1200 1800 -900 900 0 150
+gliderow 4 0 0 0 0 0 2 0 0 0
+course glide_sink@30 -900.0 0.0 901.0 30
+within 12
+speed 350 1 1 1
+land .05
+key 0.05 2.8 1 0 0
+at 0.1 glide
+end 3.0
+expect 5 -855 0 864.2
+expect 10 -788.3 0 830.9
+expect 15 -721.7 0 797.5
+expect 20 -655 0 764.2
+expect 25 -588.3 0 730.9
+expect 30 -521.7 0 697.5
+expect 35 -455 0 664.2
+expect 40 -388.3 0 630.9
+expect 45 -321.7 0 597.5
+expect 50 -255 0 564.2
+expect 55 -188.3 0 530.9
+expect 60 -121.7 0 497.5
+expect 65 -55 0 464.2
+expect 70 11.7 0 430.9
+expect 75 78.3 0 397.5
+expect 80 145 0 364.2
+expect 85 198.3 0 330.9
+course glide_sink@60 -900.0 0.0 901.0 60
+within 11
+speed 350 1 1 1
+land .05
+key 0.05 2.8 1 0 0
+at 0.1 glide
+end 3.0
+expect 10 -855 0 864.2
+expect 20 -788.3 0 830.9
+expect 30 -721.7 0 797.5
+expect 40 -655 0 764.2
+expect 50 -588.3 0 730.9
+expect 60 -521.7 0 697.5
+expect 70 -455 0 664.2
+expect 80 -388.3 0 630.9
+expect 90 -321.7 0 597.5
+expect 100 -255 0 564.2
+expect 110 -188.3 0 530.9
+expect 120 -121.7 0 497.5
+expect 130 -55 0 464.2
+expect 140 11.7 0 430.9
+expect 150 78.3 0 397.5
+expect 160 145 0 364.2
+expect 170 198.3 0 330.9
+course glide_sink@144 -900.0 0.0 901.0 144
+within 7
+speed 350 1 1 1
+land .05
+key 0.05 2.8 1 0 0
+at 0.1 glide
+end 3.0
+expect 24 -855 0 864.2
+expect 48 -788.3 0 830.9
+expect 72 -721.7 0 797.5
+expect 96 -655 0 764.2
+expect 120 -588.3 0 730.9
+expect 144 -521.7 0 697.5
+expect 168 -455 0 664.2
+expect 192 -388.3 0 630.9
+expect 216 -321.7 0 597.5
+expect 240 -255 0 564.2
+expect 264 -188.3 0 530.9
+expect 288 -121.7 0 497.5
+expect 312 -55 0 464.2
+expect 336 11.7 0 430.9
+expect 360 78.3 0 397.5
+expect 384 145 0 364.2
+expect 408 198.3 0 330.9
+course glide_sink_turn@30 -900.0 0.0 901.0 30
+within 27
+speed 350 1 1 1
+land .05
+key 0.05 1.0 1 0 0
+key 1.0 1.6 1 1 0
+key 1.6 2.0 0 1 0
+at 0.1 glide
+end 3.0
+expect 5 -855 0 864.2
+expect 10 -788.3 0 830.9
+expect 15 -721.7 0 797.5
+expect 20 -655 0 764.2
+expect 25 -588.3 0 730.9
+expect 30 -521.7 0 697.5
+expect 35 -474.5 47.1 664.2
+expect 40 -427.4 94.3 630.9
+expect 45 -380.2 141.4 597.5
+expect 50 -337.8 190.5 564.2
+expect 55 -337.8 257.2 530.9
+expect 60 -337.8 323.8 497.5
+expect 65 -337.8 323.8 464.2
+expect 70 -337.8 323.8 430.9
+expect 75 -337.8 323.8 397.5
+expect 80 -337.8 323.8 364.2
+expect 85 -337.8 323.8 330.9
+course glide_sink_turn@60 -900.0 0.0 901.0 60
+within 14
+speed 350 1 1 1
+land .05
+key 0.05 1.0 1 0 0
+key 1.0 1.6 1 1 0
+key 1.6 2.0 0 1 0
+at 0.1 glide
+end 3.0
+expect 10 -855 0 864.2
+expect 20 -788.3 0 830.9
+expect 30 -721.7 0 797.5
+expect 40 -655 0 764.2
+expect 50 -588.3 0 730.9
+expect 60 -521.7 0 697.5
+expect 70 -474.5 47.1 664.2
+expect 80 -427.4 94.3 630.9
+expect 90 -380.2 141.4 597.5
+expect 100 -337.8 190.5 564.2
+expect 110 -337.8 257.2 530.9
+expect 120 -337.8 323.8 497.5
+expect 130 -337.8 323.8 464.2
+expect 140 -337.8 323.8 430.9
+expect 150 -337.8 323.8 397.5
+expect 160 -337.8 323.8 364.2
+expect 170 -337.8 323.8 330.9
+course glide_sink_turn@144 -900.0 0.0 901.0 144
+within 9
+speed 350 1 1 1
+land .05
+key 0.05 1.0 1 0 0
+key 1.0 1.6 1 1 0
+key 1.6 2.0 0 1 0
+at 0.1 glide
+end 3.0
+expect 24 -855 0 864.2
+expect 48 -788.3 0 830.9
+expect 72 -721.7 0 797.5
+expect 96 -655 0 764.2
+expect 120 -588.3 0 730.9
+expect 144 -521.7 0 697.5
+expect 168 -474.5 47.1 664.2
+expect 192 -427.4 94.3 630.9
+expect 216 -380.2 141.4 597.5
+expect 240 -337.8 190.5 564.2
+expect 264 -337.8 257.2 530.9
+expect 288 -337.8 323.8 497.5
+expect 312 -337.8 323.8 464.2
+expect 336 -337.8 323.8 430.9
+expect 360 -337.8 323.8 397.5
+expect 384 -337.8 323.8 364.2
+expect 408 -337.8 323.8 330.9
+world
+seq 6 0.2333 -1 0
+seq 7 0.3667 0.1666 0
+seq 8 0.2 0 0
+seq 9 0.2 0 0
+seq 11 0.2 0 0
+seq 13 0.2 0 0
+seq 14 0.2 0 0
+seq 10 0.13333 0 0
+seq 12 1.0667 0 1
+seq 15 0.26667 0 0
+seq 16 0.13333 0 0
+seq 17 1.0667 -1 1
+seq 18 0.2 0 0
+seq 19 0.36667 0 0
+seq 20 0.2 0 0
+seq 21 0.2 0 0
+seq 22 0.36667 0 0
+seq 23 0.2 0 0
+seq 24 0.46667 0.25 0
+seq 25 0.2 0 0
+seq 26 0.2 0 0
+seq 27 0.46667 0 0
+seq 53 0.5 -1 0
+seq 100 0.33333 -1 1
+seq 101 0.8 -1 0
+floor -1200 1800 -900 900 0 150
+box 0 375.0 0.0 85.0 75.0 900.0 85.0
+floor -300 300 -900 900 600 150
+course push_0@30 -300.0 0.0 1.0 30
+within 26
+speed 350 1 1 1
+land .05
+at 0.3 hit 1 0 300 0.4 0 0 0 0.1 0
+end 1.6
+expect 5 -300 0 1
+expect 10 -262.5 0 1
+expect 15 -137.5 0 1
+expect 20 -12.5 0 1
+expect 25 0 0 1
+expect 30 0 0 1
+expect 35 0 0 1
+expect 40 0 0 1
+expect 45 0 0 1
+course push_0@60 -300.0 0.0 1.0 60
+within 18
+speed 350 1 1 1
+land .05
+at 0.3 hit 1 0 300 0.4 0 0 0 0.1 0
+end 1.6
+expect 10 -300 0 1
+expect 20 -262.5 0 1
+expect 30 -137.5 0 1
+expect 40 -12.5 0 1
+expect 50 0 0 1
+expect 60 0 0 1
+expect 70 0 0 1
+expect 80 0 0 1
+expect 90 0 0 1
+course push_0@144 -300.0 0.0 1.0 144
+within 23
+speed 350 1 1 1
+land .05
+at 0.3 hit 1 0 300 0.4 0 0 0 0.1 0
+end 1.6
+expect 24 -300 0 1
+expect 48 -262.5 0 1
+expect 72 -137.5 0 1
+expect 96 -12.5 0 1
+expect 120 0 0 1
+expect 144 0 0 1
+expect 168 0 0 1
+expect 192 0 0 1
+expect 216 0 0 1
+course push_1@30 -300.0 0.0 1.0 30
+within 34
+speed 350 1 1 1
+land .05
+at 0.3 hit 1 0 300 0.4 1 0 0 0.1 0
+end 1.6
+expect 5 -300 0 1
+expect 10 -154.8 0 1
+expect 15 -33.4 0 1
+expect 20 -0.3 0 1
+expect 25 0 0 1
+expect 30 0 0 1
+expect 35 0 0 1
+expect 40 0 0 1
+expect 45 0 0 1
+course push_1@60 -300.0 0.0 1.0 60
+within 34
+speed 350 1 1 1
+land .05
+at 0.3 hit 1 0 300 0.4 1 0 0 0.1 0
+end 1.6
+expect 10 -300 0 1
+expect 20 -154.8 0 1
+expect 30 -33.4 0 1
+expect 40 -0.3 0 1
+expect 50 0 0 1
+expect 60 0 0 1
+expect 70 0 0 1
+expect 80 0 0 1
+expect 90 0 0 1
+course push_1@144 -300.0 0.0 1.0 144
+within 47
+speed 350 1 1 1
+land .05
+at 0.3 hit 1 0 300 0.4 1 0 0 0.1 0
+end 1.6
+expect 24 -300 0 1
+expect 48 -154.8 0 1
+expect 72 -33.4 0 1
+expect 96 -0.3 0 1
+expect 120 0 0 1
+expect 144 0 0 1
+expect 168 0 0 1
+expect 192 0 0 1
+expect 216 0 0 1
+course push_2@30 -300.0 0.0 1.0 30
+within 45
+speed 350 1 1 1
+land .05
+at 0.3 hit 1 0 300 0.4 2 0 0 0.1 0
+end 1.6
+expect 5 -300 0 1
+expect 10 -297.6 0 1
+expect 15 -252.2 0 1
+expect 20 -85.7 0 1
+expect 25 0 0 1
+expect 30 0 0 1
+expect 35 0 0 1
+expect 40 0 0 1
+expect 45 0 0 1
+course push_2@60 -300.0 0.0 1.0 60
+within 45
+speed 350 1 1 1
+land .05
+at 0.3 hit 1 0 300 0.4 2 0 0 0.1 0
+end 1.6
+expect 10 -300 0 1
+expect 20 -297.6 0 1
+expect 30 -252.2 0 1
+expect 40 -85.7 0 1
+expect 50 0 0 1
+expect 60 0 0 1
+expect 70 0 0 1
+expect 80 0 0 1
+expect 90 0 0 1
+course push_2@144 -300.0 0.0 1.0 144
+within 57
+speed 350 1 1 1
+land .05
+at 0.3 hit 1 0 300 0.4 2 0 0 0.1 0
+end 1.6
+expect 24 -300 0 1
+expect 48 -297.6 0 1
+expect 72 -252.2 0 1
+expect 96 -85.7 0 1
+expect 120 0 0 1
+expect 144 0 0 1
+expect 168 0 0 1
+expect 192 0 0 1
+expect 216 0 0 1
+course push_wall@30 150.0 0.0 1.0 30
+within 26
+speed 350 1 1 1
+land .05
+at 0.3 hit 1 0 300 0.4 0 0 0 0.1 0
+end 1.6
+expect 5 150 0 1
+expect 10 187.5 0 1
+expect 15 274 0 1
+expect 20 274 0 1
+expect 25 274 0 1
+expect 30 274 0 1
+expect 35 274 0 1
+expect 40 274 0 1
+expect 45 274 0 1
+course push_wall@60 150.0 0.0 1.0 60
+within 18
+speed 350 1 1 1
+land .05
+at 0.3 hit 1 0 300 0.4 0 0 0 0.1 0
+end 1.6
+expect 10 150 0 1
+expect 20 187.5 0 1
+expect 30 274 0 1
+expect 40 274 0 1
+expect 50 274 0 1
+expect 60 274 0 1
+expect 70 274 0 1
+expect 80 274 0 1
+expect 90 274 0 1
+course push_wall@144 150.0 0.0 1.0 144
+within 23
+speed 350 1 1 1
+land .05
+at 0.3 hit 1 0 300 0.4 0 0 0 0.1 0
+end 1.6
+expect 24 150 0 1
+expect 48 187.5 0 1
+expect 72 274 0 1
+expect 96 274 0 1
+expect 120 274 0 1
+expect 144 274 0 1
+expect 168 274 0 1
+expect 192 274 0 1
+expect 216 274 0 1
+course push_edge@60 150.0 0.0 601.0 60
+within 14
+speed 350 1 1 1
+land .05
+at 0.3 hit 1 0 400 0.4 1 0 0 0.1 0
+end 1.8
+expect 10 150 0 601
+expect 20 264.3 0 601
+expect 30 264.3 0 601
+expect 40 264.3 0 601
+expect 50 264.3 0 601
+expect 60 264.3 0 601
+expect 70 264.3 0 601
+expect 80 264.3 0 601
+expect 90 264.3 0 601
+expect 100 264.3 0 601
+course push_edge@144 150.0 0.0 601.0 144
+within 43
+speed 350 1 1 1
+land .05
+at 0.3 hit 1 0 400 0.4 1 0 0 0.1 0
+end 1.8
+expect 24 150 0 601
+expect 48 264.3 0 601
+expect 72 264.3 0 601
+expect 96 264.3 0 601
+expect 120 264.3 0 601
+expect 144 264.3 0 601
+expect 168 264.3 0 601
+expect 192 264.3 0 601
+expect 216 264.3 0 601
+expect 240 264.3 0 601
+course push_keys@30 -300.0 0.0 1.0 30
+within 41
+speed 350 1 1 1
+land .05
+key 0.2 1.6 -1 0 0
+at 0.3 hit 1 0 300 0.4 1 0 0 0.1 0
+end 1.8
+expect 5 -300 0 1
+expect 10 -183.9 0 1
+expect 15 -62.5 0 1
+expect 20 -29.4 0 1
+expect 25 -35 0 1
+expect 30 -93.3 0 1
+expect 35 -151.7 0 1
+expect 40 -210 0 1
+expect 45 -268.3 0 1
+expect 50 -303.3 0 1
+course push_keys@60 -300.0 0.0 1.0 60
+within 41
+speed 350 1 1 1
+land .05
+key 0.2 1.6 -1 0 0
+at 0.3 hit 1 0 300 0.4 1 0 0 0.1 0
+end 1.8
+expect 10 -300 0 1
+expect 20 -183.9 0 1
+expect 30 -62.5 0 1
+expect 40 -29.4 0 1
+expect 50 -35 0 1
+expect 60 -93.3 0 1
+expect 70 -151.7 0 1
+expect 80 -210 0 1
+expect 90 -268.3 0 1
+expect 100 -303.3 0 1
+course push_keys@144 -300.0 0.0 1.0 144
+within 56
+speed 350 1 1 1
+land .05
+key 0.2 1.6 -1 0 0
+at 0.3 hit 1 0 300 0.4 1 0 0 0.1 0
+end 1.8
+expect 24 -300 0 1
+expect 48 -183.9 0 1
+expect 72 -62.5 0 1
+expect 96 -29.4 0 1
+expect 120 -35 0 1
+expect 144 -93.3 0 1
+expect 168 -151.7 0 1
+expect 192 -210 0 1
+expect 216 -268.3 0 1
+expect 240 -303.3 0 1
+course lift_150@30 -300.0 0.0 1.0 30
+within 34
+speed 350 1 1 1
+land .05
+at 0.3 hit 1 0 250 0.5 1 150 0 0.3 1
+end 3.4
+expect 5 -300 0 1
+expect 10 -191 0 55
+expect 15 -94 0 148.3
+expect 20 -56.9 0 108.3
+expect 25 -50 0 1
+expect 30 -50 0 1
+expect 35 -50 0 1
+expect 40 -50 0 1
+expect 45 -50 0 1
+expect 50 -50 0 1
+expect 55 -50 0 1
+expect 60 -50 0 1
+expect 65 -50 0 1
+expect 70 -50 0 1
+expect 75 -50 0 1
+expect 80 -50 0 1
+expect 85 -50 0 1
+expect 90 -50 0 1
+expect 95 -50 0 1
+expect 100 -50 0 1
+course lift_150@60 -300.0 0.0 1.0 60
+within 34
+speed 350 1 1 1
+land .05
+at 0.3 hit 1 0 250 0.5 1 150 0 0.3 1
+end 3.4
+expect 10 -300 0 1
+expect 20 -191 0 55
+expect 30 -94 0 148.3
+expect 40 -56.9 0 108.3
+expect 50 -50 0 1
+expect 60 -50 0 1
+expect 70 -50 0 1
+expect 80 -50 0 1
+expect 90 -50 0 1
+expect 100 -50 0 1
+expect 110 -50 0 1
+expect 120 -50 0 1
+expect 130 -50 0 1
+expect 140 -50 0 1
+expect 150 -50 0 1
+expect 160 -50 0 1
+expect 170 -50 0 1
+expect 180 -50 0 1
+expect 190 -50 0 1
+expect 200 -50 0 1
+course lift_150@144 -300.0 0.0 1.0 144
+within 46
+speed 350 1 1 1
+land .05
+at 0.3 hit 1 0 250 0.5 1 150 0 0.3 1
+end 3.4
+expect 24 -300 0 1
+expect 48 -191 0 55
+expect 72 -94 0 148.3
+expect 96 -56.9 0 108.3
+expect 120 -50 0 1
+expect 144 -50 0 1
+expect 168 -50 0 1
+expect 192 -50 0 1
+expect 216 -50 0 1
+expect 240 -50 0 1
+expect 264 -50 0 1
+expect 288 -50 0 1
+expect 312 -50 0 1
+expect 336 -50 0 1
+expect 360 -50 0 1
+expect 384 -50 0 1
+expect 408 -50 0 1
+expect 432 -50 0 1
+expect 456 -50 0 1
+expect 480 -50 0 1
+course lift_300@30 -300.0 0.0 1.0 30
+within 37
+speed 350 1 1 1
+land .05
+at 0.3 hit 1 0 250 0.8 1 300 0 0.3 1
+end 3.4
+expect 5 -300 0 1
+expect 10 -213 0 71.3
+expect 15 -128.9 0 238
+expect 20 -86.6 0 300.5
+expect 25 -62.5 0 258.8
+expect 30 -51.4 0 113
+expect 35 -50 0 1
+expect 40 -50 0 1
+expect 45 -50 0 1
+expect 50 -50 0 1
+expect 55 -50 0 1
+expect 60 -50 0 1
+expect 65 -50 0 1
+expect 70 -50 0 1
+expect 75 -50 0 1
+expect 80 -50 0 1
+expect 85 -50 0 1
+expect 90 -50 0 1
+expect 95 -50 0 1
+expect 100 -50 0 1
+course lift_300@60 -300.0 0.0 1.0 60
+within 37
+speed 350 1 1 1
+land .05
+at 0.3 hit 1 0 250 0.8 1 300 0 0.3 1
+end 3.4
+expect 10 -300 0 1
+expect 20 -213 0 71.3
+expect 30 -128.9 0 238
+expect 40 -86.6 0 300.5
+expect 50 -62.5 0 258.8
+expect 60 -51.4 0 113
+expect 70 -50 0 1
+expect 80 -50 0 1
+expect 90 -50 0 1
+expect 100 -50 0 1
+expect 110 -50 0 1
+expect 120 -50 0 1
+expect 130 -50 0 1
+expect 140 -50 0 1
+expect 150 -50 0 1
+expect 160 -50 0 1
+expect 170 -50 0 1
+expect 180 -50 0 1
+expect 190 -50 0 1
+expect 200 -50 0 1
+course lift_300@144 -300.0 0.0 1.0 144
+within 49
+speed 350 1 1 1
+land .05
+at 0.3 hit 1 0 250 0.8 1 300 0 0.3 1
+end 3.4
+expect 24 -300 0 1
+expect 48 -213 0 71.3
+expect 72 -128.9 0 238
+expect 96 -86.6 0 300.5
+expect 120 -62.5 0 258.8
+expect 144 -51.4 0 113
+expect 168 -50 0 1
+expect 192 -50 0 1
+expect 216 -50 0 1
+expect 240 -50 0 1
+expect 264 -50 0 1
+expect 288 -50 0 1
+expect 312 -50 0 1
+expect 336 -50 0 1
+expect 360 -50 0 1
+expect 384 -50 0 1
+expect 408 -50 0 1
+expect 432 -50 0 1
+expect 456 -50 0 1
+expect 480 -50 0 1
+course lift_wall@30 150.0 0.0 1.0 30
+within 32
+speed 350 1 1 1
+land .05
+at 0.3 hit 1 0 400 0.6 0 220 0 0.3 1
+end 3.4
+expect 5 150 0 1
+expect 10 183.3 0 68.2
+expect 15 294.4 0 204
+expect 20 405.6 0 204
+expect 25 450 0 171
+expect 30 450 0 171
+expect 35 450 0 171
+expect 40 450 0 171
+expect 45 450 0 171
+expect 50 450 0 171
+expect 55 450 0 171
+expect 60 450 0 171
+expect 65 450 0 171
+expect 70 450 0 171
+expect 75 450 0 171
+expect 80 450 0 171
+expect 85 450 0 171
+expect 90 450 0 171
+expect 95 450 0 171
+expect 100 450 0 171
+course lift_wall@60 150.0 0.0 1.0 60
+within 32
+speed 350 1 1 1
+land .05
+at 0.3 hit 1 0 400 0.6 0 220 0 0.3 1
+end 3.4
+expect 10 150 0 1
+expect 20 183.3 0 68.2
+expect 30 294.4 0 204
+expect 40 405.6 0 204
+expect 50 450 0 171
+expect 60 450 0 171
+expect 70 450 0 171
+expect 80 450 0 171
+expect 90 450 0 171
+expect 100 450 0 171
+expect 110 450 0 171
+expect 120 450 0 171
+expect 130 450 0 171
+expect 140 450 0 171
+expect 150 450 0 171
+expect 160 450 0 171
+expect 170 450 0 171
+expect 180 450 0 171
+expect 190 450 0 171
+expect 200 450 0 171
+course lift_wall@144 150.0 0.0 1.0 144
+within 43
+speed 350 1 1 1
+land .05
+at 0.3 hit 1 0 400 0.6 0 220 0 0.3 1
+end 3.4
+expect 24 150 0 1
+expect 48 183.3 0 68.2
+expect 72 294.4 0 204
+expect 96 405.6 0 204
+expect 120 450 0 171
+expect 144 450 0 171
+expect 168 450 0 171
+expect 192 450 0 171
+expect 216 450 0 171
+expect 240 450 0 171
+expect 264 450 0 171
+expect 288 450 0 171
+expect 312 450 0 171
+expect 336 450 0 171
+expect 360 450 0 171
+expect 384 450 0 171
+expect 408 450 0 171
+expect 432 450 0 171
+expect 456 450 0 171
+expect 480 450 0 171
+course lift_edge@30 150.0 0.0 601.0 30
+within 42
+speed 350 1 1 1
+land .05
+at 0.3 hit 1 0 400 0.6 0 150 1 0.3 1
+end 3.6
+expect 5 150 0 601
+expect 10 183.3 0 646.8
+expect 15 294.4 0 739.4
+expect 20 405.6 0 739.4
+expect 25 516.7 0 646.8
+expect 30 550 0 461.6
+expect 35 550 0 183.9
+expect 40 550 0 1
+expect 45 550 0 1
+expect 50 550 0 1
+expect 55 550 0 1
+expect 60 550 0 1
+expect 65 550 0 1
+expect 70 550 0 1
+expect 75 550 0 1
+expect 80 550 0 1
+expect 85 550 0 1
+expect 90 550 0 1
+expect 95 550 0 1
+expect 100 550 0 1
+expect 105 550 0 1
+course lift_edge@60 150.0 0.0 601.0 60
+within 42
+speed 350 1 1 1
+land .05
+at 0.3 hit 1 0 400 0.6 0 150 1 0.3 1
+end 3.6
+expect 10 150 0 601
+expect 20 183.3 0 646.8
+expect 30 294.4 0 739.4
+expect 40 405.6 0 739.4
+expect 50 516.7 0 646.8
+expect 60 550 0 461.6
+expect 70 550 0 183.9
+expect 80 550 0 1
+expect 90 550 0 1
+expect 100 550 0 1
+expect 110 550 0 1
+expect 120 550 0 1
+expect 130 550 0 1
+expect 140 550 0 1
+expect 150 550 0 1
+expect 160 550 0 1
+expect 170 550 0 1
+expect 180 550 0 1
+expect 190 550 0 1
+expect 200 550 0 1
+expect 210 550 0 1
+course lift_edge@144 150.0 0.0 601.0 144
+within 55
+speed 350 1 1 1
+land .05
+at 0.3 hit 1 0 400 0.6 0 150 1 0.3 1
+end 3.6
+expect 24 150 0 601
+expect 48 183.3 0 646.8
+expect 72 294.4 0 739.4
+expect 96 405.6 0 739.4
+expect 120 516.7 0 646.8
+expect 144 550 0 461.6
+expect 168 550 0 183.9
+expect 192 550 0 1
+expect 216 550 0 1
+expect 240 550 0 1
+expect 264 550 0 1
+expect 288 550 0 1
+expect 312 550 0 1
+expect 336 550 0 1
+expect 360 550 0 1
+expect 384 550 0 1
+expect 408 550 0 1
+expect 432 550 0 1
+expect 456 550 0 1
+expect 480 550 0 1
+expect 504 550 0 1
+course pull@30 -300.0 0.0 1.0 30
+within 40
+speed 350 1 1 1
+land .05
+at 0.3 hit -1 0 300 0.25 2 0 0 0.1 0
+end 1.8
+expect 5 -300 0 1
+expect 10 -306.1 0 1
+expect 15 -450.3 0 1
+expect 20 -600 0 1
+expect 25 -600 0 1
+expect 30 -600 0 1
+expect 35 -600 0 1
+expect 40 -600 0 1
+expect 45 -600 0 1
+expect 50 -600 0 1
+course pull@60 -300.0 0.0 1.0 60
+within 40
+speed 350 1 1 1
+land .05
+at 0.3 hit -1 0 300 0.25 2 0 0 0.1 0
+end 1.8
+expect 10 -300 0 1
+expect 20 -306.1 0 1
+expect 30 -450.3 0 1
+expect 40 -600 0 1
+expect 50 -600 0 1
+expect 60 -600 0 1
+expect 70 -600 0 1
+expect 80 -600 0 1
+expect 90 -600 0 1
+expect 100 -600 0 1
+course pull@144 -300.0 0.0 1.0 144
+within 51
+speed 350 1 1 1
+land .05
+at 0.3 hit -1 0 300 0.25 2 0 0 0.1 0
+end 1.8
+expect 24 -300 0 1
+expect 48 -306.1 0 1
+expect 72 -450.3 0 1
+expect 96 -600 0 1
+expect 120 -600 0 1
+expect 144 -600 0 1
+expect 168 -600 0 1
+expect 192 -600 0 1
+expect 216 -600 0 1
+expect 240 -600 0 1
+world
+seq 6 0.2333 -1 0
+seq 7 0.3667 0.1666 0
+seq 8 0.2 0 0
+seq 9 0.2 0 0
+seq 11 0.2 0 0
+seq 13 0.2 0 0
+seq 14 0.2 0 0
+seq 10 0.13333 0 0
+seq 12 1.0667 0 1
+seq 15 0.26667 0 0
+seq 16 0.13333 0 0
+seq 17 1.0667 -1 1
+seq 18 0.2 0 0
+seq 19 0.36667 0 0
+seq 20 0.2 0 0
+seq 21 0.2 0 0
+seq 22 0.36667 0 0
+seq 23 0.2 0 0
+seq 24 0.46667 0.25 0
+seq 25 0.2 0 0
+seq 26 0.2 0 0
+seq 27 0.46667 0 0
+seq 53 0.5 -1 0
+seq 100 0.33333 -1 1
+seq 101 0.8 -1 0
+floor -1200 1800 -900 900 0 150
+marker 0 0 150 150 150 150 0 0 1 150 300 1500 300
+course block_up_stand@30 0.0 0.0 301.0 30
+within 6
+speed 350 1 1 1
+land .05
+end 4.0
+expect 5 0 0 301
+expect 10 0 0 308.5
+expect 15 0 0 333.4
+expect 20 0 0 358.4
+expect 25 0 0 383.5
+expect 30 0 0 408.4
+expect 35 0 0 433.4
+expect 40 0 0 458.5
+expect 45 0 0 483.4
+expect 50 0 0 508.4
+expect 55 0 0 526
+expect 60 0 0 526
+expect 65 0 0 513.5
+expect 70 0 0 488.5
+expect 75 0 0 463.6
+expect 80 0 0 438.6
+expect 85 0 0 413.5
+expect 90 0 0 388.6
+expect 95 0 0 363.6
+expect 100 0 0 338.5
+expect 105 0 0 313.6
+expect 110 0 0 301
+expect 115 0 0 301
+course block_up_stand@60 0.0 0.0 301.0 60
+within 6
+speed 350 1 1 1
+land .05
+end 4.0
+expect 10 0 0 301
+expect 20 0 0 308.5
+expect 30 0 0 333.4
+expect 40 0 0 358.4
+expect 50 0 0 383.5
+expect 60 0 0 408.4
+expect 70 0 0 433.4
+expect 80 0 0 458.5
+expect 90 0 0 483.4
+expect 100 0 0 508.4
+expect 110 0 0 526
+expect 120 0 0 526
+expect 130 0 0 513.5
+expect 140 0 0 488.5
+expect 150 0 0 463.6
+expect 160 0 0 438.6
+expect 170 0 0 413.5
+expect 180 0 0 388.6
+expect 190 0 0 363.6
+expect 200 0 0 338.5
+expect 210 0 0 313.6
+expect 220 0 0 301
+expect 230 0 0 301
+course block_up_stand@144 0.0 0.0 301.0 144
+within 6
+speed 350 1 1 1
+land .05
+end 4.0
+expect 24 0 0 301
+expect 48 0 0 308.5
+expect 72 0 0 333.4
+expect 96 0 0 358.4
+expect 120 0 0 383.5
+expect 144 0 0 408.4
+expect 168 0 0 433.4
+expect 192 0 0 458.5
+expect 216 0 0 483.4
+expect 240 0 0 508.4
+expect 264 0 0 526
+expect 288 0 0 526
+expect 312 0 0 513.5
+expect 336 0 0 488.5
+expect 360 0 0 463.6
+expect 384 0 0 438.6
+expect 408 0 0 413.5
+expect 432 0 0 388.6
+expect 456 0 0 363.6
+expect 480 0 0 338.5
+expect 504 0 0 313.6
+expect 528 0 0 301
+expect 552 0 0 301
+course block_up_jump@30 0.0 0.0 301.0 30
+within 6
+speed 350 1 1 1
+land .05
+key 0.6 0.65 0 0 1
+end 4.0
+expect 5 0 0 301
+expect 10 0 0 308.5
+expect 15 0 0 333.4
+expect 20 0 0 433.9
+expect 25 0 0 569.8
+expect 30 0 0 594.4
+expect 35 0 0 508
+expect 40 0 0 458.5
+expect 45 0 0 483.4
+expect 50 0 0 508.5
+expect 55 0 0 526
+expect 60 0 0 526
+expect 65 0 0 513.5
+expect 70 0 0 488.5
+expect 75 0 0 463.6
+expect 80 0 0 438.6
+expect 85 0 0 413.5
+expect 90 0 0 388.6
+expect 95 0 0 363.6
+expect 100 0 0 338.5
+expect 105 0 0 313.6
+expect 110 0 0 301
+expect 115 0 0 301
+course block_up_jump@60 0.0 0.0 301.0 60
+within 6
+speed 350 1 1 1
+land .05
+key 0.6 0.65 0 0 1
+end 4.0
+expect 10 0 0 301
+expect 20 0 0 308.5
+expect 30 0 0 333.4
+expect 40 0 0 433.9
+expect 50 0 0 569.8
+expect 60 0 0 594.4
+expect 70 0 0 508
+expect 80 0 0 458.5
+expect 90 0 0 483.4
+expect 100 0 0 508.5
+expect 110 0 0 526
+expect 120 0 0 526
+expect 130 0 0 513.5
+expect 140 0 0 488.5
+expect 150 0 0 463.6
+expect 160 0 0 438.6
+expect 170 0 0 413.5
+expect 180 0 0 388.6
+expect 190 0 0 363.6
+expect 200 0 0 338.5
+expect 210 0 0 313.6
+expect 220 0 0 301
+expect 230 0 0 301
+course block_up_jump@144 0.0 0.0 301.0 144
+within 11
+speed 350 1 1 1
+land .05
+key 0.6 0.65 0 0 1
+end 4.0
+expect 24 0 0 301
+expect 48 0 0 308.5
+expect 72 0 0 333.4
+expect 96 0 0 433.9
+expect 120 0 0 569.8
+expect 144 0 0 594.4
+expect 168 0 0 508
+expect 192 0 0 458.5
+expect 216 0 0 483.4
+expect 240 0 0 508.5
+expect 264 0 0 526
+expect 288 0 0 526
+expect 312 0 0 513.5
+expect 336 0 0 488.5
+expect 360 0 0 463.6
+expect 384 0 0 438.6
+expect 408 0 0 413.5
+expect 432 0 0 388.6
+expect 456 0 0 363.6
+expect 480 0 0 338.5
+expect 504 0 0 313.6
+expect 528 0 0 301
+expect 552 0 0 301
+course block_up_jump_down@30 0.0 0.0 301.0 30
+within 27
+speed 350 1 1 1
+land .05
+key 2.4 2.45 0 0 1
+end 4.0
+expect 5 0 0 301
+expect 10 0 0 308.5
+expect 15 0 0 333.4
+expect 20 0 0 358.4
+expect 25 0 0 383.5
+expect 30 0 0 408.4
+expect 35 0 0 433.4
+expect 40 0 0 458.5
+expect 45 0 0 483.4
+expect 50 0 0 508.4
+expect 55 0 0 526
+expect 60 0 0 526
+expect 65 0 0 513.5
+expect 70 0 0 488.5
+expect 75 0 0 555.1
+expect 80 0 0 629.8
+expect 85 0 0 593.3
+expect 90 0 0 445.9
+expect 95 0 0 363.6
+expect 100 0 0 338.5
+expect 105 0 0 313.6
+expect 110 0 0 301
+expect 115 0 0 301
+course block_up_jump_down@60 0.0 0.0 301.0 60
+within 6
+speed 350 1 1 1
+land .05
+key 2.4 2.45 0 0 1
+end 4.0
+expect 10 0 0 301
+expect 20 0 0 308.5
+expect 30 0 0 333.4
+expect 40 0 0 358.4
+expect 50 0 0 383.5
+expect 60 0 0 408.4
+expect 70 0 0 433.4
+expect 80 0 0 458.5
+expect 90 0 0 483.4
+expect 100 0 0 508.4
+expect 110 0 0 526
+expect 120 0 0 526
+expect 130 0 0 513.5
+expect 140 0 0 488.5
+expect 150 0 0 555.1
+expect 160 0 0 629.8
+expect 170 0 0 593.3
+expect 180 0 0 445.9
+expect 190 0 0 363.6
+expect 200 0 0 338.5
+expect 210 0 0 313.6
+expect 220 0 0 301
+expect 230 0 0 301
+course block_up_jump_down@144 0.0 0.0 301.0 144
+within 21
+speed 350 1 1 1
+land .05
+key 2.4 2.45 0 0 1
+end 4.0
+expect 24 0 0 301
+expect 48 0 0 308.5
+expect 72 0 0 333.4
+expect 96 0 0 358.4
+expect 120 0 0 383.5
+expect 144 0 0 408.4
+expect 168 0 0 433.4
+expect 192 0 0 458.5
+expect 216 0 0 483.4
+expect 240 0 0 508.4
+expect 264 0 0 526
+expect 288 0 0 526
+expect 312 0 0 513.5
+expect 336 0 0 488.5
+expect 360 0 0 555.1
+expect 384 0 0 629.8
+expect 408 0 0 593.3
+expect 432 0 0 445.9
+expect 456 0 0 363.6
+expect 480 0 0 338.5
+expect 504 0 0 313.6
+expect 528 0 0 301
+expect 552 0 0 301
+course block_up_walk@30 0.0 0.0 301.0 30
+within 6
+speed 350 1 1 1
+land .05
+key 0.5 0.62 1 0 0
+end 2.0
+expect 5 0 0 301
+expect 10 0 0 308.5
+expect 15 0 0 333.4
+expect 20 46.7 0 358.4
+expect 25 46.7 0 383.5
+expect 30 46.7 0 408.4
+expect 35 46.7 0 433.4
+expect 40 46.7 0 458.5
+expect 45 46.7 0 483.4
+expect 50 46.7 0 508.4
+expect 55 46.7 0 526
+course block_up_walk@60 0.0 0.0 301.0 60
+within 6
+speed 350 1 1 1
+land .05
+key 0.5 0.62 1 0 0
+end 2.0
+expect 10 0 0 301
+expect 20 0 0 308.5
+expect 30 0 0 333.4
+expect 40 46.7 0 358.4
+expect 50 46.7 0 383.5
+expect 60 46.7 0 408.4
+expect 70 46.7 0 433.4
+expect 80 46.7 0 458.5
+expect 90 46.7 0 483.4
+expect 100 46.7 0 508.4
+expect 110 46.7 0 526
+course block_up_walk@144 0.0 0.0 301.0 144
+within 7
+speed 350 1 1 1
+land .05
+key 0.5 0.62 1 0 0
+end 2.0
+expect 24 0 0 301
+expect 48 0 0 308.5
+expect 72 0 0 333.4
+expect 96 46.7 0 358.4
+expect 120 46.7 0 383.5
+expect 144 46.7 0 408.4
+expect 168 46.7 0 433.4
+expect 192 46.7 0 458.5
+expect 216 46.7 0 483.4
+expect 240 46.7 0 508.4
+expect 264 46.7 0 526
+course block_up_jump_run_off@30 0.0 0.0 301.0 30
+within 40
+speed 350 1 1 1
+land .05
+key 0.8 2.0 1 0 0
+key 0.85 0.9 0 0 1
+end 3.0
+expect 5 0 0 301
+expect 10 0 0 308.5
+expect 15 0 0 333.4
+expect 20 0 0 358.4
+expect 25 11.7 0 383.5
+expect 30 70 0 553.1
+expect 35 128.3 0 633.4
+expect 40 186.7 0 602.7
+expect 45 245 0 460.6
+expect 50 303.3 0 207.6
+expect 55 361.7 0 1
+expect 60 420 0 1
+expect 65 420 0 1
+expect 70 420 0 1
+expect 75 420 0 1
+expect 80 420 0 1
+expect 85 420 0 1
+course block_up_jump_run_off@60 0.0 0.0 301.0 60
+within 6
+speed 350 1 1 1
+land .05
+key 0.8 2.0 1 0 0
+key 0.85 0.9 0 0 1
+end 3.0
+expect 10 0 0 301
+expect 20 0 0 308.5
+expect 30 0 0 333.4
+expect 40 0 0 358.4
+expect 50 11.7 0 383.5
+expect 60 70 0 553.1
+expect 70 128.3 0 633.4
+expect 80 186.7 0 602.7
+expect 90 245 0 460.6
+expect 100 303.3 0 207.6
+expect 110 361.7 0 1
+expect 120 420 0 1
+expect 130 420 0 1
+expect 140 420 0 1
+expect 150 420 0 1
+expect 160 420 0 1
+expect 170 420 0 1
+course block_up_jump_run_off@144 0.0 0.0 301.0 144
+within 10
+speed 350 1 1 1
+land .05
+key 0.8 2.0 1 0 0
+key 0.85 0.9 0 0 1
+end 3.0
+expect 24 0 0 301
+expect 48 0 0 308.5
+expect 72 0 0 333.4
+expect 96 0 0 358.4
+expect 120 11.7 0 383.5
+expect 144 70 0 553.1
+expect 168 128.3 0 633.4
+expect 192 186.7 0 602.7
+expect 216 245 0 460.6
+expect 240 303.3 0 207.6
+expect 264 361.7 0 1
+expect 288 420 0 1
+expect 312 420 0 1
+expect 336 420 0 1
+expect 360 420 0 1
+expect 384 420 0 1
+expect 408 420 0 1
+world
+seq 6 0.2333 -1 0
+seq 7 0.3667 0.1666 0
+seq 8 0.2 0 0
+seq 9 0.2 0 0
+seq 11 0.2 0 0
+seq 13 0.2 0 0
+seq 14 0.2 0 0
+seq 10 0.13333 0 0
+seq 12 1.0667 0 1
+seq 15 0.26667 0 0
+seq 16 0.13333 0 0
+seq 17 1.0667 -1 1
+seq 18 0.2 0 0
+seq 19 0.36667 0 0
+seq 20 0.2 0 0
+seq 21 0.2 0 0
+seq 22 0.36667 0 0
+seq 23 0.2 0 0
+seq 24 0.46667 0.25 0
+seq 25 0.2 0 0
+seq 26 0.2 0 0
+seq 27 0.46667 0 0
+seq 53 0.5 -1 0
+seq 100 0.33333 -1 1
+seq 101 0.8 -1 0
+floor -1200 1800 -900 900 0 150
+marker 0 0 150 150 150 150 0 0 1 500 300 900 300
+course block_fast_up_stand@30 0.0 0.0 301.0 30
+within 13
+speed 350 1 1 1
+land .05
+end 4.0
+expect 5 0 0 301
+expect 10 0 0 326
+expect 15 0 0 409
+expect 20 0 0 492.5
+expect 25 0 0 576
+expect 30 0 0 659
+expect 35 0 0 742.5
+expect 40 0 0 751
+expect 45 0 0 743
+expect 50 0 0 659.5
+expect 55 0 0 576
+expect 60 0 0 493
+expect 65 0 0 409.5
+expect 70 0 0 326
+expect 75 0 0 301
+expect 80 0 0 301
+expect 85 0 0 376
+expect 90 0 0 459
+expect 95 0 0 542.5
+expect 100 0 0 626
+expect 105 0 0 709
+expect 110 0 0 751
+expect 115 0 0 751
+course block_fast_up_stand@60 0.0 0.0 301.0 60
+within 13
+speed 350 1 1 1
+land .05
+end 4.0
+expect 10 0 0 301
+expect 20 0 0 326
+expect 30 0 0 409
+expect 40 0 0 492.5
+expect 50 0 0 576
+expect 60 0 0 659
+expect 70 0 0 742.5
+expect 80 0 0 751
+expect 90 0 0 743
+expect 100 0 0 659.5
+expect 110 0 0 576
+expect 120 0 0 493
+expect 130 0 0 409.5
+expect 140 0 0 326
+expect 150 0 0 301
+expect 160 0 0 301
+expect 170 0 0 376
+expect 180 0 0 459
+expect 190 0 0 542.5
+expect 200 0 0 626
+expect 210 0 0 709
+expect 220 0 0 751
+expect 230 0 0 751
+course block_fast_up_stand@144 0.0 0.0 301.0 144
+within 13
+speed 350 1 1 1
+land .05
+end 4.0
+expect 24 0 0 301
+expect 48 0 0 326
+expect 72 0 0 409
+expect 96 0 0 492.5
+expect 120 0 0 576
+expect 144 0 0 659
+expect 168 0 0 742.5
+expect 192 0 0 751
+expect 216 0 0 743
+expect 240 0 0 659.5
+expect 264 0 0 576
+expect 288 0 0 493
+expect 312 0 0 409.5
+expect 336 0 0 326
+expect 360 0 0 301
+expect 384 0 0 301
+expect 408 0 0 376
+expect 432 0 0 459
+expect 456 0 0 542.5
+expect 480 0 0 626
+expect 504 0 0 709
+expect 528 0 0 751
+expect 552 0 0 751
+course block_fast_up_jump@30 0.0 0.0 301.0 30
+within 13
+speed 350 1 1 1
+land .05
+key 0.6 0.65 0 0 1
+end 4.0
+expect 5 0 0 301
+expect 10 0 0 326
+expect 15 0 0 409
+expect 20 0 0 567.9
+expect 25 0 0 762.3
+expect 30 0 0 845
+expect 35 0 0 817.1
+expect 40 0 0 751
+expect 45 0 0 743
+expect 50 0 0 659.5
+expect 55 0 0 576
+expect 60 0 0 493
+expect 65 0 0 409.5
+expect 70 0 0 326
+expect 75 0 0 301
+expect 80 0 0 301
+expect 85 0 0 376
+expect 90 0 0 459
+expect 95 0 0 542.5
+expect 100 0 0 626
+expect 105 0 0 709
+expect 110 0 0 751
+expect 115 0 0 751
+course block_fast_up_jump@60 0.0 0.0 301.0 60
+within 13
+speed 350 1 1 1
+land .05
+key 0.6 0.65 0 0 1
+end 4.0
+expect 10 0 0 301
+expect 20 0 0 326
+expect 30 0 0 409
+expect 40 0 0 567.9
+expect 50 0 0 762.3
+expect 60 0 0 845
+expect 70 0 0 817.1
+expect 80 0 0 751
+expect 90 0 0 743
+expect 100 0 0 659.5
+expect 110 0 0 576
+expect 120 0 0 493
+expect 130 0 0 409.5
+expect 140 0 0 326
+expect 150 0 0 301
+expect 160 0 0 301
+expect 170 0 0 376
+expect 180 0 0 459
+expect 190 0 0 542.5
+expect 200 0 0 626
+expect 210 0 0 709
+expect 220 0 0 751
+expect 230 0 0 751
+course block_fast_up_jump@144 0.0 0.0 301.0 144
+within 18
+speed 350 1 1 1
+land .05
+key 0.6 0.65 0 0 1
+end 4.0
+expect 24 0 0 301
+expect 48 0 0 326
+expect 72 0 0 409
+expect 96 0 0 567.9
+expect 120 0 0 762.3
+expect 144 0 0 845
+expect 168 0 0 817.1
+expect 192 0 0 751
+expect 216 0 0 743
+expect 240 0 0 659.5
+expect 264 0 0 576
+expect 288 0 0 493
+expect 312 0 0 409.5
+expect 336 0 0 326
+expect 360 0 0 301
+expect 384 0 0 301
+expect 408 0 0 376
+expect 432 0 0 459
+expect 456 0 0 542.5
+expect 480 0 0 626
+expect 504 0 0 709
+expect 528 0 0 751
+expect 552 0 0 751
+course block_fast_up_jump_down@30 0.0 0.0 301.0 30
+within 41
+speed 350 1 1 1
+land .05
+key 2.4 2.45 0 0 1
+end 4.0
+expect 5 0 0 301
+expect 10 0 0 326
+expect 15 0 0 409
+expect 20 0 0 492.5
+expect 25 0 0 576
+expect 30 0 0 659
+expect 35 0 0 742.5
+expect 40 0 0 751
+expect 45 0 0 743
+expect 50 0 0 659.5
+expect 55 0 0 576
+expect 60 0 0 493
+expect 65 0 0 409.5
+expect 70 0 0 326
+expect 75 0 0 407.5
+expect 80 0 0 496.1
+expect 85 0 0 548.6
+expect 90 0 0 497.9
+expect 95 0 0 542.5
+expect 100 0 0 626
+expect 105 0 0 709
+expect 110 0 0 751
+expect 115 0 0 751
+course block_fast_up_jump_down@60 0.0 0.0 301.0 60
+within 13
+speed 350 1 1 1
+land .05
+key 2.4 2.45 0 0 1
+end 4.0
+expect 10 0 0 301
+expect 20 0 0 326
+expect 30 0 0 409
+expect 40 0 0 492.5
+expect 50 0 0 576
+expect 60 0 0 659
+expect 70 0 0 742.5
+expect 80 0 0 751
+expect 90 0 0 743
+expect 100 0 0 659.5
+expect 110 0 0 576
+expect 120 0 0 493
+expect 130 0 0 409.5
+expect 140 0 0 326
+expect 150 0 0 407.5
+expect 160 0 0 496.1
+expect 170 0 0 548.6
+expect 180 0 0 497.9
+expect 190 0 0 542.5
+expect 200 0 0 626
+expect 210 0 0 709
+expect 220 0 0 751
+expect 230 0 0 751
+course block_fast_up_jump_down@144 0.0 0.0 301.0 144
+within 13
+speed 350 1 1 1
+land .05
+key 2.4 2.45 0 0 1
+end 4.0
+expect 24 0 0 301
+expect 48 0 0 326
+expect 72 0 0 409
+expect 96 0 0 492.5
+expect 120 0 0 576
+expect 144 0 0 659
+expect 168 0 0 742.5
+expect 192 0 0 751
+expect 216 0 0 743
+expect 240 0 0 659.5
+expect 264 0 0 576
+expect 288 0 0 493
+expect 312 0 0 409.5
+expect 336 0 0 326
+expect 360 0 0 407.5
+expect 384 0 0 496.1
+expect 408 0 0 548.6
+expect 432 0 0 497.9
+expect 456 0 0 542.5
+expect 480 0 0 626
+expect 504 0 0 709
+expect 528 0 0 751
+expect 552 0 0 751
+course block_fast_up_walk@30 0.0 0.0 301.0 30
+within 13
+speed 350 1 1 1
+land .05
+key 0.5 0.62 1 0 0
+end 2.0
+expect 5 0 0 301
+expect 10 0 0 326
+expect 15 0 0 409
+expect 20 46.7 0 492.5
+expect 25 46.7 0 576
+expect 30 46.7 0 659
+expect 35 46.7 0 742.5
+expect 40 46.7 0 751
+expect 45 46.7 0 743
+expect 50 46.7 0 659.5
+expect 55 46.7 0 576
+course block_fast_up_walk@60 0.0 0.0 301.0 60
+within 13
+speed 350 1 1 1
+land .05
+key 0.5 0.62 1 0 0
+end 2.0
+expect 10 0 0 301
+expect 20 0 0 326
+expect 30 0 0 409
+expect 40 46.7 0 492.5
+expect 50 46.7 0 576
+expect 60 46.7 0 659
+expect 70 46.7 0 742.5
+expect 80 46.7 0 751
+expect 90 46.7 0 743
+expect 100 46.7 0 659.5
+expect 110 46.7 0 576
+course block_fast_up_walk@144 0.0 0.0 301.0 144
+within 14
+speed 350 1 1 1
+land .05
+key 0.5 0.62 1 0 0
+end 2.0
+expect 24 0 0 301
+expect 48 0 0 326
+expect 72 0 0 409
+expect 96 46.7 0 492.5
+expect 120 46.7 0 576
+expect 144 46.7 0 659
+expect 168 46.7 0 742.5
+expect 192 46.7 0 751
+expect 216 46.7 0 743
+expect 240 46.7 0 659.5
+expect 264 46.7 0 576
+course block_fast_up_jump_run_off@30 0.0 0.0 301.0 30
+within 54
+speed 350 1 1 1
+land .05
+key 0.8 2.0 1 0 0
+key 0.85 0.9 0 0 1
+end 3.0
+expect 5 0 0 301
+expect 10 0 0 326
+expect 15 0 0 409
+expect 20 0 0 492.5
+expect 25 11.7 0 576
+expect 30 70 0 803.7
+expect 35 128.3 0 942.5
+expect 40 186.7 0 895.2
+expect 45 245 0 720.2
+expect 50 303.3 0 358.6
+expect 55 361.7 0 1
+expect 60 420 0 1
+expect 65 420 0 1
+expect 70 420 0 1
+expect 75 420 0 1
+expect 80 420 0 1
+expect 85 420 0 1
+course block_fast_up_jump_run_off@60 0.0 0.0 301.0 60
+within 13
+speed 350 1 1 1
+land .05
+key 0.8 2.0 1 0 0
+key 0.85 0.9 0 0 1
+end 3.0
+expect 10 0 0 301
+expect 20 0 0 326
+expect 30 0 0 409
+expect 40 0 0 492.5
+expect 50 11.7 0 576
+expect 60 70 0 803.7
+expect 70 128.3 0 942.5
+expect 80 186.7 0 895.2
+expect 90 245 0 720.2
+expect 100 303.3 0 358.6
+expect 110 361.7 0 1
+expect 120 420 0 1
+expect 130 420 0 1
+expect 140 420 0 1
+expect 150 420 0 1
+expect 160 420 0 1
+expect 170 420 0 1
+course block_fast_up_jump_run_off@144 0.0 0.0 301.0 144
+within 24
+speed 350 1 1 1
+land .05
+key 0.8 2.0 1 0 0
+key 0.85 0.9 0 0 1
+end 3.0
+expect 24 0 0 301
+expect 48 0 0 326
+expect 72 0 0 409
+expect 96 0 0 492.5
+expect 120 11.7 0 576
+expect 144 70 0 803.7
+expect 168 128.3 0 942.5
+expect 192 186.7 0 895.2
+expect 216 245 0 720.2
+expect 240 303.3 0 358.6
+expect 264 361.7 0 1
+expect 288 420 0 1
+expect 312 420 0 1
+expect 336 420 0 1
+expect 360 420 0 1
+expect 384 420 0 1
+expect 408 420 0 1
+world
+seq 6 0.2333 -1 0
+seq 7 0.3667 0.1666 0
+seq 8 0.2 0 0
+seq 9 0.2 0 0
+seq 11 0.2 0 0
+seq 13 0.2 0 0
+seq 14 0.2 0 0
+seq 10 0.13333 0 0
+seq 12 1.0667 0 1
+seq 15 0.26667 0 0
+seq 16 0.13333 0 0
+seq 17 1.0667 -1 1
+seq 18 0.2 0 0
+seq 19 0.36667 0 0
+seq 20 0.2 0 0
+seq 21 0.2 0 0
+seq 22 0.36667 0 0
+seq 23 0.2 0 0
+seq 24 0.46667 0.25 0
+seq 25 0.2 0 0
+seq 26 0.2 0 0
+seq 27 0.46667 0 0
+seq 53 0.5 -1 0
+seq 100 0.33333 -1 1
+seq 101 0.8 -1 0
+floor -1200 1800 -900 900 0 150
+marker 0 0 150 150 150 150 1 0 0 200 300 1500 300
+course block_side_stand@30 0.0 0.0 301.0 30
+within 7
+speed 350 1 1 1
+land .05
+end 4.0
+expect 5 0 0 301
+expect 10 10 0 301
+expect 15 43.2 0 301
+expect 20 76.6 0 301
+expect 25 110 0 301
+expect 30 143.2 0 301
+expect 35 176.6 0 301
+expect 40 210 0 301
+expect 45 243.2 0 301
+expect 50 276.6 0 301
+expect 55 300 0 301
+expect 60 300 0 301
+expect 65 283.4 0 301
+expect 70 250 0 301
+expect 75 216.8 0 301
+expect 80 183.4 0 301
+expect 85 150 0 301
+expect 90 116.8 0 301
+expect 95 83.4 0 301
+expect 100 50 0 301
+expect 105 16.8 0 301
+expect 110 0 0 301
+expect 115 0 0 301
+course block_side_stand@60 0.0 0.0 301.0 60
+within 7
+speed 350 1 1 1
+land .05
+end 4.0
+expect 10 0 0 301
+expect 20 10 0 301
+expect 30 43.2 0 301
+expect 40 76.6 0 301
+expect 50 110 0 301
+expect 60 143.2 0 301
+expect 70 176.6 0 301
+expect 80 210 0 301
+expect 90 243.2 0 301
+expect 100 276.6 0 301
+expect 110 300 0 301
+expect 120 300 0 301
+expect 130 283.4 0 301
+expect 140 250 0 301
+expect 150 216.8 0 301
+expect 160 183.4 0 301
+expect 170 150 0 301
+expect 180 116.8 0 301
+expect 190 83.4 0 301
+expect 200 50 0 301
+expect 210 16.8 0 301
+expect 220 0 0 301
+expect 230 0 0 301
+course block_side_stand@144 0.0 0.0 301.0 144
+within 7
+speed 350 1 1 1
+land .05
+end 4.0
+expect 24 0 0 301
+expect 48 10 0 301
+expect 72 43.2 0 301
+expect 96 76.6 0 301
+expect 120 110 0 301
+expect 144 143.2 0 301
+expect 168 176.6 0 301
+expect 192 210 0 301
+expect 216 243.2 0 301
+expect 240 276.6 0 301
+expect 264 300 0 301
+expect 288 300 0 301
+expect 312 283.4 0 301
+expect 336 250 0 301
+expect 360 216.8 0 301
+expect 384 183.4 0 301
+expect 408 150 0 301
+expect 432 116.8 0 301
+expect 456 83.4 0 301
+expect 480 50 0 301
+expect 504 16.8 0 301
+expect 528 0 0 301
+expect 552 0 0 301
+course block_side_jump@30 0.0 0.0 301.0 30
+within 26
+speed 350 1 1 1
+land .05
+key 0.6 0.65 0 0 1
+end 4.0
+expect 5 0 0 301
+expect 10 10 0 301
+expect 15 43.2 0 301
+expect 20 76.6 0 359.2
+expect 25 110 0 481.2
+expect 30 143.2 0 492
+expect 35 176.6 0 391.7
+expect 40 210 0 301
+expect 45 243.2 0 301
+expect 50 276.6 0 301
+expect 55 300 0 301
+expect 60 300 0 301
+expect 65 283.4 0 301
+expect 70 250 0 301
+expect 75 216.8 0 301
+expect 80 183.4 0 301
+expect 85 150 0 301
+expect 90 116.8 0 301
+expect 95 83.4 0 301
+expect 100 50 0 301
+expect 105 16.8 0 301
+expect 110 0 0 301
+expect 115 0 0 301
+course block_side_jump@60 0.0 0.0 301.0 60
+within 24
+speed 350 1 1 1
+land .05
+key 0.6 0.65 0 0 1
+end 4.0
+expect 10 0 0 301
+expect 20 10 0 301
+expect 30 43.2 0 301
+expect 40 76.6 0 359.2
+expect 50 110 0 481.2
+expect 60 143.2 0 492
+expect 70 176.6 0 391.7
+expect 80 210 0 301
+expect 90 243.2 0 301
+expect 100 276.6 0 301
+expect 110 300 0 301
+expect 120 300 0 301
+expect 130 283.4 0 301
+expect 140 250 0 301
+expect 150 216.8 0 301
+expect 160 183.4 0 301
+expect 170 150 0 301
+expect 180 116.8 0 301
+expect 190 83.4 0 301
+expect 200 50 0 301
+expect 210 16.8 0 301
+expect 220 0 0 301
+expect 230 0 0 301
+course block_side_jump@144 0.0 0.0 301.0 144
+within 19
+speed 350 1 1 1
+land .05
+key 0.6 0.65 0 0 1
+end 4.0
+expect 24 0 0 301
+expect 48 10 0 301
+expect 72 43.2 0 301
+expect 96 76.6 0 359.2
+expect 120 110 0 481.2
+expect 144 143.2 0 492
+expect 168 176.6 0 391.7
+expect 192 210 0 301
+expect 216 243.2 0 301
+expect 240 276.6 0 301
+expect 264 300 0 301
+expect 288 300 0 301
+expect 312 283.4 0 301
+expect 336 250 0 301
+expect 360 216.8 0 301
+expect 384 183.4 0 301
+expect 408 150 0 301
+expect 432 116.8 0 301
+expect 456 83.4 0 301
+expect 480 50 0 301
+expect 504 16.8 0 301
+expect 528 0 0 301
+expect 552 0 0 301
+course block_side_jump_down@30 0.0 0.0 301.0 30
+within 26
+speed 350 1 1 1
+land .05
+key 2.4 2.45 0 0 1
+end 4.0
+expect 5 0 0 301
+expect 10 10 0 301
+expect 15 43.2 0 301
+expect 20 76.6 0 301
+expect 25 110 0 301
+expect 30 143.2 0 301
+expect 35 176.6 0 301
+expect 40 210 0 301
+expect 45 243.2 0 301
+expect 50 276.6 0 301
+expect 55 300 0 301
+expect 60 300 0 301
+expect 65 283.4 0 301
+expect 70 250 0 301
+expect 75 216.8 0 392.5
+expect 80 183.4 0 492.2
+expect 85 150 0 480.8
+expect 90 116.8 0 358.3
+expect 95 83.4 0 301
+expect 100 50 0 301
+expect 105 16.8 0 301
+expect 110 0 0 301
+expect 115 0 0 301
+course block_side_jump_down@60 0.0 0.0 301.0 60
+within 26
+speed 350 1 1 1
+land .05
+key 2.4 2.45 0 0 1
+end 4.0
+expect 10 0 0 301
+expect 20 10 0 301
+expect 30 43.2 0 301
+expect 40 76.6 0 301
+expect 50 110 0 301
+expect 60 143.2 0 301
+expect 70 176.6 0 301
+expect 80 210 0 301
+expect 90 243.2 0 301
+expect 100 276.6 0 301
+expect 110 300 0 301
+expect 120 300 0 301
+expect 130 283.4 0 301
+expect 140 250 0 301
+expect 150 216.8 0 392.5
+expect 160 183.4 0 492.2
+expect 170 150 0 480.8
+expect 180 116.8 0 358.3
+expect 190 83.4 0 301
+expect 200 50 0 301
+expect 210 16.8 0 301
+expect 220 0 0 301
+expect 230 0 0 301
+course block_side_jump_down@144 0.0 0.0 301.0 144
+within 22
+speed 350 1 1 1
+land .05
+key 2.4 2.45 0 0 1
+end 4.0
+expect 24 0 0 301
+expect 48 10 0 301
+expect 72 43.2 0 301
+expect 96 76.6 0 301
+expect 120 110 0 301
+expect 144 143.2 0 301
+expect 168 176.6 0 301
+expect 192 210 0 301
+expect 216 243.2 0 301
+expect 240 276.6 0 301
+expect 264 300 0 301
+expect 288 300 0 301
+expect 312 283.4 0 301
+expect 336 250 0 301
+expect 360 216.8 0 392.5
+expect 384 183.4 0 492.2
+expect 408 150 0 480.8
+expect 432 116.8 0 358.3
+expect 456 83.4 0 301
+expect 480 50 0 301
+expect 504 16.8 0 301
+expect 528 0 0 301
+expect 552 0 0 301
+course block_side_walk@30 0.0 0.0 301.0 30
+within 7
+speed 350 1 1 1
+land .05
+key 0.5 0.62 1 0 0
+end 2.0
+expect 5 0 0 301
+expect 10 10 0 301
+expect 15 43.2 0 301
+expect 20 123.3 0 301
+expect 25 156.7 0 301
+expect 30 189.9 0 301
+expect 35 223.3 0 301
+expect 40 256.7 0 301
+expect 45 289.9 0 301
+expect 50 323.3 0 301
+expect 55 346.7 0 301
+course block_side_walk@60 0.0 0.0 301.0 60
+within 7
+speed 350 1 1 1
+land .05
+key 0.5 0.62 1 0 0
+end 2.0
+expect 10 0 0 301
+expect 20 10 0 301
+expect 30 43.2 0 301
+expect 40 123.3 0 301
+expect 50 156.7 0 301
+expect 60 189.9 0 301
+expect 70 223.3 0 301
+expect 80 256.7 0 301
+expect 90 289.9 0 301
+expect 100 323.3 0 301
+expect 110 346.7 0 301
+course block_side_walk@144 0.0 0.0 301.0 144
+within 10
+speed 350 1 1 1
+land .05
+key 0.5 0.62 1 0 0
+end 2.0
+expect 24 0 0 301
+expect 48 10 0 301
+expect 72 43.2 0 301
+expect 96 123.3 0 301
+expect 120 156.7 0 301
+expect 144 189.9 0 301
+expect 168 223.3 0 301
+expect 192 256.7 0 301
+expect 216 289.9 0 301
+expect 240 323.3 0 301
+expect 264 346.7 0 301
+course block_side_jump_run_off@30 0.0 0.0 301.0 30
+within 43
+speed 350 1 1 1
+land .05
+key 0.8 2.0 1 0 0
+key 0.85 0.9 0 0 1
+end 3.0
+expect 5 0 0 301
+expect 10 10 0 301
+expect 15 43.2 0 301
+expect 20 76.6 0 301
+expect 25 121.7 0 301
+expect 30 213.2 0 445.7
+expect 35 304.9 0 501
+expect 40 396.7 0 445.2
+expect 45 488.2 0 278.2
+expect 50 579.9 0 1
+expect 55 638.3 0 1
+expect 60 696.6 0 1
+expect 65 696.6 0 1
+expect 70 696.6 0 1
+expect 75 696.6 0 1
+expect 80 696.6 0 1
+expect 85 696.6 0 1
+course block_side_jump_run_off@60 0.0 0.0 301.0 60
+within 7
+speed 350 1 1 1
+land .05
+key 0.8 2.0 1 0 0
+key 0.85 0.9 0 0 1
+end 3.0
+expect 10 0 0 301
+expect 20 10 0 301
+expect 30 43.2 0 301
+expect 40 76.6 0 301
+expect 50 121.7 0 301
+expect 60 213.2 0 445.7
+expect 70 304.9 0 501
+expect 80 396.7 0 445.2
+expect 90 488.2 0 278.2
+expect 100 579.9 0 1
+expect 110 638.3 0 1
+expect 120 696.6 0 1
+expect 130 696.6 0 1
+expect 140 696.6 0 1
+expect 150 696.6 0 1
+expect 160 696.6 0 1
+expect 170 696.6 0 1
+course block_side_jump_run_off@144 0.0 0.0 301.0 144
+within 14
+speed 350 1 1 1
+land .05
+key 0.8 2.0 1 0 0
+key 0.85 0.9 0 0 1
+end 3.0
+expect 24 0 0 301
+expect 48 10 0 301
+expect 72 43.2 0 301
+expect 96 76.6 0 301
+expect 120 121.7 0 301
+expect 144 213.2 0 445.7
+expect 168 304.9 0 501
+expect 192 396.7 0 445.2
+expect 216 488.2 0 278.2
+expect 240 579.9 0 1
+expect 264 638.3 0 1
+expect 288 696.6 0 1
+expect 312 696.6 0 1
+expect 336 696.6 0 1
+expect 360 696.6 0 1
+expect 384 696.6 0 1
+expect 408 696.6 0 1
+world
+seq 6 0.2333 -1 0
+seq 7 0.3667 0.1666 0
+seq 8 0.2 0 0
+seq 9 0.2 0 0
+seq 11 0.2 0 0
+seq 13 0.2 0 0
+seq 14 0.2 0 0
+seq 10 0.13333 0 0
+seq 12 1.0667 0 1
+seq 15 0.26667 0 0
+seq 16 0.13333 0 0
+seq 17 1.0667 -1 1
+seq 18 0.2 0 0
+seq 19 0.36667 0 0
+seq 20 0.2 0 0
+seq 21 0.2 0 0
+seq 22 0.36667 0 0
+seq 23 0.2 0 0
+seq 24 0.46667 0.25 0
+seq 25 0.2 0 0
+seq 26 0.2 0 0
+seq 27 0.46667 0 0
+seq 53 0.5 -1 0
+seq 100 0.33333 -1 1
+seq 101 0.8 -1 0
+floor -1200 1800 -900 900 0 150
+marker 0 0 150 150 150 150 0 1 0 300 300 1000 300
+course block_toward_stand@30 0.0 0.0 301.0 30
+within 9
+speed 350 1 1 1
+land .05
+end 4.0
+expect 5 0 0 301
+expect 10 0 15 301
+expect 15 0 64.8 301
+expect 20 0 114.9 301
+expect 25 0 165 301
+expect 30 0 214.8 301
+expect 35 0 264.9 301
+expect 40 0 300 301
+expect 45 0 300 301
+expect 50 0 275.1 301
+expect 55 0 225 301
+expect 60 0 175.2 301
+expect 65 0 125.1 301
+expect 70 0 75 301
+expect 75 0 25.2 301
+expect 80 0 0 301
+expect 85 0 0 301
+expect 90 0 34.8 301
+expect 95 0 84.9 301
+expect 100 0 135 301
+expect 105 0 184.8 301
+expect 110 0 234.9 301
+expect 115 0 285 301
+course block_toward_stand@60 0.0 0.0 301.0 60
+within 9
+speed 350 1 1 1
+land .05
+end 4.0
+expect 10 0 0 301
+expect 20 0 15 301
+expect 30 0 64.8 301
+expect 40 0 114.9 301
+expect 50 0 165 301
+expect 60 0 214.8 301
+expect 70 0 264.9 301
+expect 80 0 300 301
+expect 90 0 300 301
+expect 100 0 275.1 301
+expect 110 0 225 301
+expect 120 0 175.2 301
+expect 130 0 125.1 301
+expect 140 0 75 301
+expect 150 0 25.2 301
+expect 160 0 0 301
+expect 170 0 0 301
+expect 180 0 34.8 301
+expect 190 0 84.9 301
+expect 200 0 135 301
+expect 210 0 184.8 301
+expect 220 0 234.9 301
+expect 230 0 285 301
+course block_toward_stand@144 0.0 0.0 301.0 144
+within 9
+speed 350 1 1 1
+land .05
+end 4.0
+expect 24 0 0 301
+expect 48 0 15 301
+expect 72 0 64.8 301
+expect 96 0 114.9 301
+expect 120 0 165 301
+expect 144 0 214.8 301
+expect 168 0 264.9 301
+expect 192 0 300 301
+expect 216 0 300 301
+expect 240 0 275.1 301
+expect 264 0 225 301
+expect 288 0 175.2 301
+expect 312 0 125.1 301
+expect 336 0 75 301
+expect 360 0 25.2 301
+expect 384 0 0 301
+expect 408 0 0 301
+expect 432 0 34.8 301
+expect 456 0 84.9 301
+expect 480 0 135 301
+expect 504 0 184.8 301
+expect 528 0 234.9 301
+expect 552 0 285 301
+course block_toward_jump@30 0.0 0.0 301.0 30
+within 26
+speed 350 1 1 1
+land .05
+key 0.6 0.65 0 0 1
+end 4.0
+expect 5 0 0 301
+expect 10 0 15 301
+expect 15 0 64.8 301
+expect 20 0 114.9 359.2
+expect 25 0 165 481.2
+expect 30 0 214.8 492
+expect 35 0 264.9 391.7
+expect 40 0 300 301
+expect 45 0 300 301
+expect 50 0 275.1 301
+expect 55 0 225 301
+expect 60 0 175.2 301
+expect 65 0 125.1 301
+expect 70 0 75 301
+expect 75 0 25.2 301
+expect 80 0 0 301
+expect 85 0 0 301
+expect 90 0 34.8 301
+expect 95 0 84.9 301
+expect 100 0 135 301
+expect 105 0 184.8 301
+expect 110 0 234.9 301
+expect 115 0 285 301
+course block_toward_jump@60 0.0 0.0 301.0 60
+within 25
+speed 350 1 1 1
+land .05
+key 0.6 0.65 0 0 1
+end 4.0
+expect 10 0 0 301
+expect 20 0 15 301
+expect 30 0 64.8 301
+expect 40 0 114.9 359.2
+expect 50 0 165 481.2
+expect 60 0 214.8 492
+expect 70 0 264.9 391.7
+expect 80 0 300 301
+expect 90 0 300 301
+expect 100 0 275.1 301
+expect 110 0 225 301
+expect 120 0 175.2 301
+expect 130 0 125.1 301
+expect 140 0 75 301
+expect 150 0 25.2 301
+expect 160 0 0 301
+expect 170 0 0 301
+expect 180 0 34.8 301
+expect 190 0 84.9 301
+expect 200 0 135 301
+expect 210 0 184.8 301
+expect 220 0 234.9 301
+expect 230 0 285 301
+course block_toward_jump@144 0.0 0.0 301.0 144
+within 20
+speed 350 1 1 1
+land .05
+key 0.6 0.65 0 0 1
+end 4.0
+expect 24 0 0 301
+expect 48 0 15 301
+expect 72 0 64.8 301
+expect 96 0 114.9 359.2
+expect 120 0 165 481.2
+expect 144 0 214.8 492
+expect 168 0 264.9 391.7
+expect 192 0 300 301
+expect 216 0 300 301
+expect 240 0 275.1 301
+expect 264 0 225 301
+expect 288 0 175.2 301
+expect 312 0 125.1 301
+expect 336 0 75 301
+expect 360 0 25.2 301
+expect 384 0 0 301
+expect 408 0 0 301
+expect 432 0 34.8 301
+expect 456 0 84.9 301
+expect 480 0 135 301
+expect 504 0 184.8 301
+expect 528 0 234.9 301
+expect 552 0 285 301
+course block_toward_jump_down@30 0.0 0.0 301.0 30
+within 25
+speed 350 1 1 1
+land .05
+key 2.4 2.45 0 0 1
+end 4.0
+expect 5 0 0 301
+expect 10 0 15 301
+expect 15 0 64.8 301
+expect 20 0 114.9 301
+expect 25 0 165 301
+expect 30 0 214.8 301
+expect 35 0 264.9 301
+expect 40 0 300 301
+expect 45 0 300 301
+expect 50 0 275.1 301
+expect 55 0 225 301
+expect 60 0 175.2 301
+expect 65 0 125.1 301
+expect 70 0 75 301
+expect 75 0 25.2 392.5
+expect 80 0 0 492.2
+expect 85 0 0 480.8
+expect 90 0 34.8 358.3
+expect 95 0 84.9 301
+expect 100 0 135 301
+expect 105 0 184.8 301
+expect 110 0 234.9 301
+expect 115 0 285 301
+course block_toward_jump_down@60 0.0 0.0 301.0 60
+within 26
+speed 350 1 1 1
+land .05
+key 2.4 2.45 0 0 1
+end 4.0
+expect 10 0 0 301
+expect 20 0 15 301
+expect 30 0 64.8 301
+expect 40 0 114.9 301
+expect 50 0 165 301
+expect 60 0 214.8 301
+expect 70 0 264.9 301
+expect 80 0 300 301
+expect 90 0 300 301
+expect 100 0 275.1 301
+expect 110 0 225 301
+expect 120 0 175.2 301
+expect 130 0 125.1 301
+expect 140 0 75 301
+expect 150 0 25.2 392.5
+expect 160 0 0 492.2
+expect 170 0 0 480.8
+expect 180 0 34.8 358.3
+expect 190 0 84.9 301
+expect 200 0 135 301
+expect 210 0 184.8 301
+expect 220 0 234.9 301
+expect 230 0 285 301
+course block_toward_jump_down@144 0.0 0.0 301.0 144
+within 14
+speed 350 1 1 1
+land .05
+key 2.4 2.45 0 0 1
+end 4.0
+expect 24 0 0 301
+expect 48 0 15 301
+expect 72 0 64.8 301
+expect 96 0 114.9 301
+expect 120 0 165 301
+expect 144 0 214.8 301
+expect 168 0 264.9 301
+expect 192 0 300 301
+expect 216 0 300 301
+expect 240 0 275.1 301
+expect 264 0 225 301
+expect 288 0 175.2 301
+expect 312 0 125.1 301
+expect 336 0 75 301
+expect 360 0 25.2 392.5
+expect 384 0 0 492.2
+expect 408 0 0 480.8
+expect 432 0 34.8 358.3
+expect 456 0 84.9 301
+expect 480 0 135 301
+expect 504 0 184.8 301
+expect 528 0 234.9 301
+expect 552 0 285 301
+course block_toward_walk@30 0.0 0.0 301.0 30
+within 9
+speed 350 1 1 1
+land .05
+key 0.5 0.62 1 0 0
+end 2.0
+expect 5 0 0 301
+expect 10 0 15 301
+expect 15 0 64.8 301
+expect 20 46.7 114.9 301
+expect 25 46.7 165 301
+expect 30 46.7 214.8 301
+expect 35 46.7 264.9 301
+expect 40 46.7 300 301
+expect 45 46.7 300 301
+expect 50 46.7 275.1 301
+expect 55 46.7 225 301
+course block_toward_walk@60 0.0 0.0 301.0 60
+within 9
+speed 350 1 1 1
+land .05
+key 0.5 0.62 1 0 0
+end 2.0
+expect 10 0 0 301
+expect 20 0 15 301
+expect 30 0 64.8 301
+expect 40 46.7 114.9 301
+expect 50 46.7 165 301
+expect 60 46.7 214.8 301
+expect 70 46.7 264.9 301
+expect 80 46.7 300 301
+expect 90 46.7 300 301
+expect 100 46.7 275.1 301
+expect 110 46.7 225 301
+course block_toward_walk@144 0.0 0.0 301.0 144
+within 10
+speed 350 1 1 1
+land .05
+key 0.5 0.62 1 0 0
+end 2.0
+expect 24 0 0 301
+expect 48 0 15 301
+expect 72 0 64.8 301
+expect 96 46.7 114.9 301
+expect 120 46.7 165 301
+expect 144 46.7 214.8 301
+expect 168 46.7 264.9 301
+expect 192 46.7 300 301
+expect 216 46.7 300 301
+expect 240 46.7 275.1 301
+expect 264 46.7 225 301
+course block_toward_jump_run_off@30 0.0 0.0 301.0 30
+within 43
+speed 350 1 1 1
+land .05
+key 0.8 2.0 1 0 0
+key 0.85 0.9 0 0 1
+end 3.0
+expect 5 0 0 301
+expect 10 0 15 301
+expect 15 0 64.8 301
+expect 20 0 114.9 301
+expect 25 11.7 165 301
+expect 30 70 214.8 445.7
+expect 35 128.3 264.9 501
+expect 40 186.7 300 445.2
+expect 45 245 300 278.2
+expect 50 303.3 275.1 1
+expect 55 361.7 275.1 1
+expect 60 420 275.1 1
+expect 65 420 275.1 1
+expect 70 420 275.1 1
+expect 75 420 275.1 1
+expect 80 420 275.1 1
+expect 85 420 275.1 1
+course block_toward_jump_run_off@60 0.0 0.0 301.0 60
+within 9
+speed 350 1 1 1
+land .05
+key 0.8 2.0 1 0 0
+key 0.85 0.9 0 0 1
+end 3.0
+expect 10 0 0 301
+expect 20 0 15 301
+expect 30 0 64.8 301
+expect 40 0 114.9 301
+expect 50 11.7 165 301
+expect 60 70 214.8 445.7
+expect 70 128.3 264.9 501
+expect 80 186.7 300 445.2
+expect 90 245 300 278.2
+expect 100 303.3 275.1 1
+expect 110 361.7 275.1 1
+expect 120 420 275.1 1
+expect 130 420 275.1 1
+expect 140 420 275.1 1
+expect 150 420 275.1 1
+expect 160 420 275.1 1
+expect 170 420 275.1 1
+course block_toward_jump_run_off@144 0.0 0.0 301.0 144
+within 14
+speed 350 1 1 1
+land .05
+key 0.8 2.0 1 0 0
+key 0.85 0.9 0 0 1
+end 3.0
+expect 24 0 0 301
+expect 48 0 15 301
+expect 72 0 64.8 301
+expect 96 0 114.9 301
+expect 120 11.7 165 301
+expect 144 70 214.8 445.7
+expect 168 128.3 264.9 501
+expect 192 186.7 300 445.2
+expect 216 245 300 278.2
+expect 240 303.3 275.1 1
+expect 264 361.7 275.1 1
+expect 288 420 275.1 1
+expect 312 420 275.1 1
+expect 336 420 275.1 1
+expect 360 420 275.1 1
+expect 384 420 275.1 1
+expect 408 420 275.1 1
+world
+seq 6 0.2333 -1 0
+seq 7 0.3667 0.1666 0
+seq 8 0.2 0 0
+seq 9 0.2 0 0
+seq 11 0.2 0 0
+seq 13 0.2 0 0
+seq 14 0.2 0 0
+seq 10 0.13333 0 0
+seq 12 1.0667 0 1
+seq 15 0.26667 0 0
+seq 16 0.13333 0 0
+seq 17 1.0667 -1 1
+seq 18 0.2 0 0
+seq 19 0.36667 0 0
+seq 20 0.2 0 0
+seq 21 0.2 0 0
+seq 22 0.36667 0 0
+seq 23 0.2 0 0
+seq 24 0.46667 0.25 0
+seq 25 0.2 0 0
+seq 26 0.2 0 0
+seq 27 0.46667 0 0
+seq 53 0.5 -1 0
+seq 100 0.33333 -1 1
+seq 101 0.8 -1 0
+floor -1200 1800 -900 900 0 150
+marker 0 0 150 150 150 150 0.707107 0 0.707107 250 300 1500 300
+course block_slant_stand@30 0.0 0.0 301.0 30
+within 8
+speed 350 1 1 1
+land .05
+end 4.0
+expect 5 0 0 301
+expect 10 8.8 0 309.8
+expect 15 38.2 0 339.2
+expect 20 67.7 0 368.7
+expect 25 97.2 0 398.2
+expect 30 126.6 0 427.6
+expect 35 156.1 0 457.1
+expect 40 185.6 0 486.6
+expect 45 215 0 516
+expect 50 244.5 0 545.5
+expect 55 265.2 0 566.2
+expect 60 265.2 0 566.2
+expect 65 250.5 0 551.5
+expect 70 221 0 522
+expect 75 191.6 0 492.6
+expect 80 162.1 0 463.1
+expect 85 132.6 0 433.6
+expect 90 103.2 0 404.2
+expect 95 73.7 0 374.7
+expect 100 44.2 0 345.2
+expect 105 14.8 0 315.8
+expect 110 0 0 301
+expect 115 0 0 301
+course block_slant_stand@60 0.0 0.0 301.0 60
+within 8
+speed 350 1 1 1
+land .05
+end 4.0
+expect 10 0 0 301
+expect 20 8.8 0 309.8
+expect 30 38.2 0 339.2
+expect 40 67.7 0 368.7
+expect 50 97.2 0 398.2
+expect 60 126.6 0 427.6
+expect 70 156.1 0 457.1
+expect 80 185.6 0 486.6
+expect 90 215 0 516
+expect 100 244.5 0 545.5
+expect 110 265.2 0 566.2
+expect 120 265.2 0 566.2
+expect 130 250.5 0 551.5
+expect 140 221 0 522
+expect 150 191.6 0 492.6
+expect 160 162.1 0 463.1
+expect 170 132.6 0 433.6
+expect 180 103.2 0 404.2
+expect 190 73.7 0 374.7
+expect 200 44.2 0 345.2
+expect 210 14.8 0 315.8
+expect 220 0 0 301
+expect 230 0 0 301
+course block_slant_stand@144 0.0 0.0 301.0 144
+within 8
+speed 350 1 1 1
+land .05
+end 4.0
+expect 24 0 0 301
+expect 48 8.8 0 309.8
+expect 72 38.2 0 339.2
+expect 96 67.7 0 368.7
+expect 120 97.2 0 398.2
+expect 144 126.6 0 427.6
+expect 168 156.1 0 457.1
+expect 192 185.6 0 486.6
+expect 216 215 0 516
+expect 240 244.5 0 545.5
+expect 264 265.2 0 566.2
+expect 288 265.2 0 566.2
+expect 312 250.5 0 551.5
+expect 336 221 0 522
+expect 360 191.6 0 492.6
+expect 384 162.1 0 463.1
+expect 408 132.6 0 433.6
+expect 432 103.2 0 404.2
+expect 456 73.7 0 374.7
+expect 480 44.2 0 345.2
+expect 504 14.8 0 315.8
+expect 528 0 0 301
+expect 552 0 0 301
+course block_slant_jump@30 0.0 0.0 301.0 30
+within 8
+speed 350 1 1 1
+land .05
+key 0.6 0.65 0 0 1
+end 4.0
+expect 5 0 0 301
+expect 10 8.8 0 309.8
+expect 15 38.2 0 339.2
+expect 20 67.7 0 444.1
+expect 25 97.2 0 584.5
+expect 30 126.6 0 613.5
+expect 35 156.1 0 531.7
+expect 40 185.6 0 486.6
+expect 45 215 0 516
+expect 50 244.5 0 545.5
+expect 55 265.2 0 566.2
+expect 60 265.2 0 566.2
+expect 65 250.5 0 551.5
+expect 70 221 0 522
+expect 75 191.6 0 492.6
+expect 80 162.1 0 463.1
+expect 85 132.6 0 433.6
+expect 90 103.2 0 404.2
+expect 95 73.7 0 374.7
+expect 100 44.2 0 345.2
+expect 105 14.8 0 315.8
+expect 110 0 0 301
+expect 115 0 0 301
+course block_slant_jump@60 0.0 0.0 301.0 60
+within 8
+speed 350 1 1 1
+land .05
+key 0.6 0.65 0 0 1
+end 4.0
+expect 10 0 0 301
+expect 20 8.8 0 309.8
+expect 30 38.2 0 339.2
+expect 40 67.7 0 444.1
+expect 50 97.2 0 584.5
+expect 60 126.6 0 613.5
+expect 70 156.1 0 531.7
+expect 80 185.6 0 486.6
+expect 90 215 0 516
+expect 100 244.5 0 545.5
+expect 110 265.2 0 566.2
+expect 120 265.2 0 566.2
+expect 130 250.5 0 551.5
+expect 140 221 0 522
+expect 150 191.6 0 492.6
+expect 160 162.1 0 463.1
+expect 170 132.6 0 433.6
+expect 180 103.2 0 404.2
+expect 190 73.7 0 374.7
+expect 200 44.2 0 345.2
+expect 210 14.8 0 315.8
+expect 220 0 0 301
+expect 230 0 0 301
+course block_slant_jump@144 0.0 0.0 301.0 144
+within 12
+speed 350 1 1 1
+land .05
+key 0.6 0.65 0 0 1
+end 4.0
+expect 24 0 0 301
+expect 48 8.8 0 309.8
+expect 72 38.2 0 339.2
+expect 96 67.7 0 444.1
+expect 120 97.2 0 584.5
+expect 144 126.6 0 613.5
+expect 168 156.1 0 531.7
+expect 192 185.6 0 486.6
+expect 216 215 0 516
+expect 240 244.5 0 545.5
+expect 264 265.2 0 566.2
+expect 288 265.2 0 566.2
+expect 312 250.5 0 551.5
+expect 336 221 0 522
+expect 360 191.6 0 492.6
+expect 384 162.1 0 463.1
+expect 408 132.6 0 433.6
+expect 432 103.2 0 404.2
+expect 456 73.7 0 374.7
+expect 480 44.2 0 345.2
+expect 504 14.8 0 315.8
+expect 528 0 0 301
+expect 552 0 0 301
+course block_slant_jump_down@30 0.0 0.0 301.0 30
+within 51
+speed 350 1 1 1
+land .05
+key 2.4 2.45 0 0 1
+end 4.0
+expect 5 0 0 301
+expect 10 8.8 0 309.8
+expect 15 38.2 0 339.2
+expect 20 67.7 0 368.7
+expect 25 97.2 0 398.2
+expect 30 126.6 0 427.6
+expect 35 156.1 0 457.1
+expect 40 185.6 0 486.6
+expect 45 215 0 516
+expect 50 244.5 0 545.5
+expect 55 265.2 0 566.2
+expect 60 265.2 0 566.2
+expect 65 250.5 0 551.5
+expect 70 221 0 522
+expect 75 191.6 0 599.1
+expect 80 162.1 0 658.2
+expect 85 132.6 0 606.2
+expect 90 103.2 0 443.2
+expect 95 73.7 0 374.7
+expect 100 44.2 0 345.2
+expect 105 14.8 0 315.8
+expect 110 0 0 301
+expect 115 0 0 301
+course block_slant_jump_down@60 0.0 0.0 301.0 60
+within 29
+speed 350 1 1 1
+land .05
+key 2.4 2.45 0 0 1
+end 4.0
+expect 10 0 0 301
+expect 20 8.8 0 309.8
+expect 30 38.2 0 339.2
+expect 40 67.7 0 368.7
+expect 50 97.2 0 398.2
+expect 60 126.6 0 427.6
+expect 70 156.1 0 457.1
+expect 80 185.6 0 486.6
+expect 90 215 0 516
+expect 100 244.5 0 545.5
+expect 110 265.2 0 566.2
+expect 120 265.2 0 566.2
+expect 130 250.5 0 551.5
+expect 140 221 0 522
+expect 150 191.6 0 599.1
+expect 160 162.1 0 658.2
+expect 170 132.6 0 606.2
+expect 180 103.2 0 443.2
+expect 190 73.7 0 374.7
+expect 200 44.2 0 345.2
+expect 210 14.8 0 315.8
+expect 220 0 0 301
+expect 230 0 0 301
+course block_slant_jump_down@144 0.0 0.0 301.0 144
+within 11
+speed 350 1 1 1
+land .05
+key 2.4 2.45 0 0 1
+end 4.0
+expect 24 0 0 301
+expect 48 8.8 0 309.8
+expect 72 38.2 0 339.2
+expect 96 67.7 0 368.7
+expect 120 97.2 0 398.2
+expect 144 126.6 0 427.6
+expect 168 156.1 0 457.1
+expect 192 185.6 0 486.6
+expect 216 215 0 516
+expect 240 244.5 0 545.5
+expect 264 265.2 0 566.2
+expect 288 265.2 0 566.2
+expect 312 250.5 0 551.5
+expect 336 221 0 522
+expect 360 191.6 0 599.1
+expect 384 162.1 0 658.2
+expect 408 132.6 0 606.2
+expect 432 103.2 0 443.2
+expect 456 73.7 0 374.7
+expect 480 44.2 0 345.2
+expect 504 14.8 0 315.8
+expect 528 0 0 301
+expect 552 0 0 301
+course block_slant_walk@30 0.0 0.0 301.0 30
+within 8
+speed 350 1 1 1
+land .05
+key 0.5 0.62 1 0 0
+end 2.0
+expect 5 0 0 301
+expect 10 8.8 0 309.8
+expect 15 38.2 0 339.2
+expect 20 114.4 0 368.7
+expect 25 143.9 0 398.2
+expect 30 173.2 0 427.6
+expect 35 202.8 0 457.1
+expect 40 232.3 0 486.6
+expect 45 261.6 0 516
+expect 50 291.1 0 545.5
+expect 55 311.8 0 566.2
+course block_slant_walk@60 0.0 0.0 301.0 60
+within 8
+speed 350 1 1 1
+land .05
+key 0.5 0.62 1 0 0
+end 2.0
+expect 10 0 0 301
+expect 20 8.8 0 309.8
+expect 30 38.2 0 339.2
+expect 40 114.4 0 368.7
+expect 50 143.9 0 398.2
+expect 60 173.2 0 427.6
+expect 70 202.8 0 457.1
+expect 80 232.3 0 486.6
+expect 90 261.6 0 516
+expect 100 291.1 0 545.5
+expect 110 311.8 0 566.2
+course block_slant_walk@144 0.0 0.0 301.0 144
+within 11
+speed 350 1 1 1
+land .05
+key 0.5 0.62 1 0 0
+end 2.0
+expect 24 0 0 301
+expect 48 8.8 0 309.8
+expect 72 38.2 0 339.2
+expect 96 114.4 0 368.7
+expect 120 143.9 0 398.2
+expect 144 173.2 0 427.6
+expect 168 202.8 0 457.1
+expect 192 232.3 0 486.6
+expect 216 261.6 0 516
+expect 240 291.1 0 545.5
+expect 264 311.8 0 566.2
+course block_slant_jump_run_off@30 0.0 0.0 301.0 30
+within 40
+speed 350 1 1 1
+land .05
+key 0.8 2.0 1 0 0
+key 0.85 0.9 0 0 1
+end 3.0
+expect 5 0 0 301
+expect 10 8.8 0 309.8
+expect 15 38.2 0 339.2
+expect 20 67.7 0 368.7
+expect 25 108.9 0 398.2
+expect 30 196.6 0 572.3
+expect 35 284.4 0 657.1
+expect 40 372.3 0 630.8
+expect 45 460 0 493.2
+expect 50 547.8 0 244.6
+expect 55 626.8 0 1
+expect 60 685.2 0 1
+expect 65 685.2 0 1
+expect 70 685.2 0 1
+expect 75 685.2 0 1
+expect 80 685.2 0 1
+expect 85 685.2 0 1
+course block_slant_jump_run_off@60 0.0 0.0 301.0 60
+within 8
+speed 350 1 1 1
+land .05
+key 0.8 2.0 1 0 0
+key 0.85 0.9 0 0 1
+end 3.0
+expect 10 0 0 301
+expect 20 8.8 0 309.8
+expect 30 38.2 0 339.2
+expect 40 67.7 0 368.7
+expect 50 108.9 0 398.2
+expect 60 196.6 0 572.3
+expect 70 284.4 0 657.1
+expect 80 372.3 0 630.8
+expect 90 460 0 493.2
+expect 100 547.8 0 244.6
+expect 110 626.8 0 1
+expect 120 685.2 0 1
+expect 130 685.2 0 1
+expect 140 685.2 0 1
+expect 150 685.2 0 1
+expect 160 685.2 0 1
+expect 170 685.2 0 1
+course block_slant_jump_run_off@144 0.0 0.0 301.0 144
+within 12
+speed 350 1 1 1
+land .05
+key 0.8 2.0 1 0 0
+key 0.85 0.9 0 0 1
+end 3.0
+expect 24 0 0 301
+expect 48 8.8 0 309.8
+expect 72 38.2 0 339.2
+expect 96 67.7 0 368.7
+expect 120 108.9 0 398.2
+expect 144 196.6 0 572.3
+expect 168 284.4 0 657.1
+expect 192 372.3 0 630.8
+expect 216 460 0 493.2
+expect 240 547.8 0 244.6
+expect 264 626.8 0 1
+expect 288 685.2 0 1
+expect 312 685.2 0 1
+expect 336 685.2 0 1
+expect 360 685.2 0 1
+expect 384 685.2 0 1
+expect 408 685.2 0 1
+world
+seq 6 0.2333 -1 0
+seq 7 0.3667 0.1666 0
+seq 8 0.2 0 0
+seq 9 0.2 0 0
+seq 11 0.2 0 0
+seq 13 0.2 0 0
+seq 14 0.2 0 0
+seq 10 0.13333 0 0
+seq 12 1.0667 0 1
+seq 15 0.26667 0 0
+seq 16 0.13333 0 0
+seq 17 1.0667 -1 1
+seq 18 0.2 0 0
+seq 19 0.36667 0 0
+seq 20 0.2 0 0
+seq 21 0.2 0 0
+seq 22 0.36667 0 0
+seq 23 0.2 0 0
+seq 24 0.46667 0.25 0
+seq 25 0.2 0 0
+seq 26 0.2 0 0
+seq 27 0.46667 0 0
+seq 53 0.5 -1 0
+seq 100 0.33333 -1 1
+seq 101 0.8 -1 0
+floor -1200 1800 -900 900 0 150
+marker 0 0 1 150 150 150 1 0 0 200 300 1500 300
+course block_pushes_beside@30 200.0 0.0 1.0 30
+within 6
+speed 350 1 1 1
+land .05
+end 3.0
+expect 5 200 0 1
+expect 10 200 0 1
+expect 15 200 0 1
+expect 20 200 0 1
+expect 25 200 0 1
+expect 30 200 0 1
+expect 35 200 0 1
+expect 40 200 0 1
+expect 45 200 0 1
+expect 50 200 0 1
+expect 55 200 0 1
+expect 60 200 0 1
+expect 65 200 0 1
+expect 70 200 0 1
+expect 75 200 0 1
+expect 80 200 0 1
+expect 85 200 0 1
+course block_pushes_beside@60 200.0 0.0 1.0 60
+within 6
+speed 350 1 1 1
+land .05
+end 3.0
+expect 10 200 0 1
+expect 20 200 0 1
+expect 30 200 0 1
+expect 40 200 0 1
+expect 50 200 0 1
+expect 60 200 0 1
+expect 70 200 0 1
+expect 80 200 0 1
+expect 90 200 0 1
+expect 100 200 0 1
+expect 110 200 0 1
+expect 120 200 0 1
+expect 130 200 0 1
+expect 140 200 0 1
+expect 150 200 0 1
+expect 160 200 0 1
+expect 170 200 0 1
+course block_pushes_beside@144 200.0 0.0 1.0 144
+within 6
+speed 350 1 1 1
+land .05
+end 3.0
+expect 24 200 0 1
+expect 48 200 0 1
+expect 72 200 0 1
+expect 96 200 0 1
+expect 120 200 0 1
+expect 144 200 0 1
+expect 168 200 0 1
+expect 192 200 0 1
+expect 216 200 0 1
+expect 240 200 0 1
+expect 264 200 0 1
+expect 288 200 0 1
+expect 312 200 0 1
+expect 336 200 0 1
+expect 360 200 0 1
+expect 384 200 0 1
+expect 408 200 0 1
+course block_pushes_walk_into@30 200.0 0.0 1.0 30
+within 10
+speed 350 1 1 1
+land .05
+key 0.2 1.8 -1 0 0
+end 2.4
+expect 5 200 0 1
+expect 10 153.3 0 1
+expect 15 98.6 -0.7 1
+expect 20 40.3 -0.7 1
+expect 25 -18 -0.7 1
+expect 30 -76.4 -0.7 1
+expect 35 -134.7 -0.7 1
+expect 40 -193 -0.7 1
+expect 45 -251.4 -0.7 1
+expect 50 -309.7 -0.7 1
+expect 55 -356.4 -0.7 1
+expect 60 -356.4 -0.7 1
+expect 65 -356.4 -0.7 1
+expect 70 -356.4 -0.7 1
+course block_pushes_walk_into@60 200.0 0.0 1.0 60
+within 7
+speed 350 1 1 1
+land .05
+key 0.2 1.8 -1 0 0
+end 2.4
+expect 10 200 0 1
+expect 20 153.3 0 1
+expect 30 98.6 -0.7 1
+expect 40 40.3 -0.7 1
+expect 50 -18 -0.7 1
+expect 60 -76.4 -0.7 1
+expect 70 -134.7 -0.7 1
+expect 80 -193 -0.7 1
+expect 90 -251.4 -0.7 1
+expect 100 -309.7 -0.7 1
+expect 110 -356.4 -0.7 1
+expect 120 -356.4 -0.7 1
+expect 130 -356.4 -0.7 1
+expect 140 -356.4 -0.7 1
+course block_pushes_walk_into@144 200.0 0.0 1.0 144
+within 6
+speed 350 1 1 1
+land .05
+key 0.2 1.8 -1 0 0
+end 2.4
+expect 24 200 0 1
+expect 48 153.3 0 1
+expect 72 98.6 -0.7 1
+expect 96 40.3 -0.7 1
+expect 120 -18 -0.7 1
+expect 144 -76.4 -0.7 1
+expect 168 -134.7 -0.7 1
+expect 192 -193 -0.7 1
+expect 216 -251.4 -0.7 1
+expect 240 -309.7 -0.7 1
+expect 264 -356.4 -0.7 1
+expect 288 -356.4 -0.7 1
+expect 312 -356.4 -0.7 1
+expect 336 -356.4 -0.7 1
+world
+seq 6 0.2333 -1 0
+seq 7 0.3667 0.1666 0
+seq 8 0.2 0 0
+seq 9 0.2 0 0
+seq 11 0.2 0 0
+seq 13 0.2 0 0
+seq 14 0.2 0 0
+seq 10 0.13333 0 0
+seq 12 1.0667 0 1
+seq 15 0.26667 0 0
+seq 16 0.13333 0 0
+seq 17 1.0667 -1 1
+seq 18 0.2 0 0
+seq 19 0.36667 0 0
+seq 20 0.2 0 0
+seq 21 0.2 0 0
+seq 22 0.36667 0 0
+seq 23 0.2 0 0
+seq 24 0.46667 0.25 0
+seq 25 0.2 0 0
+seq 26 0.2 0 0
+seq 27 0.46667 0 0
+seq 53 0.5 -1 0
+seq 100 0.33333 -1 1
+seq 101 0.8 -1 0
+floor -1200 1800 -900 900 0 150
+marker 0 0 2 150 150 60 0 0 1 200 300 1500 300
+course block_onto_jump_onto@30 -250.0 0.0 1.0 30
+within 25
+speed 350 1 1 1
+land .05
+key 0.1 0.62 1 0 0
+key 0.45 0.5 0 0 1
+end 2.6
+expect 5 -226.7 0 1
+expect 10 -168.3 0 1
+expect 15 -110 0 59.2
+expect 20 -53.6 0 205
+expect 25 4.7 0 249.2
+expect 30 57.2 0 206.2
+expect 35 57.2 0 239.6
+expect 40 57.2 0 273
+expect 45 57.2 0 306.2
+expect 50 57.2 0 339.6
+expect 55 57.2 0 363
+expect 60 57.2 0 363
+expect 65 57.2 0 346.4
+expect 70 57.2 0 313
+expect 75 57.2 0 279.8
+course block_onto_jump_onto@60 -250.0 0.0 1.0 60
+within 7
+speed 350 1 1 1
+land .05
+key 0.1 0.62 1 0 0
+key 0.45 0.5 0 0 1
+end 2.6
+expect 10 -226.7 0 1
+expect 20 -168.3 0 1
+expect 30 -110 0 59.2
+expect 40 -53.6 0 205
+expect 50 4.7 0 249.2
+expect 60 57.2 0 206.2
+expect 70 57.2 0 239.6
+expect 80 57.2 0 273
+expect 90 57.2 0 306.2
+expect 100 57.2 0 339.6
+expect 110 57.2 0 363
+expect 120 57.2 0 363
+expect 130 57.2 0 346.4
+expect 140 57.2 0 313
+expect 150 57.2 0 279.8
+course block_onto_jump_onto@144 -250.0 0.0 1.0 144
+within 7
+speed 350 1 1 1
+land .05
+key 0.1 0.62 1 0 0
+key 0.45 0.5 0 0 1
+end 2.6
+expect 24 -226.7 0 1
+expect 48 -168.3 0 1
+expect 72 -110 0 59.2
+expect 96 -53.6 0 205
+expect 120 4.7 0 249.2
+expect 144 57.2 0 206.2
+expect 168 57.2 0 239.6
+expect 192 57.2 0 273
+expect 216 57.2 0 306.2
+expect 240 57.2 0 339.6
+expect 264 57.2 0 363
+expect 288 57.2 0 363
+expect 312 57.2 0 346.4
+expect 336 57.2 0 313
+expect 360 57.2 0 279.8
+world
+seq 6 0.2333 -1 0
+seq 7 0.3667 0.1666 0
+seq 8 0.2 0 0
+seq 9 0.2 0 0
+seq 11 0.2 0 0
+seq 13 0.2 0 0
+seq 14 0.2 0 0
+seq 10 0.13333 0 0
+seq 12 1.0667 0 1
+seq 15 0.26667 0 0
+seq 16 0.13333 0 0
+seq 17 1.0667 -1 1
+seq 18 0.2 0 0
+seq 19 0.36667 0 0
+seq 20 0.2 0 0
+seq 21 0.2 0 0
+seq 22 0.36667 0 0
+seq 23 0.2 0 0
+seq 24 0.46667 0.25 0
+seq 25 0.2 0 0
+seq 26 0.2 0 0
+seq 27 0.46667 0 0
+seq 53 0.5 -1 0
+seq 100 0.33333 -1 1
+seq 101 0.8 -1 0
+floor -1200 1800 -900 900 0 150
+marker 0 0 -148 150 150 150 0 0 1 200 300 900 300
+course block_from_below_stand@30 0.0 0.0 4.0 30
+within 7
+speed 350 1 1 1
+land .05
+end 2.8
+expect 5 0 0 3
+expect 10 0 0 13
+expect 15 0 0 46.2
+expect 20 0 0 79.6
+expect 25 0 0 113
+expect 30 0 0 146.2
+expect 35 0 0 179.6
+expect 40 0 0 183
+expect 45 0 0 179.8
+expect 50 0 0 146.4
+expect 55 0 0 113
+expect 60 0 0 79.8
+expect 65 0 0 46.4
+expect 70 0 0 13
+expect 75 0 0 3
+expect 80 0 0 3
+course block_from_below_stand@60 0.0 0.0 4.0 60
+within 7
+speed 350 1 1 1
+land .05
+end 2.8
+expect 10 0 0 3
+expect 20 0 0 13
+expect 30 0 0 46.2
+expect 40 0 0 79.6
+expect 50 0 0 113
+expect 60 0 0 146.2
+expect 70 0 0 179.6
+expect 80 0 0 183
+expect 90 0 0 179.8
+expect 100 0 0 146.4
+expect 110 0 0 113
+expect 120 0 0 79.8
+expect 130 0 0 46.4
+expect 140 0 0 13
+expect 150 0 0 3
+expect 160 0 0 3
+course block_from_below_stand@144 0.0 0.0 4.0 144
+within 7
+speed 350 1 1 1
+land .05
+end 2.8
+expect 24 0 0 3
+expect 48 0 0 13
+expect 72 0 0 46.2
+expect 96 0 0 79.6
+expect 120 0 0 113
+expect 144 0 0 146.2
+expect 168 0 0 179.6
+expect 192 0 0 183
+expect 216 0 0 179.8
+expect 240 0 0 146.4
+expect 264 0 0 113
+expect 288 0 0 79.8
+expect 312 0 0 46.4
+expect 336 0 0 13
+expect 360 0 0 3
+expect 384 0 0 3
