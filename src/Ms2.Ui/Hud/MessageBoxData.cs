@@ -59,6 +59,8 @@ public sealed class MessageBoxData
     public bool EnterAllowed = true;
     /// <summary>m_20f: set by FUN_141a024c0, Esc then does nothing (FUN_141a03100).</summary>
     public bool NoEscape;
+    /// <summary>Ours: yes costs and loses nothing, so the pad begins on it. Every other question begins on its refusal.</summary>
+    public bool YesIsFree;
 
     /// <summary>The button Enter answers in the movie, for this port's key hints: MessageBoxBase.onEnterKey and every override
     /// submit 0. -1 when Enter does not answer (<see cref="EnterAllowed"/> off; an input_textarea box, 0xb, keeps its Enter

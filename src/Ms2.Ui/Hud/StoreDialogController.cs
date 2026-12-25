@@ -361,6 +361,7 @@ public class StoreDialogController : UiController, IStoreSlotOwner
     {
         if (!AsksBeforeClose || IsTalking?.Invoke() == true || IsClosed) return false;
         var box = MessageBoxQueue.Create(1, Model?.Tables.Common(homeBank ? AskCloseHomeBankText : AskCloseText) ?? "", null, AskCloseTag);
+        box.YesIsFree = true;
         box.Callback = (button, _) => { if (button == 0) Close(); return true; };
         ShowData(box);
         return true;

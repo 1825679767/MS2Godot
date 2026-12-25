@@ -47,6 +47,16 @@ public partial class MessageBoxTests
         Assert.That(no, Is.Not.Zero);
     }
 
+    /// <summary>Closing the bank asks each time and loses nothing.</summary>
+    [Test, GameData]
+    public void AFreeQuestionBeginsOnYes()
+    {
+        var s = Drawn();
+        Ask(more: b => b.YesIsFree = true);
+        var f = PadOn(s);
+        Assert.That(((BoxSpot)f.At.Kind, f.At.Index), Is.EqualTo((BoxSpot.Button, 0)));
+    }
+
     [Test, GameData]
     public void TheNextQuestionBeginsAnewAndTakesNoAnswerAtOnce()
     {

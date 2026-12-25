@@ -31,7 +31,7 @@ public partial class MessageBoxWindow
             if (Box is not { } box) return default;
             if (ListOpen) return new(BoxSpot.Row, box.Chosen);
             if (box.Entries.Count > 0 && typing.Length > 0) return new(BoxSpot.Input);
-            var no = new BoxHit(BoxSpot.Button, Math.Max(0, box.EscapeResult));
+            var no = new BoxHit(BoxSpot.Button, box.Data.YesIsFree ? 0 : Math.Max(0, box.EscapeResult));
             foreach (var p in Laid?.Places ?? [])
                 if (SpotOf(p.Of.Item) == no.Part && p.Of.Index == no.Index) return no;
             return new(BoxSpot.Button, 0);      // the only button

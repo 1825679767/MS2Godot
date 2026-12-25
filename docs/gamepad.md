@@ -23,7 +23,8 @@ that one here too; if it is A, then B confirms.
 
 - What costs or loses something is always asked first. Where the original has no question of its own (a cheap purchase, a sale, dropping
   an item, new products in a shop, giving up a quest) a small list asks and stands on "No".
-  The original's questions begin on the answer that changes nothing too, also where the Enter key says yes.
+  The original's questions begin on the answer that changes nothing too, also where the Enter key says yes; only closing the bank
+  begins on yes.
 - Moving the mouse, a finger on the screen or a key hides the mark. The next press on the pad only brings it back.
 - Windows that are still the original's movies, and the menu of a player on a PC, are used with the pad's mouse cursor.
 - The bag has no "split": the game has no such action for a stack.
