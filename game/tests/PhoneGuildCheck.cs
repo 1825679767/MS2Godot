@@ -127,7 +127,7 @@ public partial class PhoneGuildDriver : Node
 
     // ---- the picture
 
-    async Task Look(string name)
+    async Task Look(string name, bool behind = false)
     {
         await Move(Unit(new Vector2(Wanted.X / 2f, Wanted.Y - 1)));       // the hand is drawn below the screen, not in the picture
         await Seconds(0.15);
@@ -135,6 +135,7 @@ public partial class PhoneGuildDriver : Node
         await ToSignal(RenderingServer.Singleton, RenderingServer.SignalName.FramePostDraw);
         using var image = GetViewport().GetTexture().GetImage();
         if (shotDir != null) image.SavePng(Path.Combine(shotDir, $"{++shot:00}-{name}.png"));
+        if (behind) return;
         var c = PhoneMeasure.Of(Front, Set.Ink, Set.Art, image);
         GD.Print($"phone guild {name}: {c.Buttons} buttons, {c.Texts} texts, {c.Pictures} pictures, {c.Rows} rows, {c.Faults.Count} faults");
         foreach (var f in c.Faults.Where(f => !f.Contains("more</b>") && (Front.Note.Hidden || !f.Contains("something of it shows")))) Check(false, $"{name}: {f}");      // a notice with a tag typed into it; a note lies over the list
@@ -387,7 +388,7 @@ public partial class PhoneGuildDriver : Node
             var question = box;
             MessageBoxQueue.Show(question);
             await Seconds(1);
-            await Look("disband");
+            await Look("disband", behind: true);     // the question dims the page
             MessageBoxLayer.Instance?.Click(1);
             await Seconds(1);
             box = question;
