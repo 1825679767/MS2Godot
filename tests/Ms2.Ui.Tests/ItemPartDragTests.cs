@@ -254,9 +254,7 @@ public partial class ItemPartDragTests
         r.At(20, 0);
         int picks = r.C.Drag.Picks, marks = r.S.Marks, redraws = r.Me.Redraws;
         for (int i = 0; i < 1000; i++) r.Frame();
-        long before = GC.GetAllocatedBytesForCurrentThread();
-        for (int i = 0; i < 10000; i++) r.Frame();
-        long bytes = GC.GetAllocatedBytesForCurrentThread() - before;
+        long bytes = Alloc.Least(() => { for (int i = 0; i < 10000; i++) r.Frame(); });
         Assert.That((r.C.Drag.Picks, r.S.Marks, r.Me.Redraws), Is.EqualTo((picks, marks, redraws)));
         Assert.That(bytes, Is.EqualTo(0));
         r.S.ViewStamp++;

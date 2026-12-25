@@ -321,6 +321,7 @@ public class TradeDialogTests
             long least = long.MaxValue, most = 0;
             for (int run = 0; run < 4; run++)
             {
+                // alloc-window: the least and the most of 4 runs of the movie's own tick, held against each other (a comparison, not a limit)
                 long before = GC.GetAllocatedBytesForCurrentThread();
                 for (int i = 0; i < 60; i++) r.H.Player.Tick();
                 long n = GC.GetAllocatedBytesForCurrentThread() - before;

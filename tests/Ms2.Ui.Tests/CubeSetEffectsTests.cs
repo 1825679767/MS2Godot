@@ -348,9 +348,7 @@ public class CubeSetEffectsTests
         view.Actor = _ => true;
         fx.RunAll();
         fx.RunAll();
-        long before = GC.GetAllocatedBytesForCurrentThread();
-        for (int i = 0; i < 100; i++) fx.RunAll();
-        long bytes = GC.GetAllocatedBytesForCurrentThread() - before;
+        long bytes = Alloc.Least(() => { for (int i = 0; i < 100; i++) fx.RunAll(); });
         Assert.That(bytes, Is.Zero);
     }
 

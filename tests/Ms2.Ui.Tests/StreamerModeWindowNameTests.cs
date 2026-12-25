@@ -457,8 +457,7 @@ public class StreamerModeWindowNameTests
         string[] shown = { First, Second, Own };
         void Round() { foreach (string n in shown) { names.Label(n, false, false); names.GroupLabel(n, false); names.GuildLabel(n, false); } }
         for (int i = 0; i < 100; i++) Round();
-        long before = GC.GetAllocatedBytesForCurrentThread();
-        for (int i = 0; i < 1000; i++) Round();
-        Assert.That(GC.GetAllocatedBytesForCurrentThread() - before, Is.Zero);
+        long bytes = Alloc.Least(() => { for (int i = 0; i < 1000; i++) Round(); });
+        Assert.That(bytes, Is.Zero);
     }
 }

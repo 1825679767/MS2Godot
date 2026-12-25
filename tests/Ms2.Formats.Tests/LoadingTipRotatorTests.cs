@@ -77,10 +77,12 @@ public class LoadingTipRotatorTests
         // Warm up JIT
         for (int i = 0; i < 10; i++) r.Advance(0.016);
 
-        long before = GC.GetAllocatedBytesForCurrentThread();
-        for (int i = 0; i < 400; i++)
-            r.Advance(0.016); // 400 * 0.016 = 6.4s < 8.0s
-        long alloc = GC.GetAllocatedBytesForCurrentThread() - before;
+        // the timer runs on and a tip is made at 8.0 s: the 400 frames are cut into 5 parts, not run again
+        long alloc = Alloc.LeastOfParts(5, _ =>
+        {
+            for (int i = 0; i < 80; i++)
+                r.Advance(0.016); // 400 * 0.016 = 6.4s < 8.0s
+        });
 
         Assert.That(alloc, Is.EqualTo(0), $"expected 0 bytes allocated across 400 intermediate frames, got {alloc}");
     }

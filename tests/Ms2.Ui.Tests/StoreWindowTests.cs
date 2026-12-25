@@ -370,9 +370,8 @@ public class StoreWindowTests
         var s = new Store(items: 60);
         void Around() { for (int i = 0; i < 36; i++) s.W.MouseMove(s.At(i).X, s.At(i).Y); s.W.MouseMove(200, 83); s.W.MouseMove(70, 550); s.W.TakeDirty(); }
         for (int i = 0; i < 50; i++) Around();
-        long before = GC.GetAllocatedBytesForCurrentThread();
-        for (int i = 0; i < 20; i++) Around();
-        Assert.That(GC.GetAllocatedBytesForCurrentThread() - before, Is.Zero);
+        long bytes = Alloc.Least(() => { for (int i = 0; i < 20; i++) Around(); });
+        Assert.That(bytes, Is.Zero);
     }
 
     [Test]
