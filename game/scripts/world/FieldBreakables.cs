@@ -30,8 +30,10 @@ namespace Ms2Godot.World;
 /// skips a shape whose groups mask is all zero, and the NIF's shapes keep the zero mask they load with (Gamebryo
 /// PropService::SetCollisionGroup, PropService.cpp:1471-1499, sets the group only; the masks come from CPhysXHelper at run time).
 /// A fade running meanwhile moves its copies (<see cref="TriggerFade.Moved"/>).
-/// STILL-OPEN: the camera fade's copies (world/FieldFade) of a moving instance stay where they began; the dead effect
-/// (<see cref="BreakableObjects.Marker.Effect"/>, FUN_140ae0a90 on the entity's root node, kind 1).
+/// A broken breakable plays its dead effect at its place (<see cref="BreakableObjects.Marker.Effect"/>, FUN_140ae0a90 on the
+/// entity's root node, kind 1). Of the fields' breakables only Spring Farm's rock drop (51000001) names an effect that exists,
+/// a sound; six fields name "0", which is none.
+/// STILL-OPEN: the camera fade's copies (world/FieldFade) of a moving instance stay where they began.
 /// </summary>
 public sealed class FieldBreakables
 {
@@ -47,6 +49,10 @@ public sealed class FieldBreakables
 
     /// <summary>The hide fades of the actors, under <see cref="Fader"/>.</summary>
     readonly ActorFades actorFades = new() { Name = "ActorFades" };
+
+    /// <summary>The field's effect service (as the trigger objects'), which plays the dead effects.</summary>
+    IRegionSkillEffects effects;
+    public void Bind(IRegionSkillEffects service) => effects = service;
 
     public int Count => targets.Count;
 
@@ -195,6 +201,11 @@ public sealed class FieldBreakables
     void OnState(string name, int state)
     {
         if (markers.Find(name) is not { Entity: { } e } m) return;
+        if (m.Effect is { } dead)
+        {
+            m.EffectPlayed();
+            if (effects != null && effects.Has(dead)) effects.Insert(dead, e.Transform with { T = m.Position }, false, 0, 1);
+        }
         if (actors.TryGetValue(e, out var a)) OnActorState(m, a, state);
         if (!targets.TryGetValue(e, out var t)) return;
         switch (state)

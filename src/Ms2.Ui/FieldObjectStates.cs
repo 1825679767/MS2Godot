@@ -111,7 +111,8 @@ public sealed class BreakableObjects
         /// Read and cleared by the model (<see cref="Played"/>).</summary>
         public string Play { get; private set; }
         public bool PlayForce { get; private set; }
-        /// <summary>The effect the last SetState asked for (state 3's <see cref="DeadEffect"/>); read and cleared by the host.</summary>
+        /// <summary>The effect the last SetState asked for (state 3's <see cref="DeadEffect"/>); played and cleared by the host
+        /// (world/FieldBreakables).</summary>
         public string Effect { get; private set; }
 
         long hitUntil = long.MinValue, fadeEnd = -1;

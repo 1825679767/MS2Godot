@@ -517,6 +517,7 @@ public partial class Field : Node3D, World.ITargetCamera, World.ILocalCameraFoll
         World.ScreenPassNode.Preload();
         if (mouseMove != null && IsInstanceValid(mouseMove)) mouseMove.Effects = regionSkills;
         Triggers.Bind(regionSkills);   // the effect trigger objects' effects go through the same effect service
+        Breakables.Bind(regionSkills); // and the broken breakables' dead effects
         Vibrates.Bind(regionSkills);   // and the vibrate objects' XmlFilePath effects
         Interacts.Bind(regionSkills);  // and the interact objects' state effects
         Liftables.Bind(regionSkills, Ms2.Ui.GameTables.Shared(packs, GameOptions.StringLanguage).CommonResource("EFFECT_LIFTABLE_QUEST_EFFECT"));   // the lifts' quest effect
