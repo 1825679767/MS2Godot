@@ -285,15 +285,19 @@ public sealed partial class BlackMarketCanvas : NativeWindowCanvas
     {
         float room = t.Rect.Size.X - 4;
         var style = StyleOf(t);
-        if (style.Grown > 1) at.Y -= assets.LineRatios(style.FontClass).Height * (style.Size - t.Style.Size) * t.Scale.Y / 2;
-        DrawTextWithin(l, t, s, at, room, middle: TextWidth(t, s) > room);
+        float line = assets.LineRatios(style.FontClass).Height * t.Scale.Y;
+        bool over = TextWidth(t, s) > room;
+        if (over) at.Y += 2 * t.Scale.Y + line * t.Style.Size / 2 - t.Rect.Size.Y / 2;
+        else if (style.Grown > 1) at.Y -= line * (style.Size - t.Style.Size) / 2;
+        DrawTextWithin(l, t, s, at, room, middle: over);
     }
 
     /// <summary>The same halfway down its field, as the cells of a row have their texts.</summary>
     void DrawMiddle(DrawLayer l, PictureText t, string s, Vector2 at)
     {
-        if (TextWidth(t, s) <= t.Rect.Size.X - 4)
-            at.Y += MathF.Max(0, t.Rect.Size.Y - (4 + assets.LineRatios(StyleOf(t).FontClass).Height * t.Style.Size) * t.Scale.Y) / 2;
+        float room = t.Rect.Size.X - 4;
+        if (TextWidth(t, s) > room) { DrawTextWithin(l, t, s, at, room, middle: true); return; }
+        at.Y += MathF.Max(0, t.Rect.Size.Y - (4 + assets.LineRatios(StyleOf(t).FontClass).Height * t.Style.Size) * t.Scale.Y) / 2;
         DrawFitted(l, t, s, at);
     }
 

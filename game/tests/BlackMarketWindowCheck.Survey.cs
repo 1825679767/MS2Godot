@@ -81,7 +81,7 @@ public partial class BlackMarketWindowDriver
         await Seconds(0.5);
         await Align("found", d => { Frame(d); Rows(d); Prices(d); });
         Window.PickDetails();
-        await Align("conditions", d => { Frame(d); d.Label("search", Window.Box(MarketSpot.Search), 12, 90); });
+        await Align("conditions", d => { Frame(d); Names(d); d.Label("search", Window.Box(MarketSpot.Search), 12, 90); });
         Window.PickTab(true);
         await Align("own", d => { Frame(d); Rows(d); });
         LayOut(1002);
@@ -111,6 +111,18 @@ public partial class BlackMarketWindowDriver
             if (!Window.Shown(l) || !Window.ListEnabled(l) || l == MarketList.MesoSale && Window.Setup.OneMesoUnit || Window.Caption(l).Length == 0) continue;
             var b = BlackMarketWindow.BoxOf(l);
             d.Within("box " + l, d.Ink("box " + l, (b.X + 3, b.Y + 5, b.Width - 33, BlackMarketWindow.BoxHeight - 10)), (b.X + 3, b.Y, b.Width - 33, BlackMarketWindow.BoxHeight));
+        }
+    }
+
+    /// <summary>What names a box of the conditions stands beside it, in its row.</summary>
+    void Names(Drawn d)
+    {
+        foreach (var (what, box) in new[] { ("name", BlackMarketWindow.BoxOf(MarketField.Name)), ("kind", BlackMarketWindow.BoxOf(MarketList.Kind)), ("job", BlackMarketWindow.BoxOf(MarketList.Job)),
+            ("level", BlackMarketWindow.BoxOf(MarketField.MinLevel)), ("rank", BlackMarketWindow.BoxOf(MarketList.Rank)) })
+        {
+            // the room between the box above and the one below; a letter that hangs down moves the middle a little
+            var at = d.Ink("title of " + what, (18, box.Y - 6, box.X - 20, BlackMarketWindow.BoxHeight + 13));
+            d.Same($"title of {what}, row", at.GetCenter().Y, box.Y + BlackMarketWindow.BoxHeight / 2, 3);
         }
     }
 
