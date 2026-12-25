@@ -372,15 +372,15 @@ public static class NightLamps
         SpreadByPower(Free(set, lamps), cap);
 
     /// <summary>Whether entity <paramref name="e"/> (its model <paramref name="model"/> from <paramref name="archive"/>) can be
-    /// one of the path tracer's lamps or glowing objects: not when it plays through the effect runtime
-    /// (<see cref="FieldEntity.PlaysAsEffect"/>: the aurora, the light effects). The effects draw it, translucent, its alpha
-    /// on its controllers and shown by the time of day, so it is not part of the traced field: the tracer has no surface of
-    /// it to give its light off, and an emitter over its whole glowing area lit the field day and night (a 32 m aurora
-    /// 45 m from an arena, 4 of them, the arena's brightest light by day). Such a model gets no traced light of its own: a
-    /// placed effect registers no glow light (the effect runtime gives glow lights to skill and attack effects only). On the
-    /// day and night fields that place one, the raster's lamp grid still lights from it at night (15 fields in KMS and in
-    /// GMS2 data; NightLampsCensusTests).</summary>
-    public static bool LightsTracer(FieldEntity e, string archive, ModelData model) => !e.PlaysAsEffect(archive, model);
+    /// a night lamp or glowing object: not when it plays through the effect runtime (<see cref="FieldEntity.PlaysAsEffect"/>:
+    /// the aurora, the galaxy ribbons, the portals and light effects). The client gives a field no light from such a model, a
+    /// placed effect registers no glow light (the effect runtime gives glow lights to skill and attack effects only), and none
+    /// of them is a lamp (NightLampsCensusTests). On the raster an aurora or a ribbon lit the ground round
+    /// its middle as one lamp, and took a place among the lamps the grid holds. The path tracer has no surface of it
+    /// to give its light off: the effects draw it, translucent, its alpha on its controllers and shown by the time of day, and
+    /// an emitter over its whole glowing area lit the field day and night (a 32 m aurora 45 m from an arena, 4 of them, the
+    /// arena's brightest light by day).</summary>
+    public static bool IsCandidate(FieldEntity e, string archive, ModelData model) => !e.PlaysAsEffect(archive, model);
 
     /// <summary>Whether entity <paramref name="e"/> (its map model <paramref name="entry"/>) is a lava or fluid surface tile: a
     /// fluid block (CubeType "Fluid": the lava, the radioactive and toxic pools), a fluid model placed as ground

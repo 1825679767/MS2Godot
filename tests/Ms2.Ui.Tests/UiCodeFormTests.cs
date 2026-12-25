@@ -21,7 +21,7 @@ namespace Ms2.Ui.Tests;
 public class UiCodeFormTests
 {
     const int RecordedVersion = 7;
-    const string RecordedCodeHash = "6e6875c2c4858438";
+    const string RecordedCodeHash = "55cad626de20b5a7";
     const string RecordedSurfaceHash = "1bd0ab99a0996cfe";
 
     const string GeneratorFolder = "src/Ms2.UiGen", GeneratorFile = GeneratorFolder + "/UiGenerator.cs", GeneratorProject = GeneratorFolder + "/Ms2.UiGen.csproj";

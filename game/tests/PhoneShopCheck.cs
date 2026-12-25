@@ -420,7 +420,13 @@ public partial class PhoneShopDriver : Node
         await Look("reopened");
         await Choose(1);
         await Tap(Win.Details, "main"); Sends("buy 1x1", "and it buys");
-        Shop.Close();
+        await Answer();
+        // a trade starts while the bag is shown to sell from: the trade opens a bag of its own, so the shop's ends before that
+        await Tap(Win.Goods, "tab sell");
+        await Seconds(0.3);
+        Check(Win.Selling && Field<InventoryController>("inventory") is { IsClosed: false }, "the bag is shown before the trade");
+        Call("CloseForTrade", ShopController.UiId);
+        Check(Field<InventoryController>("inventory") is null or { IsClosed: true }, "a starting trade ends the shop's bag with the shop");
         await Seconds(0.8);
     }
 

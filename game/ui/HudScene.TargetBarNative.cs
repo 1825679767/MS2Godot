@@ -89,6 +89,8 @@ public partial class HudScene
         ShowQuestGuide();
         ShowCommunityAsChosen();
         ShowMailWindows();
+        ShowTradeWindow();
+        ShowPartySearchWindows();
         ShowWorldMap();
         optionView?.DrawingChanged();
         ShowEnchantWindow();

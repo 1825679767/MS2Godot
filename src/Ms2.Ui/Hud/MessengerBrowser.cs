@@ -1574,10 +1574,14 @@ public sealed class MessengerBrowser
         return Windows.Count > 0 ? Windows[0].Name : "";
     }
 
+    /// <summary>A whisper is about to be written, for what lies over the chat.</summary>
+    public Action<string> WhisperBegins = static _ => { };
+
     /// <summary>FUN_141a252a0 (uimessenger.cpp:3378), a whisper in the valid window: each window of that name begins a
     /// whisper to <paramref name="target"/> (UIMessenger::FUN_141a14bb0).</summary>
     public void Whisper(string target)
     {
+        WhisperBegins(target);
         string valid = ValidName();
         foreach (var w in Windows.ToArray())
             if (w.Name == valid) w.WhisperTo(target);

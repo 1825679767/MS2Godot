@@ -12,7 +12,7 @@ namespace Ms2.Ui.Hud;
 /// option makes different from the movie's.
 /// <para><see cref="Update"/> works the drawing out and does nothing while nothing changed.</para>
 /// </summary>
-public sealed class NativeTextField
+public sealed class NativeTextField : ITextLine
 {
     static readonly System.Runtime.CompilerServices.ConditionalWeakTable<AsTextField, NativeTextField> all = new();
 

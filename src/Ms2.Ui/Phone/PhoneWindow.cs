@@ -326,7 +326,7 @@ public abstract partial class PhoneWindow : IDrawnWindow
     bool pressedOff;
     int pressedPopup;
     PhoneRect pressedBox;
-    double downX, downY, downAt, tapAt = double.NegativeInfinity;
+    double downX, downY, downAt, movedAt, tapAt = double.NegativeInfinity;
     bool down, swiped, stopped, acted, shown, dragging;
     /// <summary>A slider in a list was pressed: the finger's way tells whether it is meant or the list.</summary>
     bool slideWaits;
@@ -359,7 +359,7 @@ public abstract partial class PhoneWindow : IDrawnWindow
         Settle();
         if (down) Lose();
         (down, swiped, stopped, acted, shown, slideWaits, inSlide) = (true, false, false, false, false, false, false);
-        (downX, downY, downAt) = (x, y, Clock());
+        (downX, downY, downAt) = (x, y, movedAt = Clock());
         repeatAt = downAt + RepeatDelay;
         pressedArea = AreaAt(x, y);
         (pressedName, pressedPopup) = (null, popups);
@@ -416,10 +416,18 @@ public abstract partial class PhoneWindow : IDrawnWindow
         if (!slideWaits && !swiped && pressedName != null && pressedArea.Find(pressedName) is { Slide: { } slide }) { slide(Along(pressedBox, x)); return; }
         if (!swiped)
         {
+            double before = movedAt;
+            movedAt = Clock();
             if (Near(x, y, downX, downY, M.Swipe)) return;
             swiped = true;
             Show(false);
-            if (list != null && list.Scroll.Held) list.Scroll.Take(y, Clock());
+            if (list != null && list.Scroll.Held)
+            {
+                // a slow frame tells of the whole way at once: only what makes it a swipe is left out
+                double way = y - downY;
+                list.Scroll.Take(Math.Abs(way) > M.Swipe ? downY + Math.Sign(way) * M.Swipe : y, before);
+                if (list.Scroll.Drag(y, movedAt)) ListMoved?.Invoke(pressedArea);
+            }
             else if (pressedName == null && !stopped) dragging = DragBegun(pressedArea, x, y);
             return;
         }

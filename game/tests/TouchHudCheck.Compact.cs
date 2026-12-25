@@ -117,6 +117,37 @@ public partial class TouchHudDriver
         Check(!bar.EffectivelyVisible, "the original bar stays after the skill window");
     }
 
+    /// <summary>What wants a look in the folded menu puts the mark on its icon, and takes it off again.</summary>
+    IEnumerable<int> MenuMark()
+    {
+        var corner = (TouchCorner)Get("touchCorner");
+        var signs = (HashSet<int>)typeof(GameMenuController).GetField("signs", Private)!.GetValue(Get("gameMenu"));
+        int[] had = signs.ToArray();
+        signs.Clear();
+        yield return 3;
+        var box = (Rect2I)(corner.GetNode<Node2D>("Menu").GetGlobalTransformWithCanvas() * corner.MarkBox).Abs();
+        Check(box.Size is { X: > 12, Y: > 12 } && touchMenuBox().Grow(4f).Encloses(box), $"the menu's mark is at {box}, its icon at {touchMenuBox()}");
+        if (box.Size.X > 0)
+        {
+            Image Grab() { using var all = GetViewport().GetTexture().GetImage(); return all.GetRegion(box); }
+            using var without = Grab();
+            signs.Add(8);
+            yield return 3;
+            using var with = Grab();
+            int red = 0, n = box.Size.X * box.Size.Y;
+            for (int y = 0; y < box.Size.Y; y++)
+                for (int x = 0; x < box.Size.X; x++)
+                    if (with.GetPixel(x, y) is var c && c.R > c.B + .15f && c != without.GetPixel(x, y)) red++;
+            GD.Print($"touch hud: the menu's mark at {box}, {100 * red / n} % of it red");
+            Check(red > n / 3, $"{red} of the {n} pixels of the menu's mark are red");
+            Shot("compact-mark");
+        }
+        signs.Clear();
+        signs.UnionWith(had);
+        yield return 3;
+        Rect2 touchMenuBox() => (Rect2)Get("touchMenuBox");
+    }
+
     /// <summary>A skill dragged off its round button empties its slot, wherever beside the buttons it is let go (here on the window); one
     /// that is brought back stays.</summary>
     IEnumerable<int> TakeOff(MainPlayerInfoController info, TouchButton b, string hand)
@@ -578,6 +609,8 @@ public partial class TouchHudDriver
             yield return Settle(600);
         }
         yield return Settle(600);
+
+        foreach (int w in MenuMark()) yield return w;
 
         // the fight
         Buffs(9, 3);

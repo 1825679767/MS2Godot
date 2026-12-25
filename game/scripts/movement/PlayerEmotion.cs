@@ -10,9 +10,9 @@ namespace Ms2Godot;
 /// (m_spD10, <see cref="Ms2.Ui.FaceEmotion.Group"/>); the face plays it, the name tag and the HP bar move by its offsetNameTag
 /// and the body plays its animations (PCBase::GetEmotionAnimation): anim once, then idleAnim with the bore animations.
 /// Both states keep their state effects (State::FUN_1417b92a0, <see cref="StateEffects"/>): a chair emotion's chair.
-/// STILL-OPEN: vfunc_63 (the state flags) before StateEmotionIdle's input; a mounted pc (PCBase::vfunc_59 hands the change
-/// to the ridee, pcbase.cpp:1106-1108, which is not ported, so nothing is entered); the up key's ride off in StateEmotionIdle
-/// (RideOffActionTakeLR, :730-754).
+/// STILL-OPEN: vfunc_63 (the state flags) before StateEmotionIdle's input; the up key's ride off in StateEmotionIdle
+/// (RideOffActionTakeLR, :730-754). A mounted pc enters neither state: PCBase::vfunc_59 asks the ridee, whose own test refuses
+/// 0xb and 0xf (pcbase.cpp:1106-1108, ridee.cpp:365-374; <see cref="RideeRefuses"/>).
 /// </summary>
 public partial class Player
 {

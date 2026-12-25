@@ -38,6 +38,8 @@ static class PhoneUi
         (PhoneCommunityWindow.LayoutWidth, PhoneCommunityWindow.Pictures),
         (PhoneMenuWindow.LayoutWidth, Array.Empty<string>()), (PhoneOptionWindow.LayoutWidth, PhoneOptionWindow.Pictures),
         (PhoneMailWindow.LayoutWidth, PhoneMailWindow.Pictures), (PhoneMailSendWindow.LayoutWidth, PhoneMailSendWindow.Pictures),
+        (PhonePlayerTradeWindow.LayoutWidth, PhonePlayerTradeWindow.Pictures),
+        (PhonePartySearchWindow.LayoutWidth, PhonePartySearchWindow.Pictures), (PhonePartyRegisterWindow.LayoutWidth, PhonePartyRegisterWindow.Pictures),
     };
 
     static readonly Dictionary<double, Task<PhoneArt>> started = new();

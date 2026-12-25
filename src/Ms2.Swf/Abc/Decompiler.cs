@@ -517,27 +517,7 @@ public sealed class Decompiler
                 case 0x95: st.Add($"AsRt.TypeOf({Pop(st)})"); break;
                 case 0x96: st.Add(Not(Pop(st))); break;
                 case 0x97: st.Add($"(~(int){Pop(st)})"); break;
-                case 0xA0: case 0xC5: { var r = Pop(st); var l = Pop(st); st.Add($"({l} + {r})"); break; }
-                case 0xA1: case 0xC6: { var r = Pop(st); var l = Pop(st); st.Add($"({l} - {r})"); break; }
-                case 0xA2: case 0xC7: { var r = Pop(st); var l = Pop(st); st.Add($"({l} * {r})"); break; }
-                case 0xA3: { var r = Pop(st); var l = Pop(st); st.Add($"({l} / {r})"); break; }
-                case 0xA4: { var r = Pop(st); var l = Pop(st); st.Add($"({l} % {r})"); break; }
-                case 0xA5: { var r = Pop(st); var l = Pop(st); st.Add($"((int){l} << (int){r})"); break; }
-                case 0xA6: { var r = Pop(st); var l = Pop(st); st.Add($"((int){l} >> (int){r})"); break; }
-                case 0xA7: { var r = Pop(st); var l = Pop(st); st.Add($"((int)((uint){l} >> (int){r}))"); break; }
-                case 0xA8: { var r = Pop(st); var l = Pop(st); st.Add($"((int){l} & (int){r})"); break; }
-                case 0xA9: { var r = Pop(st); var l = Pop(st); st.Add($"((int){l} | (int){r})"); break; }
-                case 0xAA: { var r = Pop(st); var l = Pop(st); st.Add($"((int){l} ^ (int){r})"); break; }
-                case 0xAB: { var r = Pop(st); var l = Pop(st); st.Add(Mark($"AsRt.Eq({l}, {r})")); break; }
-                case 0xAC: { var r = Pop(st); var l = Pop(st); st.Add(Mark($"AsRt.StrictEq({l}, {r})")); break; }
-                case 0xAD: { var r = Pop(st); var l = Pop(st); st.Add(Mark($"({l} < {r})")); break; }
-                case 0xAE: { var r = Pop(st); var l = Pop(st); st.Add(Mark($"({l} <= {r})")); break; }
-                case 0xAF: { var r = Pop(st); var l = Pop(st); st.Add(Mark($"({l} > {r})")); break; }
-                case 0xB0: { var r = Pop(st); var l = Pop(st); st.Add(Mark($"({l} >= {r})")); break; }
-                case 0xB1: { var r = Pop(st); var l = Pop(st); st.Add(Mark($"AsRt.InstanceOf({l}, {TypeVal(r)})")); break; }
-                case 0xB2: { var v = Pop(st); st.Add($"({v} is {TypeName(c.A)})"); break; }
-                case 0xB3: { var t = Pop(st); var v = Pop(st); st.Add(Mark($"AsRt.IsTypeLate({v}, {TypeVal(t)})")); break; }
-                case 0xB4: { var o = Pop(st); var n = Pop(st); st.Add($"AsRt.In({n}, {o})"); break; }
+                case >= 0xA0 and <= 0xB4: case 0xC5: case 0xC6: case 0xC7: SimulateOperator(c, st); break;
                 case 0x43: case 0x44: Unknown++; UnknownOps.Add(c.Name); break;
                 case 0x1B:
                 {
@@ -573,6 +553,35 @@ public sealed class Decompiler
                     else { Unknown++; UnknownOps.Add(c.Name); }
                     break;
             }
+        }
+    }
+
+    // the two-operand part of Simulate: with it in there its stack frame is 23 KB (docs/stack-frames.md)
+    void SimulateOperator(Insn c, List<string> st)
+    {
+        switch (c.Op)
+        {
+            case 0xA0: case 0xC5: { var r = Pop(st); var l = Pop(st); st.Add($"({l} + {r})"); break; }
+            case 0xA1: case 0xC6: { var r = Pop(st); var l = Pop(st); st.Add($"({l} - {r})"); break; }
+            case 0xA2: case 0xC7: { var r = Pop(st); var l = Pop(st); st.Add($"({l} * {r})"); break; }
+            case 0xA3: { var r = Pop(st); var l = Pop(st); st.Add($"({l} / {r})"); break; }
+            case 0xA4: { var r = Pop(st); var l = Pop(st); st.Add($"({l} % {r})"); break; }
+            case 0xA5: { var r = Pop(st); var l = Pop(st); st.Add($"((int){l} << (int){r})"); break; }
+            case 0xA6: { var r = Pop(st); var l = Pop(st); st.Add($"((int){l} >> (int){r})"); break; }
+            case 0xA7: { var r = Pop(st); var l = Pop(st); st.Add($"((int)((uint){l} >> (int){r}))"); break; }
+            case 0xA8: { var r = Pop(st); var l = Pop(st); st.Add($"((int){l} & (int){r})"); break; }
+            case 0xA9: { var r = Pop(st); var l = Pop(st); st.Add($"((int){l} | (int){r})"); break; }
+            case 0xAA: { var r = Pop(st); var l = Pop(st); st.Add($"((int){l} ^ (int){r})"); break; }
+            case 0xAB: { var r = Pop(st); var l = Pop(st); st.Add(Mark($"AsRt.Eq({l}, {r})")); break; }
+            case 0xAC: { var r = Pop(st); var l = Pop(st); st.Add(Mark($"AsRt.StrictEq({l}, {r})")); break; }
+            case 0xAD: { var r = Pop(st); var l = Pop(st); st.Add(Mark($"({l} < {r})")); break; }
+            case 0xAE: { var r = Pop(st); var l = Pop(st); st.Add(Mark($"({l} <= {r})")); break; }
+            case 0xAF: { var r = Pop(st); var l = Pop(st); st.Add(Mark($"({l} > {r})")); break; }
+            case 0xB0: { var r = Pop(st); var l = Pop(st); st.Add(Mark($"({l} >= {r})")); break; }
+            case 0xB1: { var r = Pop(st); var l = Pop(st); st.Add(Mark($"AsRt.InstanceOf({l}, {TypeVal(r)})")); break; }
+            case 0xB2: { var v = Pop(st); st.Add($"({v} is {TypeName(c.A)})"); break; }
+            case 0xB3: { var t = Pop(st); var v = Pop(st); st.Add(Mark($"AsRt.IsTypeLate({v}, {TypeVal(t)})")); break; }
+            case 0xB4: { var o = Pop(st); var n = Pop(st); st.Add($"AsRt.In({n}, {o})"); break; }
         }
     }
 

@@ -75,12 +75,13 @@ public partial class HudScene
             ChiefMenu = (x, y, account, charId, name) => { EnsurePopupMenu().OpenForPartySearch(x, y, account, charId, name, hudModel.HasLocalPlayer ? hudModel.Player : null); },
             CloseRegister = () => { if (PartySearchRegisterOpen) partySearchRegister.Close(); },
         };
-        var m = new MovieDialog(assets, c, menuModel, ScreenMode.PixelSize(GetWindow()));
+        var m = NewPartySearchView(c);
         c.Unloaded += () =>
         {
-            m.Host.Unload();
-            m.QueueFree();
-            if (partySearchMovie == m) partySearchMovie = null;
+            if (partySearch != c) return;       // the next window has its own
+            partySearchMovie?.Host.Unload();
+            partySearchMovie?.QueueFree();
+            partySearchMovie = null;
         };
         partySearch = c; partySearchMovie = m;
         GD.Print($"party search: load={m.Loaded}");
@@ -107,7 +108,7 @@ public partial class HudScene
             partySearchRegister = c;
         }
         if (partySearchRegisterMovie != null) { partySearchRegisterMovie.Host.Unload(); partySearchRegisterMovie.QueueFree(); }
-        partySearchRegisterMovie = new MovieDialog(assets, partySearchRegister, menuModel, ScreenMode.PixelSize(GetWindow()));
+        partySearchRegisterMovie = NewPartyRegisterView(partySearchRegister);
         uiRoot.AddChild(partySearchRegisterMovie);
     }
 
@@ -153,6 +154,13 @@ public partial class HudScene
         if (!PartySearchRegisterOpen || partySearchRegister.Host?.Entity == null) return false;
         var h = partySearchRegister.Host;
         if (modify) return true;                // with an own listing the register button is disabled: the window only shows it and removes
+        if (partySearchRegister.Native is PartyRegisterState own)
+        {
+            own.Line.SetText(title);
+            if (own.AutoJoin != autoJoin) own.PickAutoJoin();
+            own.PickDo();
+            return true;
+        }
         h.Set(h.Child("m_inputTitle"), "text", title);
         h.Set(h.Child("m_checkAllowAutoJoin"), "selected", autoJoin);
         partySearchRegister.OnRegisterClicked();
@@ -163,6 +171,8 @@ public partial class HudScene
     public string PartySearchRegisterText()
     {
         if (!PartySearchRegisterOpen || partySearchRegister.Host?.Entity == null) return "register window closed";
+        if (partySearchRegister.Native is PartyRegisterState own)
+            return $"title '{own.Title}' enabled {!own.Listed}, register visible {!own.Listed}, remove visible {own.Listed}";
         var h = partySearchRegister.Host;
         string En(string n) => Ms2.Avm2.Rt.ToBoolean(h.Get(h.Child(n), "enabled")).ToString();
         string Vis(string n) => Ms2.Avm2.Rt.ToBoolean(h.Get(h.Child(n), "visible")).ToString();      // vfunc_4 shows or hides

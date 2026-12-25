@@ -144,8 +144,6 @@ public class LiveInteractObjectsTests
         public void CloseDialog(int dialogId) { ClosedDialogs.Add(dialogId); OpenDialogs.Remove(dialogId); }
         public readonly List<(int type, int rowId)> GuideTriggers = new();
         public void OnGuideTrigger(int triggerType, int rowId) => GuideTriggers.Add((triggerType, rowId));
-        public readonly List<string> Open = new();
-        public void StillOpen(string what) => Open.Add(what);
         public readonly List<(string Name, int Index)> PosterUploads = new();
         public void OpenGuildPosterUpload(string name, int housePosterId) => PosterUploads.Add((name, housePosterId));
         public readonly List<(int PcId, int WeaponId)> OtherHolds = new();
@@ -557,7 +555,6 @@ public class LiveInteractObjectsTests
         Assert.That(host.PosterUploads, Is.EqualTo(new[] { ("poster-1", 4) }));
         Assert.That(host.Sent, Is.Empty, "the poster's vfunc_10 sends no InteractObject packet");
         Assert.That(host.FlushCalls, Is.EqualTo(1));
-        Assert.That(host.Open, Is.Empty);
 
         host.Shutdown.Add((host.FieldId, 700));
         live.Poll(new Vec3(10, 0, 0));
@@ -1786,7 +1783,6 @@ public class HeldItemTests
         live.Apply(Weapon(999, 15000001));
         Assert.That(host.OtherHolds, Is.EqualTo(new[] { (999, 15000001) }));
         Assert.That(held.Held, Is.False, "the local pc holds nothing");
-        Assert.That(host.Open, Is.Empty);
         live.Apply(Weapon(host.LocalObjectId, 15000001));
         Assert.That(host.OtherHolds.Count, Is.EqualTo(1), "the local pc's hold is not another pc's");
         Assert.That(host.Sent, Is.Empty);
