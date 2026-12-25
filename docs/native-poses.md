@@ -1,18 +1,22 @@
 # Character animation in the engine
 
-A page for whoever works on how characters are animated: what the routes cost today, how the engine can play the client's
-keyframe files itself, and what a full version needs.
+A page for whoever works on how characters are animated: which route a body takes, how the engine plays the client's keyframe
+files itself, what each costs, and what is left to do.
 
-## The routes today
+## The routes
+
+* **Engine.** Npcs, bosses and pets: the engine reads the kf files and poses the bodies ([below](#the-engines-own-route)).
+  Nothing is baked or stored. `[render] native_npc_poses=false` (`MS2_NATIVE_POSES=0`) turns it off.
 
 * **Skeleton.** The kf is sampled at 30 frames a second into a Godot `Animation`, an `AnimationPlayer` poses a `Skeleton3D`,
   the renderer skins the mesh. Every body costs its tracks and bones on the main thread and one skinning dispatch per mesh.
+  Taken by a model with nothing to skin, by a billboard part of any model, by players, mounts and props, and by everyone in an engine build without
+  the module or on OpenGL (the log says so at the first field).
 * **Bake.** All frames of all clips of a model are sampled once into a texture (`AnimBake`); the vertex shader reads the two
-  frames around the clock (`ms2_bake_skin`). A playing body costs nothing but its instance values. The price is paid ahead:
-  about 2,290 npc models take minutes at setup and 338 MB on disk, a model without its file is baked at first sight, and 29
-  models are refused (22 with a billboard part on a bone, 7 with nothing to skin) and stay on the skeleton.
-
-Players use the same bake for their common actions (`RemoteBakes`); any other clip puts them back on the skeleton.
+  frames around the clock (`ms2_bake_skin`). A playing body costs nothing but its instance values. Other players use
+  it for their common actions (`RemoteBakes`, two bodies at setup); any other clip puts them back on the skeleton. Npcs had it
+  too: about 2,290 models took minutes at setup and 338 MB on disk, a model without its file was baked at first sight, and 29
+  models were refused (22 with a billboard part on a bone, 7 with nothing to skin). A start removes those files.
 
 ## What they cost
 
@@ -73,12 +77,12 @@ the .NET heap besides (8 MB; 41 for the Black Bean).
 
 ### Verdict
 
-**The engine's route can replace the npc bake.** It costs the main thread what the bake costs (+0.03 ms at 100 npcs, the mark was
+**The engine's route replaces the npc bake.** It costs the main thread what the bake costs (+0.03 ms at 100 npcs, the mark was
 +0.2), draws with the same number of calls, uses less memory, and a model is on it 15 ms after it is first seen instead of half a
-second. The setup's bake of 2,290 models and its 338 MB go away, and 22 models the bake refuses play on it. It needs no compute
+second. The setup's bake of 2,290 models and its 338 MB are gone, and 22 models the bake refused play on it. It needs no compute
 shader and no skinning pass, so phones can take the same route: their share is the pose tasks, 2 microseconds a body here. Both cores build for 64-bit and 32-bit Android; the time on a phone's processor is not measured yet.
 
-What a full version still needs:
+What is left:
 
 * **Players.** The table of palette entries is made per model; a player needs one per body, as the gear decides what hangs where. The
   clips stay with the skeleton. That takes away `RemoteBakes` with its swaps between two routes, its converted meshes and its 26 MB,
@@ -89,7 +93,7 @@ What a full version still needs:
   should be used.
 * **Hair and capes** that swing are moved by the game on the skeleton. They need the pose before the swing and their own bones after:
   a body keeps such parts on a small skeleton until the engine does the swing too.
-* Then `AnimBake`, `NpcBakes`, `RemoteBakes` and their setup steps can go.
+* Then what is left of `AnimBake`'s sampling, `RemoteBakes` and its setup step can go.
 
 The patches are 3,400 lines in new files of two folders; an engine update has nothing to merge in them.
 
@@ -109,7 +113,7 @@ exists in C# any more, unless code asks for one (`ModelMesh.Positions` and the o
   take 369 ms of the main thread's processor time instead of 467, three rounds in turn.
 * **Not reached yet**: no frame over 25 ms while 30 players appear (now up to about 100). What is left is the game's own work: idle effects of
   the gear, dressing, materials, name tags, and once a gender the action clips.
-* **Off** (`[render] native_meshes`, `MS2_NATIVE_MESHES=1`): the C# reader does it all, as before.
+* **Off** (`[render] native_meshes=false`, `MS2_NATIVE_MESHES=0`, or an engine build without the module): the C# reader does it all.
 
 ## Why a module and not an extension
 
