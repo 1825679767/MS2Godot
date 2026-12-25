@@ -2426,7 +2426,7 @@ void fragment() {
         var zg = z.GlobalTransform;
         float zs = zg.Basis.Column0.Length();
         foreach (var ms in meshes)
-            if (ms.Keyed && ms.Shown) WriteKey(ms, zg, zs, eye, fwd);
+            if (ms.Keyed && ms.Drawn) WriteKey(ms, zg, zs, eye, fwd);
         foreach (var ps in systems)
         {
             if (ps.Clones != null)
@@ -2434,7 +2434,7 @@ void fragment() {
                 for (int i = 0; i < ps.Count; i++)
                     if (ps.Clones[i] is { Shown: true } cl)
                         foreach (var ms in cl.Meshes)
-                            if (ms.Keyed && ms.Shown) WriteKey(ms, zg, zs, eye, fwd);
+                            if (ms.Keyed && ms.Drawn) WriteKey(ms, zg, zs, eye, fwd);
             }
             else if (ps.Keyed && ps.HasCopyBox && ps.HasCopyKey && ps.Shown && ps.Count > 0)
             {
@@ -2475,7 +2475,7 @@ void fragment() {
         var zg = z.GlobalTransform;
         float zs = zg.Basis.Column0.Length();
         foreach (var ms in meshes)
-            if (ms.Keyed && ms.Shown) into.Add((ms.Node, zg * ms.KeyC, ms.KeyR * zs, zg * ms.SortAt,
+            if (ms.Keyed && ms.Drawn) into.Add((ms.Node, zg * ms.KeyC, ms.KeyR * zs, zg * ms.SortAt,
                                                          ms.Bones ? "skin" : ms.HasSkinFrame ? "mesh skin frame" : "mesh", ms.Def.Mesh.Bound));
         foreach (var ps in systems)
         {
@@ -2484,7 +2484,7 @@ void fragment() {
                 for (int i = 0; i < ps.Count; i++)
                     if (ps.Clones[i] is { Shown: true } cl)
                         foreach (var ms in cl.Meshes)
-                            if (ms.Keyed && ms.Shown) into.Add((ms.Node, zg * ms.KeyC, ms.KeyR * zs, zg * ms.SortAt, "clone", ms.Def.Mesh.Bound));
+                            if (ms.Keyed && ms.Drawn) into.Add((ms.Node, zg * ms.KeyC, ms.KeyR * zs, zg * ms.SortAt, "clone", ms.Def.Mesh.Bound));
             }
             else if (ps.Keyed && ps.HasCopyBox && ps.HasCopyKey && ps.Shown && ps.Count > 0)
                 into.Add((ps.Node, zg * ps.CopyKeyC, ps.CopyKeyR * zs, zg * ps.CopyBox.GetCenter(), "copies", ps.Def.Bound));
