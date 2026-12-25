@@ -128,4 +128,30 @@ public class Gms2QuestTests
             .Select(n => int.TryParse(n[6..^4], out int id) ? id : 0).Where(id => id != 0 && t.Quest(id) is not { Type: >= 0 and <= 10 }).ToList();
         Assert.That(bad, Is.Empty, "quest files without a creatable quest: " + string.Join(",", bad.Take(5)));
     }
+
+    /// <summary>LoadQuestFile (@0x14042c5b0): with every feature on, exactly the files with an environment of no locale or of the
+    /// client's own are quests. The other regions' files and the ones that write a content name as the locale are not; a file with
+    /// both kinds is one.</summary>
+    [Test]
+    [GameData("gms2")]
+    public void AGms2QuestIsAFileWithAnEnvironmentForThisRegion()
+    {
+        var packs = new PackSet(DataSets.Dir());
+        var t = QuestTable.Load(packs, new[] { "en" }, "NA", _ => true);
+        List<int> missing = [], extra = [];
+        int mixed = 0, named = 0;
+        foreach (var n in packs.List("Xml").Where(n => n.StartsWith("quest/") && n.EndsWith(".xml")))
+        {
+            if (!int.TryParse(n[6..^4], out int id)) continue;
+            var locales = System.Xml.Linq.XDocument.Parse(System.Text.Encoding.UTF8.GetString(packs.Read("Xml", n))).Root.Elements("environment")
+                .Select(e => (string)e.Attribute("locale") ?? "").ToList();
+            bool ours = locales.Any(l => l is "" or "NA");
+            if (ours && locales.Any(l => l is not ("" or "NA"))) mixed++;
+            if (locales.Any(l => l is not ("" or "NA" or "KR" or "CN" or "JP" or "TH" or "TW"))) named++;
+            if (ours != (t.Quest(id) != null)) (ours ? missing : extra).Add(id);
+        }
+        Assert.That((mixed > 0, named > 0), Is.EqualTo((true, true)), "the data has files of both kinds");
+        Assert.That(missing, Is.Empty, "left out: " + string.Join(",", missing.Take(8)));
+        Assert.That(extra, Is.Empty, "not for this region: " + string.Join(",", extra.Take(8)));
+    }
 }
