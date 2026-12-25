@@ -99,7 +99,7 @@ public partial class HudScene
     MovieDialog OpenCommunityPhone(CommunityController c)
     {
         if (!CommunityPhoneChosen || PhoneUi.For(assets, GetWindow(), PhoneCommunityWindow.LayoutWidth) is not { } set) return null;
-        var host = new PhoneCommunityHost(c, new PhoneCommunityWindow(set.Kit(), !Gms2Community()));
+        var host = new PhoneCommunityHost(c, new PhoneCommunityWindow(set.Kit(), !Gms2Community()) { MenuText = hudModel.Tables.PopupMenuName });
         var m = new MovieDialog(assets, c, hudModel, ScreenMode.PixelSize(GetWindow()), native: host);
         m.View?.ShowNative(new Native.PhoneCommunityCanvas(host, assets, set, m.View.ResolveImage, what =>
         {
@@ -156,9 +156,11 @@ public partial class HudScene
     /// <summary>The open friend windows follow the choice of the original windows at once.</summary>
     void ShowCommunityAsChosen()
     {
-        if (CommunityOpen && IsInstanceValid(communityMovie) && (community.Native != null) == (Settings.OriginalInventory || communityArt.Broken))
+        // the phone's windows have their own pictures
+        bool Movie(CommunityArtSlot art) => Settings.OriginalInventory || art.Broken && !CommunityPhoneChosen;
+        if (CommunityOpen && IsInstanceValid(communityMovie) && (community.Native != null) == Movie(communityArt))
             communityMovie = communityMovie.ReplacedBy(() => NewCommunityMovie(community));
-        if (CommunityQueryOpen && IsInstanceValid(communityQueryMovie) && (communityQuery.Native != null) == (Settings.OriginalInventory || communityQueryArt.Broken))
+        if (CommunityQueryOpen && IsInstanceValid(communityQueryMovie) && (communityQuery.Native != null) == Movie(communityQueryArt))
             communityQueryMovie = communityQueryMovie.ReplacedBy(() => NewCommunityQueryMovie(communityQuery));
     }
 }

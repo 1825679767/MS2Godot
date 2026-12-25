@@ -112,6 +112,8 @@ public sealed partial class CommunityCanvas : NativeWindowCanvas
 
     static RowLook Look(NativePictures pics, string symbol, int frame, bool away = false)
     {
+        // a request and the blocked ones have neither notes nor marks
+        bool full = symbol is NearbyRow or FriendRow;
         NativePicture Child(string name, int nested = 0) => pics.Part(symbol, name, (n, _) => n == name, frame, Transform2D.Identity, nested: nested);
         PictureText Text(string name)
         {
@@ -127,9 +129,10 @@ public sealed partial class CommunityCanvas : NativeWindowCanvas
             Under = pics.Part(symbol, "under", Unnamed, frame, Transform2D.Identity, null, int.MinValue, covered),
             Over = pics.Part(symbol, "over", Unnamed, frame, Transform2D.Identity, null, covered + 1, symbol == RequestRow ? RequestInfo : int.MaxValue),
             Panel = symbol == RequestRow ? pics.Part(symbol, "panel", Unnamed, frame, Transform2D.Identity, null, RequestInfo + 1) : null,
-            NoteIcon = Child("m_iconTodayMemo", away ? IconAway : 0), HomeIcon = Child("m_iconAddress", away ? IconAway : 0),
-            New = Child("m_new"), Party = Child("m_iconParty"), Friend = Child("m_iconBuddy"),
-            Name = Text("m_name"), Info = Text("m_charinfo"), TodayMemo = Text("m_todayMemo"), Address = Text("m_address"), State = Text("m_state"),
+            NoteIcon = full ? Child("m_iconTodayMemo", away ? IconAway : 0) : null, HomeIcon = full ? Child("m_iconAddress", away ? IconAway : 0) : null,
+            New = Child("m_new"), Party = full ? Child("m_iconParty") : null, Friend = symbol == NearbyRow ? Child("m_iconBuddy") : null,
+            Name = Text("m_name"), Info = Text("m_charinfo"), TodayMemo = full ? Text("m_todayMemo") : null, Address = full ? Text("m_address") : null,
+            State = symbol == FriendRow ? Text("m_state") : null,
         };
     }
 
@@ -245,6 +248,9 @@ public sealed partial class CommunityCanvas : NativeWindowCanvas
         else addLight.Clear();
     }
 
+    // under the button in its picture
+    const double ButtonShadow = 3;
+
     void DrawAdd(Part p)
     {
         var picture = pics.Get(p.Symbol, p.Frame);
@@ -253,7 +259,7 @@ public sealed partial class CommunityCanvas : NativeWindowCanvas
         addLight.Clear();
         DrawPicture(addLight, picture, at, add: true);
         var label = Named(picture, "textField");
-        DrawText(p.Layer, LargeText ? Beside(label, 0, win.Add.H) : label, assets.Str(p == addBlocked ? "$s_buddy_addban" : "$s_buddy_addbuddy"), at);
+        DrawText(p.Layer, LargeText ? Beside(label, 0, win.Add.H - ButtonShadow) : label, assets.Str(p == addBlocked ? "$s_buddy_addban" : "$s_buddy_addbuddy"), at);
     }
 
     void DrawTabs()
@@ -367,19 +373,23 @@ public sealed partial class CommunityCanvas : NativeWindowCanvas
         }
         DrawPicture(rows, look.Over, at);
         if (!row.Waiting && look.TodayMemo != null) DrawPicture(rows, look.NoteIcon, at);
-        if (!row.Waiting && row.Address.Length > 0) DrawPicture(rows, look.HomeIcon, at);
+        if (!row.Waiting && look.HomeIcon != null && row.Address.Length > 0) DrawPicture(rows, look.HomeIcon, at);
         if (row.New) DrawPicture(rows, look.New, at);
         Line(look.Name, row.Name, at, whole: true);
         Line(look.Info, row.Info, at);
         if (look.Panel != null) DrawPicture(rows, look.Panel, at);
         Line(look.TodayMemo, row.TodayMemo, at);
         Line(look.Address, row.Address, at);
-        Line(look.State, row.State, at);
+        bool marks = win.Model.Tab is CommunityModel.Nearby or CommunityModel.Friends;
+        if (marks) win.PlaceMarks(shown, Wide(look.Name, row.Name), Wide(look.Info, row.Info));
+        if (LargeText && look.State != null)
+            DrawTextWithin(rows, look.State, row.State, at + new Vector2(0, Math.Min(0, (float)win.VisitRect(false).Y - Foot(look.State))),
+                Math.Min(look.State.Rect.Size.X - 4, look.State.Rect.End.X - 2 - (marks ? (float)win.HeadEnd(shown, row) + 4 : 0)));
+        else Line(look.State, row.State, at);
         switch (win.Model.Tab)
         {
             case CommunityModel.Nearby or CommunityModel.Friends:
-                win.PlaceMarks(shown, Wide(look.Name, row.Name), Wide(look.Info, row.Info));
-                if (win.ShowsFriend(row)) Mark(look, "m_iconBuddy", look.Friend, at + At(win.FriendRect(shown)));
+                if (look.Friend != null && win.ShowsFriend(row)) Mark(look, "m_iconBuddy", look.Friend, at + At(win.FriendRect(shown)));
                 if (row.Party) Mark(look, "m_iconParty", look.Party, at + At(win.PartyRect(shown)));
                 if (!row.Waiting) DrawTrophy(row, look.Away, at + At(win.TrophyRect(shown)));
                 if (win.Model.CanVisit(index)) Button(CommunityPart.Visit, index, win.VisitRect(row.Waiting), "$s_buddy_homevisit", at, true);
@@ -405,8 +415,20 @@ public sealed partial class CommunityCanvas : NativeWindowCanvas
         if (t != null) DrawText(rows, t, s, at, whole: whole, full: true);
     }
 
-    /// <summary>How far a line goes, for what stands behind it.</summary>
-    double Wide(PictureText t, string s) => t == null ? 0 : FieldWidth(t, s);
+    /// <summary>Where a line of this field ends below, with the feet of its letters: a larger one would reach into the button under it.</summary>
+    float Foot(PictureText t)
+    {
+        var style = StyleOf(t);
+        return TextPainter.TextRect(t.Rect, t.Scale).Position.Y + assets.LineRatios(style.FontClass).Height * style.Size * t.Scale.Y;
+    }
+
+    /// <summary>How far a line goes, for what stands behind it. A larger text without room in its field is written smaller.</summary>
+    double Wide(PictureText t, string s)
+    {
+        if (t == null) return 0;
+        float full = TextWidth(t, s), drawn = DrawnWidth(t, s);
+        return drawn < full ? FieldWidth(t, s) * drawn / full : FieldWidth(t, s);
+    }
 
     /// <summary>A mark of the row's symbol at another place than the symbol has it.</summary>
     void Mark(RowLook look, string name, NativePicture mark, Vector2 at) =>

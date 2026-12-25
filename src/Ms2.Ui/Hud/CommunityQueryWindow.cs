@@ -54,7 +54,8 @@ public sealed class CommunityQueryWindow : IDrawnWindow
 
     public CommunityQueryWindow(bool homeBlocks) => Model = new(homeBlocks)
     {
-        Size = () => (Width, Height + Extra),
+        // the stage it is centred on takes the rim of the original's picture with it
+        Size = () => (Width + 3, Height + 2 + Extra),
         Changed = MarkAll,
     };
 

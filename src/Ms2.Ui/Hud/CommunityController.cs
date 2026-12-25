@@ -49,8 +49,9 @@ public sealed class CommunityController : UiController, IMessageBoxListener
         if (Native == null) return base.AlignEntity(stageW, stageH);
         if (CoversStage) { SetPositionInt(0, 0); return true; }
         var (w, h) = Native.CentredSize;
+        // higher than the screen, as our interface size can make it: the title bar with the close button stays in reach
         Host.Set(Host.Entity, "x", (stageW - w) / 2);
-        Host.Set(Host.Entity, "y", (stageH - h) / 2);
+        Host.Set(Host.Entity, "y", Math.Max(0, (stageH - h) / 2));
         return true;
     }
 
@@ -583,19 +584,23 @@ public sealed class CommunityController : UiController, IMessageBoxListener
         if (Native != null) Native.SetMemo(MailTexts.IdText(id), memo); else Host.Invoke(Host.Entity, "updateBanMemo", MailTexts.IdText(id), memo);
     }
 
-    /// <summary>FUN_1418d71d0 and AddBuddyRow (@0x1418d7000): an online friend on tab 1 counts.</summary>
+    /// <summary>FUN_1418d71d0 and AddBuddyRow (@0x1418d7000): an online friend on tab 1 counts. Every added or removed row
+    /// writes the count text again: the client's keeps the old number after some (a blocked friend, a request the other
+    /// side took back) until the tab is opened again.</summary>
     void AddRow(int t, long id)
     {
         if (Book.FindById(id) is not { } b) return;
         var row = BuddyRow(b, t);
-        if (tab == 1 && b.IsFriend && b.Online) { online++; dirty = true; }
+        if (tab == 1 && b.IsFriend && b.Online) online++;
+        dirty = true;
         ShowAdded(row);
     }
 
     /// <summary>RemoveBuddyRow (@0x1418d7240): an online friend on tab 1 leaves the count.</summary>
     void RemoveBuddyRow(long id)
     {
-        if (tab == 1 && Book.FindById(id) is { IsFriend: true, Online: true }) { online--; dirty = true; }
+        if (tab == 1 && Book.FindById(id) is { IsFriend: true, Online: true }) online--;
+        dirty = true;
         ShowRemoved(id);
     }
 

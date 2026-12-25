@@ -1,0 +1,169 @@
+using Ms2.Formats.World;
+using Ms2.Net.Packets;
+using Ms2.Net.Wire;
+using Ms2.Ui.Hud;
+using NUnit.Framework;
+
+namespace Ms2.Ui.Tests;
+
+/// <summary>The drawn window that asks for a name and a line of text: every answer the player gives it, and every answer of the
+/// server, does its work once.</summary>
+[NonParallelizable]
+public class CommunityQuestionTests
+{
+    sealed class Run
+    {
+        public readonly BuddyBook Book = new() { Common = id => $"#{id:x}" };
+        public readonly List<IOutPacket> Sent = [];
+        public readonly List<string> Notices = [];
+        public readonly List<MessageBoxData> Boxes = [];
+        public readonly CommunityQueryController C;
+        public readonly CommunityQueryWindowHost N;
+        public CommunityQueryModel Asked => N.Window.Model;
+
+        public Run()
+        {
+            Book.Apply(new BuddyMessage(1)
+            {
+                Entries = [new BuddyInfo { Id = 2, CharacterId = 102, Name = "Bo", Memo = "old" }, new BuddyInfo { Id = 3, CharacterId = 103, Name = "Cy", Blocked = true, Memo = "spam" }],
+            });
+            C = new CommunityQueryController(Book) { Common = id => $"#{id:x}", Checker = new(_ => null), SelfName = () => "Me", Send = Sent.Add, ShowBox = Boxes.Add, NextBox = () => { } };
+            C.SystemNotice += Notices.Add;
+            N = new CommunityQueryWindowHost(C, true);
+            (N.Player.StageW, N.Player.StageH) = (1280, 720);
+            N.Player.Translate = k => k.TrimStart('$');
+        }
+
+        public Run Open(int mode, string name = "", string id = "")
+        {
+            C.OnQuery(0, mode, name, id);
+            var h = new UiHost(N.Player, C, new UiModel(null));
+            Assert.That(h.Load(), Is.True);
+            for (int i = 0; i < 60 && N.Running; i++) N.Advance(0.05);
+            Assert.That(N.Player.RT.Errors, Is.Empty);
+            return this;
+        }
+
+        /// <summary>The window's closing motion runs to its end.</summary>
+        public bool Gone()
+        {
+            for (int i = 0; i < 60 && !C.IsClosed; i++) { N.Advance(0.05); N.Player.Tick(); }
+            return C.IsClosed;
+        }
+
+        public void Answer(byte protocol, int result, string name = "") => C.OnPacket(new BuddyMessage(protocol) { Result = result, Name = name });
+    }
+
+    [Test]
+    public void ARequestGoesOutOnceUntilItIsAnswered([Values] bool enter)
+    {
+        var r = new Run().Open(1);
+        (r.Asked.Name, r.Asked.Memo) = ("Eve", " hi ");
+        void Ok() { if (enter) r.C.OnKey(true, false); else r.Asked.Ok(); }
+        Ok(); Ok(); Ok();
+        Assert.That(r.Sent, Is.EqualTo(new IOutPacket[] { BuddyRequest.Invite("Eve", "hi") }));
+        Assert.That(r.Asked.Waiting, Is.True);
+        r.Answer(2, 0);
+        Assert.That((r.Gone(), r.Notices.Count), Is.EqualTo((true, 0)), "an accepted request closes the window");
+        r.Answer(2, 0);
+        Assert.That((r.Sent.Count, r.Notices.Count), Is.EqualTo((1, 0)), "the same answer again does nothing");
+    }
+
+    [Test]
+    public void ARefusedRequestSaysWhyOnceAndCanBeSentAgain()
+    {
+        var r = new Run().Open(1);
+        (r.Asked.Name, r.Asked.Memo) = ("Eve", "hi");
+        r.Asked.Ok();
+        r.Answer(2, 1);
+        Assert.That(r.Notices, Is.EqualTo(new[] { "#614" }));
+        Assert.That((r.C.IsClosed, r.Asked.Waiting, r.Asked.Name, r.Asked.Memo), Is.EqualTo((false, false, "Eve", "hi")), "what was typed stays");
+        r.Asked.Name = "Fay";
+        r.Asked.Ok();
+        Assert.That(r.Sent, Is.EqualTo(new IOutPacket[] { BuddyRequest.Invite("Eve", "hi"), BuddyRequest.Invite("Fay", "hi") }));
+    }
+
+    [Test]
+    public void ARequestNobodyAnswersFreesTheButtonAgain()
+    {
+        var r = new Run().Open(1);
+        r.Asked.Name = "Eve";
+        r.Asked.Ok();
+        r.Asked.Advance(CommunityQueryModel.AnswerSeconds - 0.1);
+        r.Asked.Ok();
+        Assert.That((r.Asked.Waiting, r.Sent.Count), Is.EqualTo((true, 1)));
+        r.Asked.Advance(0.2);
+        r.Asked.Ok();
+        Assert.That(r.Sent, Has.Count.EqualTo(2));
+    }
+
+    [Test]
+    public void AnAnswerAfterTheWindowWasClosedStillSaysWhatWentWrong()
+    {
+        var r = new Run().Open(1);
+        r.Asked.Name = "Eve";
+        r.Asked.Ok();
+        r.Asked.Cancel();
+        Assert.That(r.Gone(), Is.True);
+        r.Answer(2, 1);
+        Assert.That((r.Gone(), r.Sent.Count), Is.EqualTo((true, 1)));
+        Assert.That(r.Notices, Is.EqualTo(new[] { "#614" }));
+    }
+
+    [Test]
+    public void ARefusedNameSendsNothingAndLeavesTheButtonFree()
+    {
+        var r = new Run().Open(1);
+        foreach (string name in new[] { "", "me", "Bo" })
+        {
+            r.Asked.Name = name;
+            r.Asked.Ok();
+            Assert.That((r.Asked.Waiting, r.C.IsClosed), Is.EqualTo((false, false)), name);
+        }
+        Assert.That((r.Sent.Count, r.Notices.Count), Is.EqualTo((0, 3)));
+    }
+
+    /// <summary>The box after OK: 0 is its yes.</summary>
+    [Test]
+    public void ABlockGoesOutOnlyWithYes([Values(0, 1)] int answer)
+    {
+        var r = new Run().Open(2, "Eve");
+        Assert.That(r.Asked.NameTyped, Is.False);
+        r.Asked.Memo = "rude";
+        r.Asked.Ok();
+        Assert.That((r.Boxes.Single().Extra, r.Sent.Count), Is.EqualTo(("banBuddy", 0)));
+        r.C.OnMessageBox(null, answer, "banBuddy");
+        Assert.That(r.Sent, Is.EqualTo(answer == 0 ? new IOutPacket[] { BuddyRequest.Block(0, "Eve", "rude") } : []));
+        Assert.That((r.Asked.Waiting, r.C.IsClosed), Is.EqualTo((answer == 0, false)));
+        r.Asked.Cancel();
+        Assert.That((r.Gone(), r.Sent.Count), Is.EqualTo((true, answer == 0 ? 1 : 0)));
+    }
+
+    [Test]
+    public void ANoteIsSentOnceAndCancelSendsNothing()
+    {
+        var r = new Run().Open(4, "Cy", "3");
+        Assert.That((r.Asked.Name, r.Asked.Memo, r.Asked.Question), Is.EqualTo(("Cy", "spam", CommunityQuestion.EditNote)));
+        r.Asked.Memo = "seller";
+        r.Asked.Ok(); r.Asked.Ok();
+        Assert.That(r.Sent, Is.EqualTo(new IOutPacket[] { BuddyRequest.EditMemo(3, "Cy", "seller") }));
+        r = new Run().Open(4, "Cy", "3");
+        r.Asked.Memo = "seller";
+        r.Asked.Cancel();
+        Assert.That((r.Gone(), r.Sent.Count), Is.EqualTo((true, 0)));
+    }
+
+    [Test]
+    public void NothingIsSentWhileTheWindowFadesOut([Values] bool enter)
+    {
+        var r = new Run().Open(1);
+        r.Asked.Name = "Eve";
+        r.Asked.Cancel();
+        if (enter) r.C.OnKey(true, false); else r.Asked.Ok();
+        Assert.That((r.Gone(), r.Sent.Count, r.Notices.Count), Is.EqualTo((true, 0, 0)));
+        r.Open(1);
+        (r.Asked.Name, r.Asked.Memo) = ("Eve", "hi");
+        r.Asked.Ok();
+        Assert.That(r.Sent, Is.EqualTo(new IOutPacket[] { BuddyRequest.Invite("Eve", "hi") }), "opened again it sends");
+    }
+}

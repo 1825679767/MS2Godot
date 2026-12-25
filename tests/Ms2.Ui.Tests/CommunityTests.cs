@@ -335,6 +335,41 @@ public class CommunityTests
         Assert.That(c.Online, Is.EqualTo(1));
     }
 
+    static IEnumerable<TestCaseData> CountCases()
+    {
+        foreach (bool native in new[] { true, false })
+        {
+            TestCaseData C(string name, int tab, BuddyMessage m, string before, string after) =>
+                new TestCaseData(native, tab, m, before, after).SetName($"TheCountFollowsTheRows({name}, {(native ? "native" : "movie")})");
+            yield return C("a friend blocked", 1, new BuddyMessage(5) { Id = 1 }, "1/3", "0/2");
+            yield return C("a friend deleted", 1, new BuddyMessage(7) { Id = 2 }, "1/3", "1/2");
+            yield return C("an own request taken back", 1, new BuddyMessage(17) { Id = 5 }, "1/3", "1/2");
+            yield return C("the other side took its request back", 2, new BuddyMessage(7) { Id = 3 }, "1", "0");
+            yield return C("a request in", 2, new BuddyMessage(9) { Entries = new[] { B(6, "Fay", received: true) } }, "1", "2");
+            yield return C("a player blocked", 3, new BuddyMessage(5) { Id = 1 }, "1", "2");
+            yield return C("a player unblocked", 3, new BuddyMessage(6) { Id = 4 }, "1", "0");
+        }
+    }
+
+    /// <summary>The count beside the list is the number of its rows after every change, on the movie and on the native window.
+    /// (The client's own text keeps the old number after some of these.)</summary>
+    [TestCaseSource(nameof(CountCases))]
+    [GameData]
+    public void TheCountFollowsTheRows(bool native, int tab, BuddyMessage m, string before, string after)
+    {
+        var book = Book(B(1, "Ann", online: true), B(2, "Bo"), B(3, "Cy", received: true), B(4, "Dee", blocked: true), B(5, "Eve", waiting: true));
+        var (h, c) = Load(new CommunityController(book) { Common = id => id switch { 0x60f or 0x610 => "{0}", 0x612 => "{0}/{1}", _ => Text(id) }, ShowBox = _ => { } });
+        string shown = "";
+        h.Invoked += (_, method, args) => { if (method == "setOnline") shown = args[0]?.ToString(); };
+        var model = native ? new CommunityModel(true) : null;
+        if (native) c.Native = model;
+        string Count() { c.Process(); return native ? model.Count : shown; }
+        c.ChangeTab(tab);
+        Assert.That(Count(), Is.EqualTo(before));
+        book.Apply(m);
+        Assert.That(Count(), Is.EqualTo(after));
+    }
+
     /// <summary>vfunc_ugc_1 (uibuddyeventlistener.cpp:706): a picture that arrives is written to the player's row on tab 0;
     /// the HUD hands every arrived picture to the open list.</summary>
     [Test]

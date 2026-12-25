@@ -388,7 +388,7 @@ public partial class HudScene
             var live = Ms2Godot.Net.LiveSession.Instance;
             var c = new PopupMenuController
             {
-                Party = partyBook,
+                Party = partyBook ?? new(),                 // offline there is none
                 SelfCharacterId = live?.CharacterId ?? PartyFixture.SelfCharacterId,
                 // FUN_141028be0(id, picture, 1): a picture not downloaded yet, or none, gives the default image
                 ProfileImagePath = (id, picture) => Ms2Godot.Net.ProfileImageService.Images.Path(id, picture, true),

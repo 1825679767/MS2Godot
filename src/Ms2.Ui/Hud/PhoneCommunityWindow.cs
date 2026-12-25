@@ -1,3 +1,4 @@
+using System.Linq;
 using Ms2.Ui.Phone;
 
 namespace Ms2.Ui.Hud;
@@ -15,10 +16,13 @@ public sealed class PhoneCommunityWindow : PhoneWindow
 
     // ---- the client's pictures
 
-    const string Row = "uicommunitydialog#community_renderer_buddy/";
-    const string PartySign = Row + "m_iconParty", FriendSign = Row + "m_iconBuddy";
+    const string Movie = "uicommunitydialog#", TabIcon = Movie + "community_tab_icon_";
+    const string PartySign = Movie + "icon_party", FriendSign = Movie + "icon_buddy";
+    static readonly string[] TabIcons = { TabIcon + "player", TabIcon + "buddy", TabIcon + "recv", TabIcon + "ban", TabIcon + "homeblock" };
     /// <summary>All pictures the window shows, to be made before it opens.</summary>
-    public static readonly string[] Pictures = { PartySign, FriendSign };
+    public static readonly string[] Pictures = TabIcons.Append(PartySign).Append(FriendSign).ToArray();
+    /// <summary>The picture that only data sets with the tab for blocked houses have.</summary>
+    public static readonly string HomePicture = TabIcons[^1];
 
     static readonly string[] TabKeys = { "$s_buddy_tab_player", "$s_buddy_tab_list", "$s_buddy_tab_recvlist", "$s_buddy_tab_banlist", "$s_buddy_tab_homeblocklist" };
     static readonly string[] EmptyKeys = { null, "$s_buddy_empty_buddy", "$s_buddy_empty_recv", "$s_buddy_empty_ban", "$s_buddy_empty_homeblock" };
@@ -28,6 +32,8 @@ public sealed class PhoneCommunityWindow : PhoneWindow
     public Func<string, string> Translate = static key => key;
     string T(string key) => Translate(key);
     string Own(string name) => T(OwnKey + name);
+    /// <summary>The player menu's text for one of its items (<see cref="PopupMenuController"/>), which the buttons here share.</summary>
+    public Func<int, string> MenuText = static id => "#" + id.ToString("x", System.Globalization.CultureInfo.InvariantCulture);
 
     public CommunityModel Model { get; }
     readonly PhoneArea detail, list, tabs;
@@ -66,7 +72,7 @@ public sealed class PhoneCommunityWindow : PhoneWindow
 
     public void Start()
     {
-        SetTitle(T("$s_buddy_title"), null);
+        SetTitle(T("$s_buddy_title"), TabIcons[1]);
         MarkAll();
     }
 
@@ -115,7 +121,7 @@ public sealed class PhoneCommunityWindow : PhoneWindow
         for (int i = 0; i < cells.Length; i++)
         {
             int tab = i;
-            cells[i] = new PhoneKit.Cell("tab " + i, T(TabKeys[i]), () => Model.PickTab(tab));
+            cells[i] = new PhoneKit.Cell("tab " + i, T(TabKeys[i]), () => Model.PickTab(tab), Icon: TabIcons[i]);
         }
         var view = tabs.Box.Less(M.S(3));
         Kit.Column(tabs, "tabs", view, (view.H + M.RowGap) / cells.Length, cells, Model.Tab);
@@ -196,10 +202,10 @@ public sealed class PhoneCommunityWindow : PhoneWindow
         int room = foot.W - 2 * M.Gap;
         if (Model.CanAdd)
         {
-            int wide = Math.Min(M.S(560), foot.W / 2);
-            list.Parts.Add(Kit.Button("add", new PhoneRect(foot.Right - wide, foot.Y, wide, foot.H),
-                T(Model.AddsBlocked ? "$s_buddy_addban" : "$s_buddy_addbuddy"), Model.AskPerson));
-            room -= wide + M.Gap;
+            int wide = Math.Min(M.S(620), foot.W / 2), left = foot.X + (foot.W - wide) / 2;
+            list.Parts.Add(Kit.Button("add", new PhoneRect(left, foot.Y, wide, foot.H),
+                T(Model.AddsBlocked ? "$s_buddy_addban" : "$s_buddy_addbuddy"), Model.AskPerson, size: M.Big));
+            room = left - foot.X - 2 * M.Gap;
         }
         if (PhoneMarkup.Text(Model.Count) is { Length: > 0 } count)
             list.Parts.Add(Kit.Text("count", count, M.S(44), White, foot.X + M.Gap, foot.Y + foot.H / 2, PhoneAlign.Left, room));
@@ -286,11 +292,11 @@ public sealed class PhoneCommunityWindow : PhoneWindow
         int at = Chosen;
         if (at < 0)
         {
-            if (Model.RowCount > 0) Lines(detail.Parts, "choose", Own("choose"), M.S(46), Soft, content.X, content.Y + M.Gap, content.W);
+            if (Model.RowCount > 0) Lines(detail.Parts, "choose", Own("choose"), M.S(46), Soft, content.X + M.Gap, content.Y + M.Gap, content.W - 2 * M.Gap);
             return;
         }
         var row = Model.Rows[at];
-        int face = M.S(232), x = content.X + face + 2 * M.Gap, room = content.Right - x, middle = content.Y + face / 2;
+        int face = M.S(232), x = content.X + face + 2 * M.Gap, room = content.Right - M.Gap - x, middle = content.Y + face / 2;
         var head = new PhonePart { Name = "face", Kind = PhoneKind.Picture, Key = row.Id, Box = new PhoneRect(content.X, content.Y, face, face) };
         Face(head, row, head.Box);
         detail.Parts.Add(head);
@@ -310,9 +316,9 @@ public sealed class PhoneCommunityWindow : PhoneWindow
         }
 
         // what there is to read about the player, between the head and the buttons
-        l.View = new PhoneRect(content.X, top, content.W, Math.Max(1, bottom - top));
+        l.View = new PhoneRect(content.X + M.Gap, top, content.W - 2 * M.Gap, Math.Max(1, bottom - top));
         l.Rim = M.Rim;
-        int y = 0, wide = content.W - M.Gap;
+        int y = 0, wide = l.View.W;
         void Say(string name, string text, uint color)
         {
             if (string.IsNullOrEmpty(text = PhoneMarkup.Text(text))) return;
@@ -371,7 +377,7 @@ public sealed class PhoneCommunityWindow : PhoneWindow
             ],
             CommunityModel.Blocked or CommunityModel.HomeBlocked =>
             [
-                [new("note", Own("note"), () => Model.EditMemo(id, false), Key: id)],
+                [new("note", MenuText(Model.Tab == CommunityModel.HomeBlocked ? PopupMenuController.HomeBlockMemo : PopupMenuController.EditBlockReason), () => Model.EditMemo(id, false), Key: id)],
                 [more],
             ],
             _ when row.Waiting =>
@@ -381,7 +387,7 @@ public sealed class PhoneCommunityWindow : PhoneWindow
             ],
             _ =>
             [
-                [new("whisper", Own("whisper"), () => Model.Whisper(At()), Model.CanWhisper(At()) ? null : PhoneMarkup.Text(row.State), Look: PhoneLook.Yellow, Key: id)],
+                [new("whisper", MenuText(PopupMenuController.Whisper), () => Model.Whisper(At()), Model.CanWhisper(At()) ? null : PhoneMarkup.Text(row.State), Look: PhoneLook.Yellow, Key: id)],
                 [
                     new("visit", T("$s_buddy_homevisit"), () => Model.Visit(At()), Model.CanVisit(At()) ? null : "", Key: id),
                     more,

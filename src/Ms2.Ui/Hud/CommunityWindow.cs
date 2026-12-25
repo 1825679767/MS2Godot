@@ -93,6 +93,9 @@ public sealed class CommunityWindow : IDrawnWindow
     public ChatRect TrophyRect(int row) => new(InfoLeft + ends[row].Info + TrophyGap, 36, 60, 24);
     public ChatRect FriendRect(int row) => new(NameLeft + ends[row].Name + MarkGap, 8, IconWidth, IconHeight);
     public ChatRect PartyRect(int row) => FriendRect(row) with { X = FriendRect(row).X + (Marked(row) ? IconWidth + MarkStep : 0) };
+    /// <summary>Where a row's name with its marks ends.</summary>
+    public double HeadEnd(int shown, CommunityRow row) =>
+        row.Party ? PartyRect(shown).Right : ShowsFriend(row) ? FriendRect(shown).Right : NameLeft + ends[shown].Name;
     const double IconWidth = 23, IconHeight = 25, NameLeft = 116, InfoLeft = 118, TrophyGap = 6, MarkGap = 7, MarkStep = 2;
     readonly (double Name, double Info)[] ends = new (double, double)[ShownRows];
     bool Marked(int row) => Scroll.First + row < Model.RowCount && ShowsFriend(Model.Rows[Scroll.First + row]);

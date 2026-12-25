@@ -42,8 +42,10 @@ public sealed class CommunityQueryController : ModalDialogController, IMessageBo
         if (Native == null) return base.AlignEntity(stageW, stageH);
         if (CoversStage) { SetPositionInt(0, 0); return true; }
         var (w, h) = Native.CentredSize;
-        Host.Set(Host.Entity, "x", (stageW - w) / 2);
-        Host.Set(Host.Entity, "y", (stageH - h) / 2);
+        // higher than the screen, as our interface size can make it: the title bar with the close button stays in reach
+        // the original's window always stands on a whole number, a half goes up
+        Host.Set(Host.Entity, "x", Math.Floor((stageW - w) / 2 + 0.5));
+        Host.Set(Host.Entity, "y", Math.Max(0, Math.Floor((stageH - h) / 2 + 0.5)));
         return true;
     }
 
@@ -254,6 +256,7 @@ public sealed class CommunityQueryController : ModalDialogController, IMessageBo
         if (string.Equals(callback, "OnOk", StringComparison.OrdinalIgnoreCase))
         {
             if (args is not { Length: > 0 }) return false;
+            if (Native != null && CloseAsked) return true;     // OK or Enter while the window fades out sends nothing
             int m = Rt.ToInt32(args[0]);
             if (IsGms2() && m >= Gms2BlockMemoMode) m = m == Gms2BlockMemoMode ? BlockMemoMode : 0;   // above 3 the GMS2 dialog closes
             name = args.Length > 1 ? Rt.ToString(args[1]) ?? "" : "";
