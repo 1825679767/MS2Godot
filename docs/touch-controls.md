@@ -225,6 +225,10 @@ screen already keeps its words until it is drawn anew.
   so the words are ours. The data and the tables read from it are never changed: a table hands out the swapped text.
 - A text keeps the client's words whole when a finger cannot do what it asks for: Shift with a click, the pad's mouse
   mode. So does a sentence that names a key ("Press the Z key"). A loading tip of either kind gives way to another tip.
+- The guides' own sentences and key caps do change (`TouchWords.Guide.cs`): a key's cap becomes the touch button with the action's
+  name from the key settings, the arrow keys become the stick (the arrows stay drawn), Esc becomes the window's X or the back
+  key, Tab a tap on the minimap. A guide keeps its key where a finger has no fixed button: a quickslot by its number, the pad's
+  mouse mode. `GuideTouchWordsTests` draws every guide text with a key and looks at its caps.
 - `TouchWordsTests` goes through every text of both data sets in every language: none may be half changed, lose a colour or a
   mark, or name the mouse in a way the rules do not know. A new wording fails there; it gets a rule in `Swaps`.
 

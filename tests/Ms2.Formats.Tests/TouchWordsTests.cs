@@ -55,6 +55,50 @@ public class TouchWordsTests
     [TestCase("\uC7A5\uCC29 \uB2E8\uCD95\uD0A4\uC640 \uD568\uAED8 \uC6B0\uD074\uB9AD\uD558\uBA74")]
     public void OtherTextsStay(string text) => Assert.That(TouchWords.Swapped(text), Is.SameAs(text));
 
+    /// <summary>A guide's sentence names the touch button or the stick in place of the key; the caps show the action's own name.</summary>
+    [TestCase("While moving, press the [[keyAction:jump]] button to jump forward", "While moving, press the [[keyText:<jump>]] button to jump forward")]
+    [TestCase("Press the [[keyAction:get]] key to pick up the $item:30000439$", "Press the [[keyText:<get>]] button to pick up the $item:30000439$")]
+    [TestCase("Press 2 directional keys at the same time to move diagonally.", "Push the stick between two directions to move diagonally.")]
+    [TestCase("Use your directional keys [[keyAction:moveUp]][[keyAction:moveLeft]][[keyAction:moveDown]][[keyAction:moveRight]] to move where the arrow is pointing.", "Use the stick [[keyText:Up]][[keyText:Left]][[keyText:Down]][[keyText:Right]] to move where the arrow is pointing.")]
+    [TestCase("Press the [[keyAction:moveUp]] key to climb the ladder.", "Push the stick [[keyText:Up]] to climb the ladder.")]
+    [TestCase("Press [[keyAction:install]] or Furnish to switch to Build Mode", "Press Furnish to switch to Build Mode")]
+    [TestCase("Press the [[keyText:Esc]] key and close the portrait camera window.", "Press the [[keyText:X]] button and close the portrait camera window.")]
+    [TestCase("Bewege dich mithilfe der Richtungstasten [[keyAction:moveUp]][[keyAction:moveLeft]][[keyAction:moveDown]][[keyAction:moveRight]] vor dem Schrank.", "Bewege dich mit dem Stick [[keyText:Up]][[keyText:Left]][[keyText:Down]][[keyText:Right]] vor dem Schrank.")]
+    [TestCase("Drücke beim Bewegen [[keyAction:jump]], um zu springen.", "Drücke beim Bewegen [[keyText:<jump>]], um zu springen.")]
+    [TestCase("Use [[keyAction:moveUp]][[keyAction:moveLeft]][[keyAction:moveDown]][[keyAction:moveRight]] para se mover", "Use o analógico [[keyText:Up]][[keyText:Left]][[keyText:Down]][[keyText:Right]] para se mover")]
+    [TestCase("方向キー [[keyAction:moveUp]][[keyAction:moveLeft]][[keyAction:moveDown]][[keyAction:moveRight]] を使って矢印方向に移動する", "スティック[[keyText:Up]][[keyText:Left]][[keyText:Down]][[keyText:Right]] を使って矢印方向に移動する")]
+    [TestCase("按方向键[[keyAction:moveUp]][[keyAction:moveLeft]][[keyAction:moveDown]][[keyAction:moveRight]]移动到箭头所指位置", "使用摇杆[[keyText:Up]][[keyText:Left]][[keyText:Down]][[keyText:Right]]移动到箭头所指位置")]
+    [TestCase("\uBC29\uD5A5\uD0A4 [[keyAction:moveUp]][[keyAction:moveLeft]][[keyAction:moveDown]][[keyAction:moveRight]] \uC774\uC6A9\uD574 \uD654\uC0B4\uD45C\uAC00 \uAC00\uB9AC\uD0A4\uB294 \uACF3\uC73C\uB85C \uC774\uB3D9\uD558\uAE30", "\uC2A4\uD2F1 [[keyText:Up]][[keyText:Left]][[keyText:Down]][[keyText:Right]] \uC774\uC6A9\uD574 \uD654\uC0B4\uD45C\uAC00 \uAC00\uB9AC\uD0A4\uB294 \uACF3\uC73C\uB85C \uC774\uB3D9\uD558\uAE30")]
+    [TestCase("[[keyAction:moveUp]]\uD0A4\uB97C \uB20C\uB7EC \uC0AC\uB2E4\uB9AC \uC62C\uB77C\uAC00\uAE30", "\uC2A4\uD2F1\uC744 [[keyText:Up]] \uCABD\uC73C\uB85C \uBC00\uC5B4 \uC0AC\uB2E4\uB9AC \uC62C\uB77C\uAC00\uAE30")]
+    public void AGuidesSentenceNamesTheButton(string text, string want) => Assert.That(TouchWords.GuideSwapped(text, name => "<" + name + ">"), Is.EqualTo(want));
+
+    /// <summary>A sentence with a key no finger has, a pad's sentence, the key to a door, and an action the key settings have no
+    /// name for: the same string, never half changed.</summary>
+    [TestCase("When you're in danger, press the [[keyAction:actionSlot9]] key to use your item.")]
+    [TestCase("After pressing the [[keyAction:gamePadMouseMode]] button and switching to mouse mode, use the right joystick to equip your weapon")]
+    [TestCase("Press [[keyAction:jump]], then [[keyAction:actionSlot1]].")]
+    [TestCase("Find the key to the suite.")]
+    [TestCase("[[icon:questaccept]]Go through the [[icon:portal_arrow]] portal")]
+    [TestCase("")]
+    public void OtherGuideTextsStay(string text) => Assert.That(TouchWords.GuideSwapped(text, name => "<" + name + ">"), Is.SameAs(text));
+
+    [Test]
+    public void AnActionWithoutANameKeepsItsKey()
+    {
+        const string text = "Hop with the [[keyAction:jump]] key.";
+        Assert.That(TouchWords.GuideSwapped(text, _ => ""), Is.SameAs(text));
+        Assert.That(TouchWords.GuideSwapped(text, name => "<" + name + ">"), Is.EqualTo("Hop with the [[keyText:<jump>]] button."));
+    }
+
+    /// <summary>The caps have the names of the key settings' language: after a change of it a known sentence is made again.</summary>
+    [Test]
+    public void AGuidesCapsFollowTheLanguage()
+    {
+        const string text = "Press the [[keyAction:jump]] button to hop";
+        Assert.That(TouchWords.GuideSwapped(text, name => "a " + name), Does.Contain("[[keyText:a jump]]"));
+        Assert.That(TouchWords.GuideSwapped(text, name => "b " + name), Does.Contain("[[keyText:b jump]]"));
+    }
+
     [TestCase("$s_tooltip_minimap_worldmap", "<FONT size='15' >World Map [M]</FONT>\\nView it.", "<FONT size='15' >World Map</FONT>\\nView it.")]
     [TestCase("s_accept", "Accept\\n($key:57$)|Decline\\n($key:1$)", "Accept|Decline")]
     [TestCase("s_quit", "Quit:$key:1$", "Quit")]
@@ -187,6 +231,17 @@ public class TouchWordsSwitchTests
         Assert.That(TouchWords.Shown(text), Is.EqualTo("Touch and hold to open."));
         TouchWords.On = false;
         Assert.That(TouchWords.Shown(text), Is.SameAs(text));
+    }
+
+    [Test]
+    public void AGuidesSentenceOnlyWhileAFingerWasLast()
+    {
+        const string text = "Press the [[keyAction:jump]] key to jump.";
+        Assert.That(TouchWords.GuideShown(text, _ => "Jump"), Is.SameAs(text));
+        TouchWords.On = true;
+        Assert.That(TouchWords.GuideShown(text, _ => "Jump"), Is.EqualTo("Press the [[keyText:Jump]] button to jump."));
+        TouchWords.On = false;
+        Assert.That(TouchWords.GuideShown(text, _ => "Jump"), Is.SameAs(text));
     }
 
     [Test]

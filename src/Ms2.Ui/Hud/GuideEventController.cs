@@ -325,10 +325,34 @@ public sealed class GuideEventController : UiController, IGuideEventPane
         if (IsTextTipShowing) tipQueue.Enqueue((entityId, textId));
         else
         {
-            Host.Invoke(Host.Entity, "showTextTip", GetGuideText((uint)textId));
+            Host.Invoke(Host.Entity, "showTextTip", TipText(GetGuideText((uint)textId)));
             tip = entityId;
             SystemSound?.Invoke(TextTipSound);
         }
+    }
+
+    /// <summary>A tip is one plain field: the client hands it a key's tag as it is and the player reads "[[keyAction:totalAction]]"
+    /// (text 2900 of the newest global data). Here the key's name stands in brackets, like the other keys of that text.</summary>
+    string TipText(string text)
+    {
+        if (!text.Contains("[[", StringComparison.Ordinal)) return text;
+        var o = new System.Text.StringBuilder(text.Length);
+        while (text.Length > 0)
+        {
+            var part = NextPart(ref text, out bool special);
+            int colon = special ? part.IndexOf(':') : -1;
+            string name = colon < 0 ? "" : part[..colon], value = colon < 0 ? "" : part[(colon + 1)..];
+            string key = name switch
+            {
+                "keyText" => value,
+                "keyAction" or "keyActionSub" => KeyOfTag(name, value, summary: false, gamepad: false),
+                _ => "",
+            };
+            if (!special) o.Append(part);
+            else if (string.IsNullOrEmpty(key)) o.Append("[[").Append(part).Append("]]");
+            else o.Append('[').Append(key).Append(']');
+        }
+        return o.ToString();
     }
 
     /// <summary>AdvanceTextTip (@0x14195b600): the next queued tip, or the showing one closes.</summary>
@@ -749,13 +773,16 @@ public sealed class GuideEventController : UiController, IGuideEventPane
 
     // ---- the texts -------------------------------------------------------------------------------------------------
 
-    /// <summary>GetGuideText (@0x14195c010): the id's text with the value words replaced; "" without it.</summary>
+    /// <summary>GetGuideText (@0x14195c010): the id's text with the value words replaced; "" without it. After a finger the
+    /// sentence names the touch button or the stick where it named a key (TouchWords.GuideShown).</summary>
     public string GetGuideText(uint id)
     {
         var text = Strings?.Text(id) ?? "";
         if (text.Length == 0) return text;
-        return Model.Tables.ReservedWords.ReplaceValueWords(Ms2.Formats.World.TouchWords.Shown(text), Model.ShownSelfName);
+        return Model.Tables.ReservedWords.ReplaceValueWords(Ms2.Formats.World.TouchWords.GuideShown(text, actionCaption ??= name => Model.Keys.ActionName(GuideNames.ActionId(name))), Model.ShownSelfName);
     }
+
+    Func<string, string> actionCaption;
 
     /// <summary>GetGuideVoice (@0x14195c0e0): the id's voice file; "" without it.</summary>
     public string GetGuideVoice(uint id) => Strings?.Voice(id) ?? "";

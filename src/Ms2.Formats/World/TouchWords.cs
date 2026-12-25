@@ -180,7 +180,7 @@ public static partial class TouchWords
         {
             if (done.TryGetValue(text, out var known)) return known;
             if (done.Count >= Kept) done.Clear();
-            return done[text] = MayName(text) ? Swap(text) : text;
+            return done[text] = MayName(text) ? Swap(text, Swaps, Left, false) : text;
         }
     }
 
@@ -197,7 +197,10 @@ public static partial class TouchWords
     /// <summary>The text asks for something no finger does.</summary>
     internal static bool AsksForMore(string text) => NoFinger.IsMatch(Tag.Replace(text, "").Replace("\\n", "\u2028"));
 
-    static string Swap(string text)
+    /// <summary>The text with every rule applied. The same string when nothing changed (<paramref name="changed"/>: the caller
+    /// changes something in it anyway), when it asks for something no finger does, or when a word of <paramref name="left"/> is
+    /// still in it.</summary>
+    static string Swap(string text, (Regex From, string To)[] rules, Regex left, bool changed)
     {
         // the text without its tags, and for each letter the piece between two tags it came from
         var tags = Tag.Matches(text);
@@ -218,8 +221,7 @@ public static partial class TouchWords
         }
         var s = plain.ToString();
         if (NoFinger.IsMatch(s)) return text;
-        bool changed = false;
-        foreach (var (from, to) in Swaps)
+        foreach (var (from, to) in rules)
         {
             for (var m = from.Match(s); m.Success;)
             {
@@ -234,7 +236,7 @@ public static partial class TouchWords
                 m = from.Match(s, m.Index + r.Length);
             }
         }
-        if (!changed || Left.IsMatch(s)) return text;
+        if (!changed || left.IsMatch(s)) return text;
         var o = new StringBuilder(text.Length + 16);
         int c = 0;
         for (int t = 0; t <= tags.Count; t++)
