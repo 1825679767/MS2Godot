@@ -17,6 +17,9 @@ public partial class HudScene
     MovieDialog blackMarketMovie;
     bool blackMarketWatched, blackMarketTyped;
 
+    /// <summary>The market without a session, for the window checks: its lists, and no server behind them.</summary>
+    static (BlackMarketBook Items, MesoMarketBook Mesos)? offlineMarket;
+
     bool BlackMarketOpen => blackMarket != null && !blackMarket.IsClosed;
 
     /// <summary>
@@ -121,22 +124,23 @@ public partial class HudScene
     /// </summary>
     void OpenBlackMarket()
     {
-        if (BlackMarketOpen || Ms2Godot.Net.LiveSession.Instance is not { } live) return;
+        var live = Ms2Godot.Net.LiveSession.Instance;
+        if (BlackMarketOpen || live == null && offlineMarket == null) return;
         if (blackMarketMovie != null) { blackMarketMovie.Host.Unload(); blackMarketMovie.QueueFree(); blackMarketMovie = null; }
         var t = hudModel.Tables;
         if (blackMarket == null)
         {
-            var c = new BlackMarketDialogController(live.BlackMarket)
+            var c = new BlackMarketDialogController(live?.BlackMarket ?? offlineMarket.Value.Items)
             {
-                MesoBook = live.MesoMarket,
+                MesoBook = live?.MesoMarket ?? offlineMarket.Value.Mesos,
                 Table = t.BlackMarket,
-                ContentShutdown = () => live.ContentShutdown.IsShutdown(7),   // uiblackmarketdialog.cpp:154
+                ContentShutdown = () => live?.ContentShutdown.IsShutdown(7) ?? false,   // uiblackmarketdialog.cpp:154
                 IsDead = () => Ms2Godot.Net.LiveSession.Instance?.Me is { Dead: true },   // PCBase::IsDead (:160, :176); the window outlives a session
-                LevelCap = () => live.Factors.LevelCap,                       // the search page's maxLevel (CFeatureManager::GetLevelCap)
-                BlockNotice = a => live.Blocks.Blocked(a),                    // ShowBlockNotice(block, a, 0)
-                ServerTime = () => live.GameSession?.ServerTime ?? DateTimeOffset.UtcNow.ToUnixTimeSeconds(),
+                LevelCap = () => live?.Factors.LevelCap ?? 99,                       // the search page's maxLevel (CFeatureManager::GetLevelCap)
+                BlockNotice = a => live?.Blocks.Blocked(a),                    // ShowBlockNotice(block, a, 0)
+                ServerTime = () => live?.GameSession?.ServerTime ?? DateTimeOffset.UtcNow.ToUnixTimeSeconds(),
                 OwnAccountId = () => Ms2Godot.Flow.Session.Chosen?.User?.AccountId ?? 0,
-                AccountState = () => live.AccountState,
+                AccountState = () => live?.AccountState ?? 7,
                 Language = ClientLanguageIndex,
                 FeatureEnabled = hudModel.IsFeatureEnabled,
                 Notice = SystemNoticeText,
@@ -150,8 +154,8 @@ public partial class HudScene
                 LinkItem = ChatLog.LinkItem,              // a row's Shift+click links its item into the chat input
                 LinkItemRef = ChatLog.LinkItemRef,
                 OpenUrl = WebBrowser.OpenExternal,        // the meso detail button's MesoMarketTokenDetailUrl
-                SendNpcTalkEnd = live.EndTalkMode0,       // vfunc_67's SendNpcTalkMode0 (uiblackmarketdialog.cpp:147): nothing without a talk
-                Wearer = () => live.Me?.ToPcInfo(live.GameSession?.ServerTime ?? DateTimeOffset.UtcNow.ToUnixTimeSeconds()),
+                SendNpcTalkEnd = () => live?.EndTalkMode0(),       // vfunc_67's SendNpcTalkMode0 (uiblackmarketdialog.cpp:147): nothing without a talk
+                Wearer = () => live?.Me?.ToPcInfo(live.GameSession?.ServerTime ?? DateTimeOffset.UtcNow.ToUnixTimeSeconds()),
                 ShiftHeld = () => Input.IsKeyPressed(Key.Shift),
                 PreviewHudOn = () => itemPreviewHudOn,    // ItemPreviewMgr::IsHudOn of OnClickBuy and OnRightClick
                 OpenPreview = item => OpenItemPreview(item, 0),
