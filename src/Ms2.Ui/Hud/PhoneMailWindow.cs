@@ -29,9 +29,10 @@ public sealed class PhoneMailWindow : PhoneWindow
     };
     /// <summary>The pictures the window needs, loaded before it opens.</summary>
     public static readonly string[] Pictures =
-    {
+    [
         TitlePicture, BoxOff, BoxOn, GiftPicture, WritePicture, BackPicture, OnPicture, MesoPicture, MeratPicture, MeratRedPicture,
-    };
+        .. TokenCurrency.Signs,
+    ];
 
     // ---- the words the client has none for
 
