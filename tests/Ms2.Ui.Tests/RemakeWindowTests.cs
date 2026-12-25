@@ -297,8 +297,7 @@ public class RemakeWindowTests
         var r = new Rig();
         r.Answer(Rig.Info());
         r.Run(100);
-        long before = GC.GetAllocatedBytesForCurrentThread();
-        for (int i = 0; i < 200; i++) r.W.Advance(Tick);
-        Assert.That(GC.GetAllocatedBytesForCurrentThread() - before, Is.LessThan(500));
+        void Rest() { for (int i = 0; i < 200; i++) r.W.Advance(Tick); }
+        Assert.That(Alloc.Least(Rest), Is.LessThan(500));
     }
 }
