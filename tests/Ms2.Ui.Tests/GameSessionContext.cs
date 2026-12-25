@@ -62,7 +62,7 @@ static class GameSessionContext
     }
 
     /// <summary>The game assembly the solution build of this test's configuration made, and why it cannot be used.</summary>
-    static string GameAssembly(out string problem)
+    internal static string GameAssembly(out string problem)
     {
         problem = null;
         var root = new DirectoryInfo(AppContext.BaseDirectory);
