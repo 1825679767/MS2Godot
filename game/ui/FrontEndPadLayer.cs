@@ -33,7 +33,7 @@ public partial class FrontEndPadLayer : Node
     int controlVersion;         // a Godot text control's KeyboardVersion
     readonly KeyboardAsk ask = new();
     Vector2 pressAt;
-    float pressLift;            // how far a large window stood up for the keyboard then: it comes down as its field loses the focus
+    float pressLift;            // how far a large window stood up for the keyboard then: it comes down as its field loses the focus, and stands at another height for the next
     ulong pressFrame, pressMs;
     bool watchesFocus;
     Control leftControl;        // the text control a finger was put down beside: loses the focus on the next frame
@@ -172,7 +172,7 @@ public partial class FrontEndPadLayer : Node
         if (ask.Press(field, FieldPress.Beside, now - pressFrame, ms) == FieldPress.None) return FieldPress.None;     // long over
         var r = FieldRect(field);
         r = r.Grow(r.Size.Y / 2);       // a movie's field has a frame that takes the press too
-        return ask.Press(field, r.HasPoint(pressAt) || r.HasPoint(pressAt + new Vector2(0, pressLift)) ? FieldPress.On : FieldPress.Beside, now - pressFrame, ms);
+        return ask.Press(field, r.HasPoint(pressAt) || r.HasPoint(pressAt + new Vector2(0, pressLift - PhoneWindows.LiftNow)) ? FieldPress.On : FieldPress.Beside, now - pressFrame, ms);
     }
 
     public override void _Input(InputEvent e)
@@ -390,7 +390,7 @@ public partial class FrontEndPadLayer : Node
                 ask.Quiet();
                 owner = null;
             }
-            if (owner != null || osk.Shown) osk.Sync(true, owner, readOskTarget);
+            if (owner != null || osk.Shown && !ask.Carries) osk.Sync(true, owner, readOskTarget);
             osk.Follow(owner, KeyboardVersion(owner), readOskTarget);
             TickLift();
         }

@@ -243,6 +243,18 @@ public partial class TextEntryTouchDriver : Node
             await Seconds(0.2);
             Check(KeyboardUp && ReferenceEquals(id.stage?.focus, id), $"the id, tapped {wait} ms after the password's keyboard went, has {(KeyboardUp ? "a" : "no")} keyboard");
         }
+        // a phone's keyboard is slow: one that is sent away between two fields is not back in time and counts as closed by the player
+        SystemKeyboard.TestSlow = (100, 700);
+        foreach (var (to, how, act) in new (AsTextField, string, Func<Task>)[] {
+            (password, "a tap", () => Tap(Place(password)().GetCenter())), (id, "a tap", () => Tap(Place(id)().GetCenter())), (password, "Tab", () => { Press(Key.Tab, '\t'); return Task.CompletedTask; }) })
+        {
+            int asked = SystemKeyboard.Calls.Count;
+            await act();
+            await Seconds(1.5);
+            Check(KeyboardUp && ReferenceEquals(to.stage?.focus, to), $"a slow keyboard: {how} on the way to the {(to == id ? "id" : "password")} left {(KeyboardUp ? "a" : "no")} keyboard, the focus is {(ReferenceEquals(to.stage?.focus, to) ? "there" : "not there")}");
+            Check(SystemKeyboard.Calls.Skip(asked).All(c => c.Show), $"a slow keyboard: {how} from one field to the next sent it away");
+        }
+        SystemKeyboard.TestSlow = default;
         // Enter in the id while the password is empty: on to the password, no login
         string word = password.text;
         await Tap(Place(password)().GetCenter());
@@ -250,6 +262,7 @@ public partial class TextEntryTouchDriver : Node
         for (int i = 0; i < word.Length; i++) { Press(Key.Backspace, '\0'); await Frames(3); }
         Check(password.text.Length == 0, $"{password.text.Length} characters are left of the password");
         await Tap(Place(id)().GetCenter());
+        await Seconds(0.3);     // the tap is long over
         Press(Key.Enter, '\r');
         await Until(() => ReferenceEquals(password.stage?.focus, password) && KeyboardUp && SystemKeyboard.Calls[^1] is { Show: true, Kind: Kind.Password }, "Enter in the id: the password with its keyboard", 3);
         await Frames(KeyboardAsk.EnterFrames + 6);
@@ -257,6 +270,7 @@ public partial class TextEntryTouchDriver : Node
         await TypeText(word);
         // from field to field, as Tab goes
         await Tap(Place(id)().GetCenter());
+        await Seconds(0.3);     // the tap is long over
         Press(Key.Tab, '\t');
         await Until(() => SystemKeyboard.Calls[^1] is { Show: true, Kind: Kind.Password } && KeyboardUp, "Tab from the id to the password: its keyboard", 3);   // the movie takes the key in its own frame
         Check(logins == 0, "a login was sent before Enter");
