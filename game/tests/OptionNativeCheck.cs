@@ -15,7 +15,7 @@ using Ms2Godot.Ui.Native;
 namespace Ms2Godot.Tests;
 
 /// <summary>
-/// Display check (res://tests/option_native.tscn, with --options-file; args after `--`: --part pages|align|window|phone, --plant UNITS, --window-ui=native|classic,
+/// Display check (res://tests/option_native.tscn, with --options-file and a user folder of its own, XDG_DATA_HOME; args after `--`: --part pages|align|window|phone, --plant UNITS, --window-ui=native|classic,
 /// --size WxH, --text PERCENT, --shot-dir DIR): the options window of a HudScene without a session.
 /// pages: every page opens and is drawn, from its top to its end; with --shot-dir a picture of each view.
 /// align: where the texts of the native window stand, measured by their pixels at three interface sizes; with --plant every place it
@@ -34,6 +34,12 @@ public partial class OptionNativeCheck : Node
         if (Array.IndexOf(args, "--options-file") < 0)
         {
             GD.Print("option native: FAIL no --options-file after \"--\": the check would write the shared user option file");
+            GetTree().Quit(2);
+            return;
+        }
+        if (OS.GetName() == "Linux" && string.IsNullOrEmpty(OS.GetEnvironment("XDG_DATA_HOME")))
+        {
+            GD.Print("option native: FAIL no user folder of its own (XDG_DATA_HOME): the check presses Apply, which would write the shared settings");
             GetTree().Quit(2);
             return;
         }

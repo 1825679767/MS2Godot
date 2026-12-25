@@ -95,10 +95,10 @@ public partial class OptionNativeDriver
         var hold = Window.BoxOf(slider);
         var from = On(hold.X + OptionWindow.ThumbAt(slider) + 11, hold.Y + 10);
         await Mouse(from, true);
-        var to = On(hold.X + 60, hold.Y + 10);
+        // to the side it is not on, whatever its value is
+        var to = On(hold.X + (OptionWindow.ThumbAt(slider) > hold.Width / 2 ? 60 : hold.Width - 60), hold.Y + 10);
         Input.ParseInputEvent(new InputEventMouseMotion { Position = to, GlobalPosition = to, ButtonMask = MouseButtonMask.Left });
-        await Frames(3);
-        Check(Window.Held == slider && slider.Value != before, "a held slider follows the mouse");
+        Check(await Until(() => Window.Held == slider && slider.Value != before, 60), "a held slider follows the mouse");
         await Frames(30);
         await Shot("held");
         await Mouse(to, false);
