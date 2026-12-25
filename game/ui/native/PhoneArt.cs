@@ -381,7 +381,12 @@ public sealed class PhoneArt
         if (icons.TryGetValue(name, out var p)) return p;
         string s = Names.GetValueOrDefault(name, name);
         if (string.IsNullOrEmpty(s) || !Owns(s)) return icons[name] = null;
-        if (s.IndexOf('#') < 0) s = "component_v1#" + s;      // the texts name the shared sprites without their movie
+        if (s.IndexOf('#') < 0)
+        {
+            // the texts name the shared pictures without their movie: one that is exported by itself, as a token's sign is, or a sprite
+            if (Exported(s) is { } sign) return icons[name] = sign.Trim(64);
+            s = "component_v1#" + s;
+        }
         bool turned = s.EndsWith("/down", StringComparison.Ordinal);
         if (turned) s = s[..^5];
         int colon = s.IndexOf(':');
@@ -392,6 +397,11 @@ public sealed class PhoneArt
         if (turned) p = p?.Turned();
         return icons[name] = p;
     }
+
+    /// <summary>An image of the shared movies by the name it is exported under; null = no movie exports one.</summary>
+    Pixels Exported(string name) =>
+        assets.ExportedImageRegion("component_v1", "", name) is ({ } file, var at) && at.HasArea() && Page(file) is { } page
+            ? page.Crop((int)at.Position.X, (int)at.Position.Y, (int)at.Size.X, (int)at.Size.Y) : null;
 
     static Pixels Shaped(Pixels s, Cut cut)
     {

@@ -5,6 +5,7 @@ using Ms2.Formats.World;
 using Ms2.Net.Packets;
 using Ms2.Net.Wire;
 using Ms2.Ui.Hud;
+using Ms2.Ui.Phone;
 using Ms2.Ui.Shop;
 using NUnit.Framework;
 
@@ -130,6 +131,20 @@ public class MailListTests
         Assert.That(first, Is.EqualTo(c.PriceText(0, 12345)));
         Assert.That(second, Is.EqualTo(c.PriceText(3, 40)));
         Assert.That(first, Is.Not.EqualTo(second.Replace("40", "12,345")), "each pay type has its own icon");
+    }
+
+    /// <summary>A phone draws the sign of each currency a letter can bring, and has it made before the window opens.</summary>
+    [Test]
+    [GameData]
+    public void APhoneHasTheSignOfEachCurrencyALetterCanBring()
+    {
+        var (_, c, _) = Load(Book(M(101, 7, 5)));
+        foreach (int type in new[] { 3, 4, 5, 6, 9, 10, 11, 12, 13 })
+        {
+            var line = PhoneMarkup.Plain(c.PriceText(type, 40), PhoneKit.White)[0];
+            string sign = line.Icon ?? line.Runs.FirstOrDefault(r => r.Icon != null).Icon;
+            Assert.That(PhoneMailWindow.Pictures, Does.Contain(sign), $"kind {type}");
+        }
     }
 
     /// <summary>WeddingManager::ReadTicketMail (weddingmanager.cpp:1094): a kind 0x70 mail's xml becomes the nested "wedding"
