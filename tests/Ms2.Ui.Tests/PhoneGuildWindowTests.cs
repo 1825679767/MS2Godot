@@ -409,4 +409,30 @@ public class PhoneGuildWindowTests
             Assert.That(Alloc.Least(() => { for (int i = 0; i < 100; i++) p.W.Settle(); }), Is.Zero, tab);
         }
     }
+
+    /// <summary>Two battles against the same guild on the same day read alike in the list; each still opens its own rounds, also after the words of
+    /// the times have moved on.</summary>
+    [Test, GameData]
+    public void EachOfTwoBattlesWithTheSameGuildOpensItsOwnRounds()
+    {
+        static GuildPvpHistory Battle(long time, string who) => new()
+        {
+            FirstGuildId = 7, SecondGuildId = 9, FirstGuildName = "Gd", SecondGuildName = "Ot", Time = time, RoundResults = "WWWWW"u8.ToArray(),
+            FirstMembers = new[] { "12," + who, "", "", "", "" }, SecondMembers = new[] { "40,Foe", "", "", "", "" },
+        };
+        long now = 1_700_000_000;
+        var p = new Page(GuildWindowTests.Guild(true), features: OldGuilds);
+        p.Book.ServerTime = p.C.ServerTime = () => now;
+        p.C.GuildChampionshipOpen = p.Book.GuildChampionshipOpen = static () => true;
+        p.Tab("ChampionShipHistroy");
+        p.Book.Apply(new GuildMessage(0x4a) { PvpHistory = new[] { Battle(now - 90_000, "Early"), Battle(now - 88_000, "Late") } });
+        Assert.That(p.Guild.Matches.Select(static m => m.Time).Distinct().Count(), Is.EqualTo(1));
+        bool Shows(string who) { p.W.Settle(); return p.W.Detail.Parts.Concat(p.W.Detail.List?.Parts ?? new()).Any(d => d.Texts.Any(l => l.Text.Contains(who))); }
+        p.Tap(p.W.List, "match 1");
+        Assert.That((Shows("Early"), Shows("Late")), Is.EqualTo((true, false)));
+        now += 86_400;
+        p.Book.Apply(new GuildMessage(0x4a) { PvpHistory = Array.Empty<GuildPvpHistory>() });
+        Assert.That((Shows("Early"), Shows("Late")), Is.EqualTo((true, false)));
+    }
+
 }

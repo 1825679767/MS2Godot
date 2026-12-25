@@ -28,9 +28,10 @@ public sealed record GuildNpcRow(int Type, string Name, string Condition, bool C
 
 public sealed record GuildRaidRow(bool Complete, string Text);
 
-/// <summary>One guild battle. The marks and the results of its five rounds are the left guild's and the right one's.</summary>
+/// <summary>One guild battle. The marks and the results of its five rounds are the left guild's and the right one's.
+/// <paramref name="EndedAt"/> tells two battles of the same guilds apart, whose times are often the same words.</summary>
 public sealed record GuildMatchRow(string LeftId, string RightId, string LeftGuild, string RightGuild, string Score, bool Win, bool NoFight, string Time,
-    IReadOnlyList<string> Left, IReadOnlyList<string> Right, IReadOnlyList<bool> Won);
+    IReadOnlyList<string> Left, IReadOnlyList<string> Right, IReadOnlyList<bool> Won, string EndedAt = "");
 
 public sealed record GuildSeasonRow(string Season, string Result, string Rank, int Grade);
 
@@ -89,6 +90,6 @@ static class GuildRows
             won[i] = Flag(o, "result" + n);
         }
         return new(Text(o, "leftSn"), Text(o, "rightSn"), Text(o, "leftGuildName"), Text(o, "rightGuildName"), Text(o, "score"), Flag(o, "isWin"), Flag(o, "isNofight"),
-            Text(o, "time"), left, right, won);
+            Text(o, "time"), left, right, won, Text(o, "endedAt"));
     }
 }

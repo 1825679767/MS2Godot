@@ -1079,6 +1079,7 @@ public sealed class GuildDialogController : UiController, IMessageBoxListener
             fields.Add(("result" + (i + 1), h.RoundResults[i] == (own ? 'W' : 'L')));
         }
         fields.Add(("time", time));
+        fields.Add(("endedAt", h.Time.ToString(System.Globalization.CultureInfo.InvariantCulture)));     // only the native windows read it: which battle this is
         return Host.Obj(fields.ToArray());
     }
 

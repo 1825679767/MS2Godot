@@ -599,7 +599,7 @@ public sealed partial class PhoneGuildWindow
         if (CupGradeRows() is { Count: > 0 } rows) ShowAmounts("cup grades", T("$s_guild_championship_tooltip_grade_info"), detail.Box, rows);
     }
 
-    static string KeyOf(GuildMatchRow r) => r.LeftId + "/" + r.RightId + "/" + r.Time;
+    static string KeyOf(GuildMatchRow r) => r.LeftId + "/" + r.RightId + "/" + r.EndedAt;
 
     void ListMatches(int top)
     {
