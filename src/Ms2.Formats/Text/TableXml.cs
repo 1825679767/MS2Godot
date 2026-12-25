@@ -165,7 +165,7 @@ public sealed class TableXml : IDisposable
                 if (depth == 0 || between.IndexOf("]]>"u8) >= 0) return false;
                 int kind = Decodes(between);
                 if (kind < 0) return false;
-                AddText(p, between.Length, kind, open, last, depth);
+                if (kind == 0 || !BlankWithEntities(between)) AddText(p, between.Length, kind, open, last, depth);
             }
             if (lt < 0) return ended && depth == 0;
             p += lt + 1;
@@ -309,6 +309,19 @@ public sealed class TableXml : IDisposable
         int kind = s.IndexOf((byte)'\r') >= 0 ? 1 : 0;
         for (int p = 0; ;)
         {
+    // white space written as entities is white space to an XML reader: such a text between two elements is none
+    static bool BlankWithEntities(ReadOnlySpan<byte> s)
+    {
+        for (int p = 0; p < s.Length;)
+            if (s[p] != '&') { if ((Class[s[p++]] & Space) == 0) return false; }
+            else
+            {
+                p += Entity(s[p..], out int c);
+                if (c is not (' ' or '\t' or '\r' or '\n')) return false;
+            }
+        return true;
+    }
+
             int i = s[p..].IndexOf((byte)'&');
             if (i < 0) return kind;
             int e = Entity(s[(p + i)..], out _);

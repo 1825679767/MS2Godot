@@ -13,6 +13,23 @@ namespace Ms2.Formats.Tests;
 [DataFixture]
 public class TableXmlTests
 {
+    /// <summary>White space written as entities is still white space between elements, which the XML reader leaves out; in a CDATA
+    /// section, or beside a letter, it is text.</summary>
+    [TestCase("<a>\n&#10;\n<b/></a>", "")]
+    [TestCase("<a>&#x20;<b/>&#9;&#13;</a>", "")]
+    [TestCase("<a>&#10;</a>", "")]
+    [TestCase("<a>&#10;x<b/></a>", "\nx")]
+    [TestCase("<a>&#65;<b/></a>", "A")]
+    [TestCase("<a><![CDATA[ ]]><b/></a>", " ")]
+    public void BlankTextWrittenAsEntities(string xml, string value)
+    {
+        var data = Encoding.UTF8.GetBytes(xml);
+        Assert.That(PackXml.Parse(data).Root!.Value, Is.EqualTo(value));
+        using var t = TableXml.Read(data);
+        Assert.That(t.Plain, Is.True);
+        Assert.That(t.Root.Value, Is.EqualTo(value));
+    }
+
     /// <summary>The first difference between an element and its node, or null.</summary>
     static string Differs(XElement e, TableXml.Node n)
     {
