@@ -153,7 +153,7 @@ public partial class HudScene
         var market = PhoneMarket;
         var map = PhoneMapPage?.Window;
         if (phoneBag == null && quests == null && skills == null && goods == null && market == null && map == null && enchant == null && PhoneMail == null && PhoneMailSend == null
-            && PhoneCommunity == null && PhoneCommunityQuery == null && PhoneTrade == null && PhonePartySearch == null) return;
+            && PhoneCommunity == null && PhoneCommunityQuery == null && PhoneGuild == null && PhoneGuildHouse == null && PhoneTrade == null && PhonePartySearch == null) return;
         var screen = PhoneUi.ScreenOf(GetWindow());
         var layout = screen.Layout;
         if (phoneBag != null && layout != phoneBag.M.Screen.Layout) RelayoutPhoneBag();
@@ -162,6 +162,8 @@ public partial class HudScene
         if (goods != null && layout != goods.M.Screen.Layout) RelayoutPhoneShop();
         if (market != null && layout != market.M.Screen.Layout) RelayoutPhoneMarket();
         if (PhoneCommunity is { } community && layout != community.M.Screen.Layout) RelayoutPhoneCommunity();
+        if (PhoneGuild is { } guild && layout != guild.M.Screen.Layout) RelayoutPhoneGuild();
+        if (PhoneGuildHouse is { } house && layout != house.M.Screen.Layout) RelayoutPhoneGuildHouse();
         if (PhoneCommunityQuery is { } question && layout != question.M.Screen.Layout) RelayoutPhoneCommunityQuery();
         if (map != null && layout != map.M.Screen.Layout) RelayoutPhoneMap();
         if (enchant != null && layout != enchant.M.Screen.Layout) RelayoutPhoneEnchant();

@@ -717,6 +717,8 @@ public partial class HudScene : Node, IUiStageHost
         RelayoutPhoneCommunity();
         RelayoutPhoneCommunityQuery();
         RelayoutPhoneMail();
+        RelayoutPhoneGuild();
+        RelayoutPhoneGuildHouse();
         RelayoutPhoneMarket();
         RelayoutPhoneTrade();
         RelayoutPhonePartySearch();
@@ -7072,6 +7074,8 @@ public partial class HudScene : Node, IUiStageHost
         if (enchantArt == null && enchantArtStarted == null) PrepareEnchantArt();
         PrepareStoreArt();
         PrepareMailArt();
+        PrepareGuildArt();
+        PrepareGuildHouseArt();
         PrepareMarketArt();
         PrepareTradeArt();
         PreparePartySearchArt();
@@ -8397,6 +8401,7 @@ public partial class HudScene : Node, IUiStageHost
         if (AchieveOpen) achieve.Process();  // UIAchieveDialog::vfunc_15: the trophies a packet named
         StoreTick();                         // UIStoreDialog::vfunc_15
         MailSendTick();
+        PhoneGuildTick();
         MailTick();                          // FUN_1408e48f0 and UIMailListDialog::vfunc_15
         RevivalTick();                       // UIRevivalDialog::vfunc_72 and its open on the own death
         SurvivalGameTick();                  // UISurvivalKillLogDialog::vfunc_72

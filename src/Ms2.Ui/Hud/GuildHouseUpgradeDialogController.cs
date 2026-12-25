@@ -1,4 +1,5 @@
 using Ms2.Avm2;
+using Ms2.Formats.World;
 using Ms2.Quest;
 
 namespace Ms2.Ui.Hud;
@@ -43,26 +44,60 @@ public sealed class GuildHouseUpgradeDialogController : UiController
     public IReadOnlyList<object> ThemeRows { get; private set; } = Array.Empty<object>();
     public IReadOnlyList<object> FacilityRows { get; private set; } = Array.Empty<object>();
 
+    /// <summary>The window drawn by the engine; null: the movie's.</summary>
+    public GuildHouseModel Native { get; set; }
+
+    public override AsObject FindEntity() => Native != null ? Native.Opening(Host) : base.FindEntity();
+    public override bool CoversStage => Native is { CoversStage: true };
+
+    protected override bool AlignEntity(double stageW, double stageH)
+    {
+        if (Native == null) return base.AlignEntity(stageW, stageH);
+        if (CoversStage) { SetPositionInt(0, 0); return true; }
+        var (w, h) = Native.Size();
+        Host.Set(Host.Entity, "x", (stageW - w) / 2);
+        Host.Set(Host.Entity, "y", (stageH - h) / 2);
+        return true;
+    }
+
+    bool Shows => Host?.Entity != null && (Native != null || tab != null && themeList != null);
+
     /// <summary>The picked level (m_tab's index + 1) and theme (m_themeList's index + 1).</summary>
-    public int Level => tab == null ? 0 : Index(tab) + 1;
-    public int Theme => themeList == null ? 0 : Index(themeList) + 1;
+    public int Level => Native != null ? Native.Level + 1 : tab == null ? 0 : Index(tab) + 1;
+    public int Theme => Native != null ? Native.Theme + 1 : themeList == null ? 0 : Index(themeList) + 1;
 
     /// <summary>OnLoadComplete @0x140e39960: m_tab's index change runs FUN_140e3a910, m_themeList's list index change FUN_140e39da0
     /// (FUN_140e3abc0), m_upgradeButton's click OnUpgradeButtonClicked; then the tabs (FUN_140e3a770) and the house shown.</summary>
     public override void OnLoadComplete()
     {
         base.OnLoadComplete();
-        tab = Host.Child("m_tab");
-        if (tab != null) Host.Invoke(tab, "addEventListener", "clikIndexChange", Handler("guild house tab", OnTabChange), false, 0, false);
-        themeList = Host.Child("m_themeList");
-        if (themeList != null) Host.Invoke(themeList, "addEventListener", "listIndexChange", Handler("guild house theme", ShowHouse), false, 0, false);
-        upgradeButton = Host.Child("m_upgradeButton");
-        if (upgradeButton != null) Host.Invoke(upgradeButton, "addEventListener", "buttonClick", Handler("guild house upgrade", OnUpgradeButtonClicked), false, 0, false);
+        tab = themeList = upgradeButton = null;
+        if (Native != null)
+        {
+            Native.LevelPicked = OnTabChange;
+            Native.ThemePicked = ShowHouse;
+            Native.BuyPicked = OnUpgradeButtonClicked;
+        }
+        else
+        {
+            tab = Host.Child("m_tab");
+            if (tab != null) Host.Invoke(tab, "addEventListener", "clikIndexChange", Handler("guild house tab", OnTabChange), false, 0, false);
+            themeList = Host.Child("m_themeList");
+            if (themeList != null) Host.Invoke(themeList, "addEventListener", "listIndexChange", Handler("guild house theme", ShowHouse), false, 0, false);
+            upgradeButton = Host.Child("m_upgradeButton");
+            if (upgradeButton != null) Host.Invoke(upgradeButton, "addEventListener", "buttonClick", Handler("guild house upgrade", OnUpgradeButtonClicked), false, 0, false);
+        }
         SetTabs();
         ShowHouse();
         Book.HouseUpgradeRefresh -= ShowHouse;
         Book.HouseUpgradeRefresh += ShowHouse;               // CGuildManager::FUN_1413c39e0 (guildmanager.cpp:2566)
+        Book.WaitingRefresh -= UpdateWaiting;
+        Book.WaitingRefresh += UpdateWaiting;
+        UpdateWaiting();
     }
+
+    /// <summary>The original's button waits for nothing; that of the window drawn by the engine rests while an answer is out.</summary>
+    void UpdateWaiting() => Native?.SetWaiting(Book.Waiting);
 
     Func<object[], object> Handler(string name, Action a) => _ => { Host.RT.Guard(name, a); return null; };
 
@@ -70,6 +105,7 @@ public sealed class GuildHouseUpgradeDialogController : UiController
     public override void Close()
     {
         Book.HouseUpgradeRefresh -= ShowHouse;
+        Book.WaitingRefresh -= UpdateWaiting;
         themes.Clear();
         tab = themeList = upgradeButton = null;
         base.Close();
@@ -88,6 +124,13 @@ public sealed class GuildHouseUpgradeDialogController : UiController
                 if (!themes.TryGetValue(level, out var list)) themes[level] = list = new List<int>();
                 list.Add(theme);
             }
+        if (Native != null)
+        {
+            Native.SetLevels(themes.Count);
+            Native.PickLevel(Book.HouseLevel - 1);
+            Native.PickTheme(Book.HouseTheme - 1);
+            return;
+        }
         Host.Invoke(Host.Entity, "setTab", themes.Count);
         if (tab != null) Host.Set(tab, "selectedIndex", Book.HouseLevel - 1);
         if (themeList != null) Host.Set(themeList, "selectedIndex", Book.HouseTheme - 1);
@@ -97,16 +140,21 @@ public sealed class GuildHouseUpgradeDialogController : UiController
     /// house shown. Nothing for a level the table lacks or a theme without its row.</summary>
     void OnTabChange()
     {
-        if (tab == null) return;
+        if (!Shows) return;
         if (!themes.TryGetValue(Level, out var ids)) return;
-        var rows = new List<object>();
+        var houses = new List<GuildHouseTable.House>();
         foreach (int theme in ids)
         {
             if (Book.Houses?.Get(Level, theme) is not { } house) return;
-            rows.Add(Host.Obj(("imgpath", house.ThumbnailPath)));
+            houses.Add(house);
         }
-        ThemeRows = rows;
-        Host.Invoke(Host.Entity, "setThemeTab", rows);
+        if (Native != null) Native.SetThemes(houses.ConvertAll(h => new GuildHouseTheme(h.ThumbnailPath, StringTableText(0x36, h.StringKey))));
+        else
+        {
+            var rows = houses.ConvertAll(h => (object)Host.Obj(("imgpath", h.ThumbnailPath)));
+            ThemeRows = rows;
+            Host.Invoke(Host.Entity, "setThemeTab", rows);
+        }
         ShowHouse();
     }
 
@@ -118,32 +166,30 @@ public sealed class GuildHouseUpgradeDialogController : UiController
     /// </summary>
     void ShowHouse()
     {
-        if (Host?.Entity == null || tab == null || themeList == null) return;
+        if (!Shows) return;
         int level = Level, theme = Theme;
         if (Book.Houses?.Get(level, theme) is not { } house) return;
-        if (Host.Child("m_themeTitle") is { } title) Host.Set(title, "text", StringTableText(0x36, house.StringKey));
+        string name = StringTableText(0x36, house.StringKey), areaSize = ClientFormat.Format(CommonByKey("s_home_info_area"), house.AreaSize);
+        bool show = !(level < Book.HouseLevel) && !(level == Book.HouseLevel && theme == Book.HouseTheme), master = Book.IsMaster(PlayerName());
+        string label = level == Book.HouseLevel ? ClientFormat.Format(CommonByKey("s_guild_ui_house_change_theme"), GroupText(house.RethemeCost))
+            : level > Book.HouseLevel ? ClientFormat.Format(CommonByKey("s_guild_ui_house_upgrade_upgrade"), GroupText(house.UpgradeCost))
+            : "";
+        var pairs = new List<(string One, string Two)>();
+        for (int i = 0; i < house.Facilities.Count; i += 2)
+            pairs.Add((StringTableText(0x37, house.Facilities[i]), i + 1 < house.Facilities.Count ? StringTableText(0x37, house.Facilities[i + 1]) : null));
+        if (Native != null) { Native.Show(new GuildHouseShown(name, areaSize, pairs, house.ImagePath, show ? label : null, master)); return; }
+        if (Host.Child("m_themeTitle") is { } title) Host.Set(title, "text", name);
         if (upgradeButton != null)
         {
-            bool show = !(level < Book.HouseLevel) && !(level == Book.HouseLevel && theme == Book.HouseTheme);
-            string label = level == Book.HouseLevel ? ClientFormat.Format(CommonByKey("s_guild_ui_house_change_theme"), GroupText(house.RethemeCost))
-                : level > Book.HouseLevel ? ClientFormat.Format(CommonByKey("s_guild_ui_house_upgrade_upgrade"), GroupText(house.UpgradeCost))
-                : "";
             Host.SetVisible(upgradeButton, show);                                // vfunc_4: SetVisible
             Host.Set(upgradeButton, "isHtml", true);                             // SetHtml(true)
             Host.Set(upgradeButton, "label", label);                             // FUN_1422cdfb0
-            if (!Book.IsMaster(PlayerName())) Host.Set(upgradeButton, "enabled", false);   // SetEnabled(0)
+            if (!master) Host.Set(upgradeButton, "enabled", false);              // SetEnabled(0)
         }
         if (Host.Child("m_houseInfo") is { } info)
         {
-            if (Host.Child("m_areaText", info) is { } area) Host.Set(area, "text", ClientFormat.Format(CommonByKey("s_home_info_area"), house.AreaSize));
-            var rows = new List<object>();
-            var ids = house.Facilities;
-            for (int i = 0; i < ids.Count; i += 2)
-            {
-                var row = new List<(string, object)> { ("facility1", StringTableText(0x37, ids[i])) };
-                if (i + 1 < ids.Count) row.Add(("facility2", StringTableText(0x37, ids[i + 1])));
-                rows.Add(Host.Obj(row.ToArray()));
-            }
+            if (Host.Child("m_areaText", info) is { } area) Host.Set(area, "text", areaSize);
+            var rows = pairs.ConvertAll(p => (object)(p.Two == null ? Host.Obj(("facility1", p.One)) : Host.Obj(("facility1", p.One), ("facility2", p.Two))));
             FacilityRows = rows;
             Host.Invoke(Host.Entity, "setHouseFacility", rows);
         }
@@ -158,7 +204,7 @@ public sealed class GuildHouseUpgradeDialogController : UiController
     /// </summary>
     public void OnUpgradeButtonClicked()
     {
-        if (Host?.Entity == null || tab == null || themeList == null) return;
+        if (!Shows) return;
         int level = Level, theme = Theme, houseLevel = Book.HouseLevel;
         if (level < houseLevel) return;
         if (Book.Houses?.Get(level, theme) is not { } house) return;
@@ -168,7 +214,8 @@ public sealed class GuildHouseUpgradeDialogController : UiController
         {
             box = MessageBoxQueue.Create(1, ClientFormat.Format(CommonByKey("s_guild_ui_skill_use_change_theme"), GroupText(house.RethemeCost), name), null, "");
             box.Append(theme);
-            box.Callback = (n, b) => { if (n == 0) Book.ChangeHouseTheme(b.ArgInt(0, 0)); return true; };
+            // the theme's price is one of the house's level: a house raised since the question asks another one (the original pays that)
+            box.Callback = (n, b) => { if (n == 0 && Book.HouseLevel == houseLevel) Book.ChangeHouseTheme(b.ArgInt(0, 0)); return true; };
         }
         else
         {
@@ -183,6 +230,7 @@ public sealed class GuildHouseUpgradeDialogController : UiController
     /// <summary>A pick of level tab <paramref name="level"/> and theme row <paramref name="theme"/>, as the clicks set them.</summary>
     public void Pick(int level, int theme)
     {
+        if (Native != null) { Native.PickLevel(level - 1); Native.PickTheme(theme - 1); return; }
         if (tab != null) Host.Set(tab, "selectedIndex", level - 1);
         if (themeList != null) Host.Set(themeList, "selectedIndex", theme - 1);
         if (themeList != null && Host.Has(themeList, "validateNow")) Host.Invoke(themeList, "validateNow");

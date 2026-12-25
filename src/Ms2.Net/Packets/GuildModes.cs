@@ -7,7 +7,7 @@ namespace Ms2.Net.Packets;
 /// keeps the KMS numbers.
 /// <para>Send rows: every CGuildManager sender of guildmanager.cpp (39 modes, 38 functions) and the matching function of the
 /// GMS2 x64 client (Game Versions/GMS2_64), found by the COutPacket(0x4C) calls (ctor @0x140416060) and paired by their order
-/// in the binary and their bodies; the mode is the byte the GMS2 function writes. All 39 rows come from the GMS2 client.
+/// in the binary and their bodies; the mode is the byte the GMS2 function writes. All these rows come from the GMS2 client, and so does the one without a KMS sender (more places).
 /// The GMS2 server's recv handler agrees on every row it names.</para>
 /// <para>Receive rows: the GMS2 guild switch @0x140a91fd0 (u8, jump table @0x140a94fc8, 91 cases) against the KMS switch
 /// FUN_1413b6370 (guildmanager.cpp:301, 92 cases). Both list their cases in the same source order, so the cases pair in
@@ -29,6 +29,7 @@ public static class GuildModes {
         [0x3f] = 61,    // hand over the master: SendGuildMode63 @0x1413b7ad0 / @0x140a95d00
         [0x40] = 62,    // a guild text: FUN_1413b7c70 / @0x140a95e50
         [0x41] = 63,    // the mark: SendGuildMode65 @0x1413b8a80 / @0x140a96960
+        [0x42] = 64,    // more places (no body): only the global client asks for them, here under the number of the answer / @0x140a96af0
         [0x43] = 65,    // a grade's name and rights: SendGuildMode67 @0x1413b8c40 / the mode write @0x140a96d03
         [0x44] = 66,    // propensity: SendGuildMode68 @0x1413b8e60 / @0x140a96dd0
         [0x47] = 69,    // guild mail: SendGuildMail @0x1413bbc10 / @0x140a99330
@@ -56,7 +57,6 @@ public static class GuildModes {
         [0x73] = 112,   // vs game register: SendGuildMode115 @0x1413bd2e0 / @0x140a9ad20
         [0x74] = 113,   // vs game unregister: SendGuildMode116 @0x1413bd3f0 / @0x140a9ae50
         [0x78] = 117,   // vs game enter: SendGuildMode120 @0x1413c7cb0 / @0x140aa3b10
-        // GMS2 mode 64 (@0x140a96af0, no body; the GMS2 server's IncreaseCapacity) has no KMS sender.
     };
 
     /// <summary>GMS2 receive type → KMS receive type. Comment: the KMS handler, "up" + the GMS2 server's writer when it has one.

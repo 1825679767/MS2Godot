@@ -7,6 +7,10 @@
 [2026-12-25.4]
 en: The first start no longer spends a long time preparing the game's tables: they are read from your game files when needed. Maps need no preparation either.
 ko: \uCCAB \uC2E4\uD589 \uB54C \uAC8C\uC784 \uB370\uC774\uD130\uB97C \uC624\uB798 \uC900\uBE44\uD558\uC9C0 \uC54A\uC2B5\uB2C8\uB2E4. \uD544\uC694\uD55C \uB0B4\uC6A9\uC740 \uAC8C\uC784 \uD30C\uC77C\uC5D0\uC11C \uBC14\uB85C \uC77D\uC73C\uBA70, \uB9F5\uB3C4 \uB530\uB85C \uC900\uBE44\uD560 \uD544\uC694\uAC00 \uC5C6\uC2B5\uB2C8\uB2E4.
+en: The guild window is drawn anew and stays sharp at every size. Phones have their own guild page with a list and large buttons.
+ko: \uAE38\uB4DC \uCC3D\uC744 \uC0C8\uB85C \uADF8\uB824 \uBAA8\uB4E0 \uD06C\uAE30\uC5D0\uC11C \uC120\uBA85\uD569\uB2C8\uB2E4. \uD734\uB300\uD3F0\uC5D0\uB294 \uBAA9\uB85D\uACFC \uD070 \uBC84\uD2BC\uC774 \uC788\uB294 \uC804\uC6A9 \uAE38\uB4DC \uD654\uBA74\uC774 \uC788\uC2B5\uB2C8\uB2E4.
+en: Streamer mode also hides the guild notice in the chat and the names of the members in championship battles.
+ko: \uC2A4\uD2B8\uB9AC\uBA38 \uBAA8\uB4DC\uC5D0\uC11C \uCC44\uD305\uC5D0 \uB098\uC624\uB294 \uAE38\uB4DC \uACF5\uC9C0\uC640 \uAE38\uB4DC \uCC54\uD53C\uC5B8\uC2ED \uACBD\uAE30\uC5D0 \uB098\uC628 \uAE38\uB4DC\uC6D0\uC758 \uC774\uB984\uB3C4 \uAC00\uB9BD\uB2C8\uB2E4.
 
 [2026-12-25.3]
 en: When a trade starts, an open shop, Meret Market or bank window closes.

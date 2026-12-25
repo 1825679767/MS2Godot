@@ -251,7 +251,7 @@ these keys (the KMS data has the Limit Break rows, for example) keeps its own te
 | `$s_ms2godot_bag_no_play` | Bag on a phone: "This item cannot be played here.", said on the main button when it cannot be used |
 | `$s_ms2godot_bag_search` | Bag on a phone: "Enter search terms", the empty search field |
 | `$s_ms2godot_bag_merets` | Bag on a phone: "Merets", the list behind the meret amount |
-| `$s_ms2godot_bag_more` | Bag on a phone: "More", button or menu row of a chosen item |
+| `$s_ms2godot_bag_more` | Bag on a phone: "More", button or menu row of a chosen item; guild page: the button that opens a player's menu |
 | `$s_ms2godot_bag_character` | Bag on a phone: "Character", button under the character |
 | `$s_ms2godot_bag_wardrobe` | Bag on a phone: "Wardrobe", button under the character |
 | `$s_ms2godot_bag_choose` | Bag on a phone: "Choose an item", shown while no item is chosen |
@@ -370,11 +370,15 @@ these keys (the KMS data has the Limit Break rows, for example) keeps its own te
 | `$s_ms2godot_server_ask_close` | Question where the game cannot start itself again, {0} is the server's name |
 | `$s_ms2godot_server_close` | The button of that question that ends the program |
 | `$s_ms2godot_server_not_started` | Under the list |
-| `$s_ms2godot_mail_wait` | Phone mail page: a second button while the server has not answered the first |
+| `$s_ms2godot_guild_choose` | Phone guild page: beside a list with nothing chosen in it |
+| `$s_ms2godot_guild_none` | Phone guild page: in place of an empty list |
+| `$s_ms2godot_guild_no_right` | Phone guild page: a button the player's rank may not use |
+| `$s_ms2godot_guild_memo` | Phone guild page: the button that writes the player's own note in the member list |
+| `$s_ms2godot_mail_wait` | Phone mail, party and guild pages: a second button while the server has not answered the first |
 | `$s_ms2godot_mail_tick_first` | Phone mail page: collect or delete with no letter ticked |
 | `$s_ms2godot_mail_no_ticks` | Phone mail page: "all" on a page whose letters cannot be ticked |
-| `$s_ms2godot_mail_first_page` | Phone mail page: the page button at the first page |
-| `$s_ms2godot_mail_last_page` | Phone mail page: the page button at the last page |
+| `$s_ms2godot_mail_first_page` | Phone mail, party and guild pages: the page button at the first page |
+| `$s_ms2godot_mail_last_page` | Phone mail, party and guild pages: the page button at the last page |
 | `$s_ms2godot_mail_no_answer` | Phone mail page: reply to a letter of the game |
 | `$s_ms2godot_mail_nothing_inside` | Phone mail page: collect on a letter with nothing in it |
 | `$s_ms2godot_mail_offer_runs` | Phone mail page: delete on an offer that still runs |
