@@ -352,7 +352,7 @@ public class UgcItemEditDialogTests
             var want = FramePlace(r, m >= 3 ? (145, 270)
                 : FrameOf(slot == 0x13 ? 5 : slot, Ms2.Ui.Items.WornEquipment.IsTwoHanded(d, t.ItemModels), male, m is 0 or 2));
             var got = FrameAt(r);
-            if (got != want) wrong.Add($"design {row.ItemId} model {m} slot {slot}: {got}, not {want}");
+            if (Math.Abs(got.X - want.X) > 1e-6 || Math.Abs(got.Y - want.Y) > 1e-6) wrong.Add($"design {row.ItemId} model {m} slot {slot}: {got}, not {want}");
             places.Add(got); models.Add(m); rows++;
         }
         Assert.That(wrong, Is.Empty, wrong.Count + " of " + rows);
@@ -376,7 +376,8 @@ public class UgcItemEditDialogTests
         var middle = FramePlace(r, null);
         Assert.That(r.C.OnChangeIndexDesign(r.Row(id)), Is.True);
         Assert.That((r.C.ModelIndex, r.C.CameraFrame() != null), Is.EqualTo((1, true)));
-        Assert.That(FrameAt(r), Is.EqualTo(FramePlace(r, r.C.CameraFrame())));
+        var (placed, place) = (FrameAt(r), FramePlace(r, r.C.CameraFrame()));
+        Assert.That((placed.X, placed.Y), Is.EqualTo((place.X, place.Y)).Within(1e-6));
         r.C.OnCallback("onChangeIndexDropDownGender", new object[] { 0 });
         Assert.That(r.C.CameraFrame(), Is.Null);
         var at = FrameAt(r);

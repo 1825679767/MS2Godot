@@ -890,7 +890,9 @@ public class UgcCubePaletteDialogTests
 
         cleared = true;
         holder.LoadCubes(new CubePaletteFilter());
-        Assert.That(holder.Cubes.Any(c => c.IsLocked), Is.False, "every trophy grade cleared: nothing locked (no housing grade test): " + string.Join(" ", holder.Cubes.Where(c => c.IsLocked).Select(c => c.ItemId)));
+        // a VIP cube (the Chinese files have one) stays locked for a player without VIP, whatever the trophies
+        var still = holder.Cubes.Where(c => c.IsLocked && !(c.Data.VipLevel > 0)).Select(c => c.ItemId).ToList();
+        Assert.That(still, Is.Empty, "every trophy grade cleared: nothing locked (no housing grade test)");
         // The data decides, not the set name (MS2_DATA may point at either data set): where the cleared list starts with the
         // brown heart bed (the restored KMS data), a new player's entry takes the sleep capsule.
         if (holder.SelectFirstAllowed().ItemId == 50200299)
