@@ -138,6 +138,7 @@ public sealed class CommunityWindow : IDrawnWindow
         return new(PartOfRow(at, at - Scroll.First, x - List.X, inList % RowStep), at);
     }
 
+    // a button that waits for its answer takes no mouse: the row under it does
     CommunityPart PartOfRow(int at, int shown, double x, double y)
     {
         if (y >= RowHeight) return CommunityPart.Panel;
@@ -147,14 +148,14 @@ public sealed class CommunityWindow : IDrawnWindow
         {
             case CommunityModel.Nearby or CommunityModel.Friends:
                 if (Model.CanVisit(at) && VisitRect(row.Waiting).Has(x, y)) return CommunityPart.Visit;
-                if (row.Waiting && CancelRect.Has(x, y)) return Model.CanAnswer(at) ? CommunityPart.Cancel : CommunityPart.Panel;
+                if (row.Waiting && CancelRect.Has(x, y)) return Model.CanAnswer(at) ? CommunityPart.Cancel : CommunityPart.Row;
                 if (!row.Waiting && TrophyRect(shown).Has(x, y)) return CommunityPart.Trophy;
                 if (row.Party && PartyRect(shown).Has(x, y)) return CommunityPart.Party;
                 if (ShowsFriend(row) && FriendRect(shown).Has(x, y)) return CommunityPart.Friend;
                 break;
             case CommunityModel.Requests:
-                if (AcceptRect.Has(x, y)) return Model.CanAnswer(at) ? CommunityPart.Accept : CommunityPart.Panel;
-                if (DeclineRect.Has(x, y)) return Model.CanAnswer(at) ? CommunityPart.Decline : CommunityPart.Panel;
+                if (AcceptRect.Has(x, y)) return Model.CanAnswer(at) ? CommunityPart.Accept : CommunityPart.Row;
+                if (DeclineRect.Has(x, y)) return Model.CanAnswer(at) ? CommunityPart.Decline : CommunityPart.Row;
                 break;
             default:
                 if (MemoRect.Has(x, y)) return Model.Editing == row.Id ? CommunityPart.Input : CommunityPart.Memo;
@@ -330,11 +331,17 @@ public sealed class CommunityWindow : IDrawnWindow
     }
 
     static readonly PressSounds PartSounds = PressSounds.Of(
-        (CommunityPart.None, "no part"), (CommunityPart.Panel, "the window's picture"), (CommunityPart.Bar, "the title bar"),
-        (CommunityPart.Row, "a text"), (CommunityPart.Trophy, "a text"), (CommunityPart.Party, "a text"), (CommunityPart.Friend, "a text"), (CommunityPart.Memo, "a text field"), (CommunityPart.Input, "a text field"),
-        (CommunityPart.ScrollThumb, "a slider"), (CommunityPart.ScrollTrack, "a slider"));
+        (CommunityPart.None, "no part"), (CommunityPart.Panel, "the window's picture"), (CommunityPart.Bar, "the title bar"), (CommunityPart.ScrollTrack, "a scroll bar's track"));
     public PressSounds Sounds => PartSounds;
-    public string PressSound(double x, double y) => PartSounds[(int)HitTest(x, y).Part];
+    public string PressSound(double x, double y) => HitTest(x, y).Part is var p && Enabled(p) ? PartSounds[(int)p] : null;
+
+    /// <summary>An arrow rests at its end of the list.</summary>
+    bool Enabled(CommunityPart p) => p switch
+    {
+        CommunityPart.ScrollUp => Scroll.First > 0,
+        CommunityPart.ScrollDown => Scroll.First < Scroll.Last,
+        _ => true,
+    };
 
     public void MouseDown(double x, double y)
     {

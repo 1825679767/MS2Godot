@@ -110,7 +110,8 @@ public sealed class CommunityQueryWindow : IDrawnWindow
         (CommunityQueryPart.None, "no part"), (CommunityQueryPart.Panel, "the window's picture"), (CommunityQueryPart.Bar, "the title bar"),
         (CommunityQueryPart.Name, "a text field"), (CommunityQueryPart.Memo, "a text field"));
     public PressSounds Sounds => PartSounds;
-    public string PressSound(double x, double y) => PartSounds[(int)HitTest(x, y)];
+    public string PressSound(double x, double y) =>
+        HitTest(x, y) is var p && !(p == CommunityQueryPart.Ok && Model.Waiting) ? PartSounds[(int)p] : null;
 
     public void MouseDown(double x, double y)
     {

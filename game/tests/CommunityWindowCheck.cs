@@ -15,7 +15,7 @@ namespace Ms2Godot.Tests;
 
 /// <summary>
 /// Display check (res://tests/community_window.tscn; args after `--`: --size WxH, --shot-dir DIR, --only TEXT for the steps whose name
-/// has it, --part LIST of steps, align, texts, reopen; without it steps): the friends window and its small question window of a
+/// has it, --part LIST of steps, align, texts, reopen, sounds; without it steps): the friends window and its small question window of a
 /// HudScene without a session, opened natively and as the original's movie one after the other and taken through the same steps with real mouse events. After each step both are compared pixel by pixel; the
 /// parts that differ are listed with their places. Quits with 0 when every step holds.
 /// </summary>
@@ -285,6 +285,7 @@ public partial class CommunityWindowDriver : Node
                     case "align": await CheckAlign(); break;
                     case "texts": await CheckTexts(); break;
                     case "reopen": await CheckReopen(); break;
+                    case "sounds": await CheckSounds(); break;
                     default:
                         foreach (bool original in new[] { false, true })
                         {
