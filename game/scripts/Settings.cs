@@ -170,6 +170,18 @@ public static class Settings
     static bool? nativeNpc;
 
     /// <summary>
+    /// The engine reads the models' geometry from the nif files itself and makes the meshes (<see cref="Ms2Godot.NativeMeshes"/>). A
+    /// prototype, off by default; MS2_NATIVE_MESHES=1, or [render] native_meshes=true in res://local.cfg or user://settings.cfg,
+    /// turns it on in an engine that has the module. Read once, at the first model builder.
+    /// </summary>
+    public static bool NativeMeshes
+    {
+        get => nativeMeshes ??= Flag("MS2_NATIVE_MESHES", "render", "native_meshes", false);
+        set => nativeMeshes = value;
+    }
+    static bool? nativeMeshes;
+
+    /// <summary>
     /// Other players' bodies draw the action clips from a pose texture baked once per install per body (RemoteBakes) while
     /// they play one of them; a clip outside the bake (a skill, an emote) or a part that cannot follow the bake puts that
     /// body back on the skeleton until it is quiet again. On by default; MS2_REMOTE_BAKE=0, or [render]

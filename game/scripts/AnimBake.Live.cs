@@ -52,7 +52,56 @@ public sealed partial class AnimBake
             for (int k = 0; k < 3; k++) { b.entryBoxes[e * 6 + k] = lo[k]; b.entryBoxes[e * 6 + 3 + k] = hi[k]; }
         }
         b.Live = b.EngineModel(root);
+        b.MeshesOff();
         return b;
+    }
+
+    /// <summary>The model's meshes for <see cref="ModelBuilder.Build(ModelData, string, Dictionary{ModelMesh, ArrayMesh})"/> to hang up before
+    /// <see cref="Apply(Node3D, bool)"/> gives each its own of <see cref="Meshes"/>: one face of no size with the mesh's material and the
+    /// surface's kinds of arrays, so nothing of the skeleton's form is made; a mesh that stays on the skeleton joins with its own. Set by <see cref="FinishLive"/>.</summary>
+    internal Dictionary<ModelMesh, ArrayMesh> StandIns;
+
+    Material StandIn(ModelBuilder mb, ModelMesh m)
+    {
+        var made = mb.StandInMesh(m);
+        (StandIns ??= new())[m] = made;
+        return made.SurfaceGetMaterial(0);
+    }
+
+    /// <summary>The meshes whose arrays the engine holds (<see cref="NativeMeshes"/>), made here on the thread that read the model.</summary>
+    void MeshesOff()
+    {
+        Meshes = new ArrayMesh[Data.Meshes.Count];
+        if (!NativeMeshes.On) return;
+        for (int i = 0; i < Meshes.Length; i++)
+        {
+            if (JointEntries(i) is not { } map || Data.Meshes[i].Geometry == null) continue;
+            lock (EngineCalls.Gate)
+            {
+                if (EngineCalls.Closed) return;
+                Meshes[i] = NativeMeshes.Make(Data.Meshes[i], map, ModelBuilder.DetailOnUv2(Data.Meshes[i]));
+            }
+        }
+    }
+
+    /// <summary>Mesh <paramref name="i"/>'s palette entry by bone of the model (a rigid mesh: its one entry), null for one not covered.</summary>
+    int[] JointEntries(int i) => MeshEntries[i] is not { } map ? null : Data.Meshes[i].Skinned ? NativeMeshes.JointMapOf(Data.Meshes[i], map) : map;
+
+    /// <summary>The entries' boxes over the meshes whose arrays the engine holds; which those are, null for none.</summary>
+    bool[] EngineBoxes(Vector3[] lo, Vector3[] hi, bool[] any)
+    {
+        if (!NativeMeshes.On) return null;
+        var boxes = new float[lo.Length * 6];
+        var some = new byte[lo.Length];
+        var read = new bool[Data.Meshes.Count];
+        for (int i = 0; i < read.Length; i++) read[i] = JointEntries(i) is { } map && NativeMeshes.Boxes(Data.Meshes[i], map, boxes, some);
+        for (int e = 0; e < lo.Length; e++)
+        {
+            if (!(any[e] = some[e] != 0)) continue;
+            lo[e] = new Vector3(boxes[e * 6], boxes[e * 6 + 1], boxes[e * 6 + 2]);
+            hi[e] = new Vector3(boxes[e * 6 + 3], boxes[e * 6 + 4], boxes[e * 6 + 5]);
+        }
+        return read;
     }
 
     /// <summary>The palette of <see cref="Palette"/>, a mesh with no baked form left on the skeleton instead of refusing the model.</summary>
@@ -190,8 +239,8 @@ public sealed partial class AnimBake
     {
         if (Live == null || Refused != null) return false;
         if (finished) return true;
+        if (Meshes == null) MeshesOff();
         PrepareMeshes();
-        Meshes = new ArrayMesh[Data.Meshes.Count];
         while (meshAt < Meshes.Length) if (!BuildMesh(mb, meshAt++)) return false;
         meshArrays = null;
         return finished = true;

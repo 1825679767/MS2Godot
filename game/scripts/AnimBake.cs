@@ -223,7 +223,7 @@ public sealed partial class AnimBake
         for (int i = 0; i < Data.Meshes.Count; i++)
         {
             var map = MeshEntries[i];
-            if (map == null) continue;
+            if (map == null || Live != null && Meshes[i] != null) continue;
             var m = Data.Meshes[i];
             var a = ModelBuilder.MeshArrays(m, out _, uv2: ModelBuilder.DetailOnUv2(m));
             int nv = m.Positions.Length / 3;
@@ -799,10 +799,11 @@ public sealed partial class AnimBake
     {
         int ne = Entries.Count;
         var bmin = EntryMin = new Vector3[ne]; var bmax = EntryMax = new Vector3[ne]; var any = EntryUsed = new bool[ne];
+        var read = EngineBoxes(bmin, bmax, any);
         for (int i = 0; i < Data.Meshes.Count; i++)
         {
             var map = MeshEntries[i];
-            if (map == null) continue;
+            if (map == null || read != null && read[i]) continue;
             var m = Data.Meshes[i];
             var compact = m.Skinned ? ModelBuilder.JointMap(m)?.Compact ?? m.Joints : null;
             int nv = m.Positions.Length / 3;
@@ -860,6 +861,8 @@ public sealed partial class AnimBake
         bakedCopies.Clear();
         if (Meshes != null) foreach (var m in Meshes) m?.Dispose();
         Meshes = null;
+        if (StandIns != null) foreach (var m in StandIns.Values) m.Dispose();
+        StandIns = null;
         if (Live == null) textureVar.Dispose();   // the live one is shared
         textureVar = default;
         Texture?.Dispose();
@@ -875,14 +878,18 @@ public sealed partial class AnimBake
     /// <summary>Mesh <paramref name="i"/> of the bake (none when the bake does not cover it). False when it refuses the bake.</summary>
     bool BuildMesh(ModelBuilder mb, int i)
     {
-        if (i >= Meshes.Length || meshArrays[i] == null) return true;
+        if (i >= Meshes.Length || Meshes[i] == null && meshArrays[i] == null) return true;
         var m = Data.Meshes[i];
-        // the custom formats BuildMesh gives a character mesh: none
-        var mesh = new ArrayMesh();
-        mesh.AddSurfaceFromArrays(Mesh.PrimitiveType.Triangles, meshArrays[i]);
-        meshArrays[i].Dispose();   // the mesh holds its own copy of the arrays
-        meshArrays[i] = null;
-        var baked = BakedCopy(mb.CharacterMaterial(m));
+        var mesh = Meshes[i];   // a worker made it already (MeshesOff)
+        if (mesh == null)
+        {
+            // the custom formats BuildMesh gives a character mesh: none
+            mesh = new ArrayMesh();
+            mesh.AddSurfaceFromArrays(Mesh.PrimitiveType.Triangles, meshArrays[i]);
+            meshArrays[i].Dispose();   // the mesh holds its own copy of the arrays
+            meshArrays[i] = null;
+        }
+        var baked = BakedCopy(Live != null ? StandIn(mb, m) : mb.CharacterMaterial(m));
         if (baked == null)
         {
             // refused part-way: the texture, the meshes already made and the arrays not yet used are let go now (they

@@ -784,7 +784,10 @@ public sealed partial class NpcLayer
     /// <summary>The npc's body of a model under its root: the row's dummies and scale, its animation player.</summary>
     void BuildBody(Inst i, Model model, NpcRow row)
     {
-        i.Visual = mb.Build(model.Data, i.Kfm, model.Meshes);
+        // a body the engine poses hangs up its model's stand-ins: the skeleton's form of those meshes is never drawn
+        var live = NativePoses.On && model.Live is { } own && own.FinishLive(mb) ? own : null;
+        var place = live == null ? null : NativePoses.Slot.Of(live.Live);
+        i.Visual = mb.Build(model.Data, i.Kfm, place != null ? live.StandIns : model.Meshes);
         EffectAttach.SetDummies(i.Visual, row.EffectDummies);
         i.Visual.Scale = Godot.Vector3.One * (i.ScaleAc * i.BuffRatio);   // a body made anew (a model swap) keeps the buff scale it had
         i.Player = i.Visual.GetNode<AnimationPlayer>("Model/AnimationPlayer");
@@ -804,7 +807,7 @@ public sealed partial class NpcLayer
         if (NativePoses.On)
         {
             // the engine plays the model's own keys from the first frame on; a model it has no form of stays on the skeleton
-            if (i.Skel != null && model.Live is { } live && live.FinishLive(mb) && NativePoses.Slot.Of(live.Live) is { } place)
+            if (place != null)
             {
                 i.Baked = live.Apply(i.Visual, false, place);
                 i.Baked.Bind(i.Skel);

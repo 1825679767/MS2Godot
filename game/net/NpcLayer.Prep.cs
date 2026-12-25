@@ -276,9 +276,9 @@ public sealed partial class NpcLayer
         bool baked = (native ? m.Live is { Refused: null } : Settings.BakedNpcAnimation) && m.Data.Bones.Count > 0;
         if (warm)
         {
-            mb.Build(m.Data, p.Row.Kfm, m.Meshes).Free();
-            if (native) m.Live?.FinishLive(mb);
-            else if (baked) Bakes().Get(m.KfmEntry, m.Data, m.Kfm, m.Folder, mb);
+            bool live = native && m.Live?.FinishLive(mb) == true;
+            mb.Build(m.Data, p.Row.Kfm, live ? m.Live.StandIns : m.Meshes).Free();
+            if (baked && !native) Bakes().Get(m.KfmEntry, m.Data, m.Kfm, m.Folder, mb);
             PrepBuilt++;
             ReleaseStaged();
         }
