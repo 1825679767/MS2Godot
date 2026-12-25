@@ -29,7 +29,7 @@ public static partial class TouchWords
     static readonly string[] Turn = { "Drag to rotate.", "Zum Drehen ziehen.", "Arraste para girar.", "ドラッグで回転します。", "拖动即可旋转。", "\uB4DC\uB798\uADF8\uD558\uBA74 \uD68C\uC804\uD569\uB2C8\uB2E4." };
     static readonly string[] Zoom = { "Use two fingers to zoom.", "Mit zwei Fingern zoomen.", "Use dois dedos para ampliar ou reduzir.", "2本指で拡大・縮小します。", "用双指放大或缩小。", "\uB450 \uC190\uAC00\uB77D\uC73C\uB85C \uD655\uB300\uD558\uAC70\uB098 \uCD95\uC18C\uD569\uB2C8\uB2E4." };
     static readonly string[] Size = { "Use two fingers to change the size.", "Größe mit zwei Fingern ändern.", "Use dois dedos para mudar o tamanho.", "2本指でサイズを調整します。", "用双指调整大小。", "\uB450 \uC190\uAC00\uB77D\uC73C\uB85C \uD06C\uAE30\uB97C \uC870\uC808\uD569\uB2C8\uB2E4." };
-    static readonly string[] Move = { "Hold, then drag to move.", "Lange tippen, dann zum Bewegen ziehen.", "Mantenha o dedo e arraste para mover.", "長押ししてからドラッグで移動します。", "长按后拖动即可移动。", "\uAE38\uAC8C \uB204\uB978 \uB4A4 \uB4DC\uB798\uADF8\uD558\uBA74 \uC774\uB3D9\uD569\uB2C8\uB2E4." };
+    static readonly string[] Move = { "Hold, then drag to move.", "Lange tippen, dann zum Bewegen ziehen.", "Toque, segure e arraste para mover.", "長押ししてからドラッグで移動します。", "长按后拖动即可移动。", "\uAE38\uAC8C \uB204\uB978 \uB4A4 \uB4DC\uB798\uADF8\uD558\uBA74 \uC774\uB3D9\uD569\uB2C8\uB2E4." };
 
     static readonly Dictionary<string, string[]> Own = new(StringComparer.OrdinalIgnoreCase)
     {

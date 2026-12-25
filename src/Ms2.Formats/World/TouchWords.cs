@@ -45,13 +45,15 @@ public static partial class TouchWords
         + "|(?:\uB354\uBE14|\uC6B0|\uC88C)~\uD074\uB9AD|\uB9C8\uC6B0\uC2A4|\uC624\uB978\uCABD \uBC84\uD2BC");
 
     /// <summary>What no finger does: a click with Shift, Control or another key held, and a pad's stick.</summary>
-    static readonly Regex NoFinger = Rx(@"(?<![a-z])(?:shift|ctrl|strg)(?![a-z])|gamepad|umschalt|回车|组合键|快捷键与|hold the .{1,24} key and (?:right|left|double)[- ]?click"
+    static readonly Regex NoFinger = Rx(@"(?<![a-z])(?:shift|ctrl|strg)(?![a-z])|gamepad|(?:left|right) stick|[左右]スティック|摇杆|along with the .{1,30} shortcut|umschalt|回车|组合键|快捷键与|hold the .{1,24} key and (?:right|left|double)[- ]?click"
         + "|\\]~(?:\u30AD\u30FC|\u952E) \\+|\\]~\uD0A4 \\+ \uB9C8\uC6B0\uC2A4|\uC2A4\uD2F1\uC744? \uB354\uBE14|\uB2E8\uCD95\uD0A4\uC640 \uD568\uAED8");
 
     static readonly (Regex From, string To)[] Swaps = Rules(
         // English
         (@"\b(?:double[- ]?click or right[- ]?click|right[- ]?click or double[- ]?click)\b", "touch and hold"),
         (@"\b(?:right|double)[- ]?clicking(?: on\b)?(?: (?:with )?(?:your|the) mouse\b| with your(?=~\.))?", "touching and holding"),
+        (@"\b(?:right|double)[- ]?click and open\b", "touch and hold to open"),
+        (@"\bleft[- ]?clicking and dragging\b", "dragging"),
         (@"\bleft[- ]?clicking(?: on\b)?(?: with (?:your|the) mouse\b)?", "tapping"),
         (@"\b(?:with|by) an? (?:right|double)[- ]?click\b", "by touching and holding"),
         (@"\ban? (?:right|double)[- ]?click\b", "a long touch"),
@@ -73,6 +75,8 @@ public static partial class TouchWords
         (@"\b(?:rechts|doppel)-?klick\b", "langes Tippen"),
         (@"\bdoppelklickst\b", "lange tippst"),
         (@"\b(?:doppel|rechts)-?klicken\b", "lange tippen"),
+        (@"\b(?:mit|per|durch|via|mittels) (?:(?:einem|einen) )?links-?klick und ziehen\b", "durch Ziehen"),
+        (@"\b(?:mit|per|durch|via|mittels) (?:(?:einem|einen) )?links-?klick\b", "durch Tippen"),
         (@"\blinks-?klicken?\b", "tippen"),
         (@"\blinks-?klick\b", "Tippen"),
         (@"\b(?:fahre?|bewege) (?:mit (?:der maus|dem mauszeiger)|die maus|den mauszeiger) (?:über|auf)\b", "tippe lange auf"),
@@ -81,16 +85,16 @@ public static partial class TouchWords
         (@"\bmenü mit mauszeiger wählen\b", "tippe auf ein Menü"),
         (@"\bdurch loslassen der maustaste\b", "durch Loslassen"),
         // Portuguese
-        (@"\bcli(?:que|car) duas vezes ou (?:cli(?:que|car) )?com o botão (?:direito|da direita)(?: do mouse)?\b", "mantenha o dedo"),
-        (@"\bcli(?:cando|que|car) duas vezes com o botão esquerdo(?: do mouse)?(?= para (?:invocar|aprender)|,)", "mantenha o dedo"),
-        (@"\bclique ((?:n[oae]\w*|em|aqui)(?: [^.!?]{1,40}?)?) (?:duas vezes|com o botão (?:direito|da direita)(?: do mouse)?)", "mantenha o dedo $1"),
-        (@"\bclicar ((?:n[oae]\w*|em)(?: [^.!?]{1,40}?)?) com o botão (?:direito|da direita)(?: do mouse)?\b", "manter o dedo $1"),
-        (@"\bclicando ((?:n[oae]\w*|em)(?: [^.!?]{1,40}?)?) com o botão (?:direito|da direita)(?: do mouse)?\b", "mantendo o dedo $1"),
-        (@"\bclicando-a com o botão (?:direito|da direita)(?: do mouse)?\b", "mantendo o dedo nela"),
-        (@"\bclicando (?:duas vezes(?: com (?:o|seu) mouse)?|com o botão (?:direito|da direita)(?: (?:do|de seu) mouse)?)", "mantendo o dedo"),
-        (@"\bclicar (?:duas vezes(?: com o mouse)?|com o botão (?:direito|da direita)(?: do mouse)?)", "manter o dedo"),
-        (@"\bclique (?:duas vezes(?: com o mouse)?|com o botão (?:direito|da direita)(?: do mouse)?)", "mantenha o dedo"),
-        (@"\bpressione o botão direito do mouse\b", "mantenha o dedo"),
+        (@"\bcli(?:que|car) duas vezes ou (?:cli(?:que|car) )?com o botão (?:direito|da direita)(?: do mouse)?\b", "toque e segure"),
+        (@"\bcli(?:cando|que|car) duas vezes com o botão esquerdo(?: do mouse)?(?= para (?:invocar|aprender)|,)", "toque e segure"),
+        (@"\bclique ((?:n[oae]\w*|em|aqui)(?: [^.!?]{1,40}?)?) (?:duas vezes|com o botão (?:direito|da direita)(?: do mouse)?)", "toque e segure $1"),
+        (@"\bclicar ((?:n[oae]\w*|em)(?: [^.!?]{1,40}?)?) com o botão (?:direito|da direita)(?: do mouse)?\b", "tocar e segurar $1"),
+        (@"\bclicando ((?:n[oae]\w*|em)(?: [^.!?]{1,40}?)?) com o botão (?:direito|da direita)(?: do mouse)?\b", "tocando e segurando $1"),
+        (@"\bclicando-a com o botão (?:direito|da direita)(?: do mouse)?\b", "tocando e segurando nela"),
+        (@"\bclicando (?:duas vezes(?: com (?:o|seu) mouse)?|com o botão (?:direito|da direita)(?: (?:do|de seu) mouse)?)", "tocando e segurando"),
+        (@"\bclicar (?:duas vezes(?: com o mouse)?|com o botão (?:direito|da direita)(?: do mouse)?)", "tocar e segurar"),
+        (@"\bclique (?:duas vezes(?: com o mouse)?|com o botão (?:direito|da direita)(?: do mouse)?)", "toque e segure"),
+        (@"\bpressione o botão direito do mouse\b", "toque e segure"),
         (@"\bclicando e arrastando com o botão da esquerda do mouse", "arrastando"),
         (@"\bclicando com o botão (?:esquerdo|da esquerda)(?: do mouse)?", "tocando"),
         (@"\buse o mouse e (abra|verifique) o menu\b", "toque e $1 o menu"),
@@ -98,15 +102,19 @@ public static partial class TouchWords
         (@"\bcom (?:um )?(?:clique duplo|duplo clique)(?: do mouse)?\b", "com um toque longo"),
         (@"\bclique com o botão esquerdo(?: do mouse)?", "toque"),
         (@"\ba (?:roda|rodinha) do mouse\b", "dois dedos"),
-        (@"\b(?:passe|coloque|deixe) o (?:cursor do )?mouse (?:sobre|em cima de)\b", "mantenha o dedo sobre"),
+        (@"\b(?:passe|coloque|deixe) o (?:cursor do )?mouse (?:sobre|em cima de)\b", "toque e segure"),
         (@"\bcom o clique de um mouse\b", "com um toque"),
         (@"\bclique de um mouse\b", "toque"),
         (@"(?<=\barraste\b[^.!?]{0,60}) (?:usando|com) (?:o|seu) mouse\b", ""),
         // Japanese
+        (@"(?:マウス~の?~)?(?:ダブル|右)クリック(?:または|もしくは|か)(?:マウス~の?~)?(?:ダブル|右)クリック", "長押し"),
         (@"(?:マウス~の?~)?(?:ダブル|右)クリック", "長押し"),
         (@"マウス~の?~左?クリック|左クリック", "タップ"),
         (@"マウス~の?~ホイール", "2本指"),
         (@"マウスオーバー", "長押し"),
+        (@"に~マウス(?:カーソル|ポインター?)?を~(?:合わせると|乗せると|のせると)", "を長押しすると"),
+        (@"に~マウス(?:カーソル|ポインター?)?を~(?:合わせて|乗せて|のせて)", "を長押しして"),
+        (@"に~マウス(?:カーソル|ポインター?)?を~(?:合わせれば|乗せれば|のせれば)", "を長押しすれば"),
         (@"マウス(?:カーソル|ポインター?)?を~(?:合わせると|乗せると|のせると)", "長押しすると"),
         (@"マウス(?:カーソル|ポインター?)?を~(?:合わせて|乗せて|のせて)", "長押しして"),
         (@"マウス(?:カーソル|ポインター?)?を~(?:合わせれば|乗せれば|のせれば)", "長押しすれば"),
@@ -134,6 +142,7 @@ public static partial class TouchWords
         ("\uB9C8\uC6B0\uC2A4 \uD720", "\uB450 \uC190\uAC00\uB77D"),
         ("(?:\uB9C8\uC6B0\uC2A4 )?\uC88C~\uD074\uB9AD", "\uB204\uB974\uAE30"),
         // Chinese
+        (@"(?:双击|右击)(?:或者?|/)(?:双击|右击|(?:点击|单击)?鼠标右键(?:点击|单击)?)", "长按"),
         (@"点击~鼠标~左键", "点击"),
         (@"移动鼠标并打开菜单", "点击并打开菜单"),
         (@"(?:鼠标~左键~|鼠标~)双击", "长按"),
@@ -143,11 +152,13 @@ public static partial class TouchWords
         (@"双击~鼠标~(?:左键)?|(?:双击~)?(?:点击|按下|单击)~鼠标~右键(?:点击)?|(?:鼠标~)?右键~(?:点击|单击|双击)|(?:鼠标~)?右击|双击|鼠标~右键", "长按"),
         (@"(?:鼠标~)?左键~(?:点击|单击)|点击~鼠标(?:~左键)?|(?:鼠标~)左击", "点击"),
         (@"鼠标~(?:中键~)?滚轮|滚轮", "双指"),
+        (@"(?:将|把)?鼠标(?:光标|指针)?~(?:移动至|移动到|移至|移到|悬浮|悬停|放)(?:在|到|于)?([^，。！!~\s]{1,14}?)上方?(?=即?可)", "长按$1"),
         (@"(?:将|把)?鼠标(?:光标|指针)?~(?:移动至|移动到|移至|移到|悬浮|悬停|放)(?:在|到|于)?", "长按"),
         (@"\bmouse~over and\b", "tap and"),
         (@"\b(?:(?:hover|move|place|put) (?:the |your )?mouse(?: cursor| pointer)?|mouse)~over\b", "touch and hold"),
         (@"\b(?:use|scroll) (?:the|your) (?:mouse|scroll) wheel\b", "use two fingers"),
         (@"\b(?:the|your) (?:mouse|scroll) wheel\b|\bscroll wheel\b", "two fingers"),
+        (@"\bthe click of (?:a|the|your) mouse\b", "a tap"),
         (@"\bclick of (?:a|the|your) mouse\b", "tap"),
         (@"(?<=\bdrag\b[^.!?]{0,60}) (?:with|using) (?:your|the) mouse\b", ""),
         (@"(?<=\bdragging) (?:the|your) mouse\b", ""));

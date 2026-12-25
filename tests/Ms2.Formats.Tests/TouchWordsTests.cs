@@ -15,7 +15,19 @@ public class TouchWordsTests
     [TestCase("<font color='#ffd200'>Right-click</font> to use", "<font color='#ffd200'>Touch and hold</font> to use")]
     [TestCase("Line one\\nLeft-click to select", "Line one\\nTap to select")]
     [TestCase("Doppelklicke, um es zu öffnen.", "Lange tippen, um es zu öffnen.")]
-    [TestCase("Clique duas vezes para abrir.", "Mantenha o dedo para abrir.")]
+    [TestCase("Clique duas vezes para abrir.", "Toque e segure para abrir.")]
+    [TestCase("Clique no item com o botão direito para usar.", "Toque e segure no item para usar.")]
+    [TestCase("Passe o mouse sobre o ícone.", "Toque e segure o ícone.")]
+    [TestCase("With the click of a mouse", "With a tap")]
+    [TestCase("Double-click and open the window.", "Touch and hold to open the window.")]
+    [TestCase("Move it by left-clicking and dragging.", "Move it by dragging.")]
+    [TestCase("Mit einem Linksklick bearbeiten", "Durch Tippen bearbeiten")]
+    [TestCase("durch Linksklick und Ziehen", "durch Ziehen")]
+    [TestCase("ダブルクリックまたは右クリックで開きます。", "長押しで開きます。")]
+    [TestCase("アイコンにマウスカーソルを乗せれば", "アイコンを長押しすれば")]
+    [TestCase("双击或右击打开", "长按打开")]
+    [TestCase("把鼠标移到道具图标上即可查看", "长按道具图标即可查看")]
+    [TestCase("鼠标移动至图章上方可查看", "长按图章可查看")]
     [TestCase("ダブルクリックで開きます。", "長押しで開きます。")]
     [TestCase("双击打开", "长按打开")]
     [TestCase("\uB9C8\uC6B0\uC2A4 \uC62C\uB824 \uBA54\uB274 \uD3BC\uCE58\uAE30", "\uB20C\uB7EC\uC11C \uBA54\uB274 \uD3BC\uCE58\uAE30")]
@@ -37,6 +49,9 @@ public class TouchWordsTests
     [TestCase("A mouse lives in this wheel house.")]
     [TestCase("Shift + left-click to link the item, right-click to use it.")]
     [TestCase("\uC88C\uCE21 \uC2A4\uD2F1\uC744 \uB354\uBE14\uD074\uB9AD")]
+    [TestCase("Double-click the left stick to run.")]
+    [TestCase("左スティックのダブルクリック")]
+    [TestCase("Equip it by right-clicking along with the skin tab shortcut.")]
     [TestCase("\uC7A5\uCC29 \uB2E8\uCD95\uD0A4\uC640 \uD568\uAED8 \uC6B0\uD074\uB9AD\uD558\uBA74")]
     public void OtherTextsStay(string text) => Assert.That(TouchWords.Swapped(text), Is.SameAs(text));
 
@@ -64,6 +79,11 @@ public class TouchWordsTests
     [TestCase("Press Tab to enlarge the minimap.", true)]
     [TestCase("The table is stable.", false)]
     public void ASentenceNamesAKey(string text, bool names) => Assert.That(TouchWords.NamesKey(text), Is.EqualTo(names));
+
+    /// <summary>A pad's stick is meant, not the letters inside an item's name.</summary>
+    [Test]
+    public void ANameThatHoldsTheWordStickIsSwapped() =>
+        Assert.That(TouchWords.Swapped("ミスティック箱をダブルクリック"), Is.EqualTo("ミスティック箱を長押し"));
 
     sealed class OwnCopy : System.Runtime.Loader.AssemblyLoadContext { }
 
@@ -112,7 +132,10 @@ public class TouchWordsTests
     [TestCase("kr")]
     public void EveryTextOfTheData(string language)
     {
-        var text = new GameStrings(new PackSet(DataSets.Dir()), language);
+        var packs = new PackSet(DataSets.Dir());
+        // without its folder the tables hand out the English texts: that would test English again
+        if (!packs.Exists("Xml", $"string/{language}/korflash.xml")) Assert.Ignore($"this data set has no {language} texts");
+        var text = new GameStrings(packs, language);
         var seen = new HashSet<string>();
         var bad = new List<string>();
         var unknown = new List<string>();
