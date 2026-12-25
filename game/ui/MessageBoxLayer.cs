@@ -313,6 +313,8 @@ public partial class MessageBoxLayer : CanvasLayer
         if (e is InputEventMouseButton or InputEventMouseMotion) { ForwardMouse(e); return; }
         if (!ViewShown) return;
         if (e is not InputEventKey { Pressed: true, Echo: false } k) return;
+        // the pad's cancel for the window with its mark: the box had its own chance (PadAction), and one beside that window is not answered by it
+        if (k.Device == HudScene.PadKeyDevice) return;
         if (!Movement.MoveInput.IsAppActive || As3View.ImeComposing) return;
         bool textFocused = AnyTextFocused();
         string key = ResolveKey(k, textFocused);

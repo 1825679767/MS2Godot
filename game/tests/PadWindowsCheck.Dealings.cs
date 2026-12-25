@@ -359,11 +359,34 @@ public partial class PadWindowsDriver
             await Seconds(3);
             await Shot("enchant-result");
         }
+        await CancelBesideAnInvitation();
         // cancel ends the talk that opened it, and there is none here
         Field<ItemEnchantDialogController>("itemEnchant").Close();
         Check(await Until(() => Focus.Window == null) && closed == 1, $"the enchant window closes once: {closed} {Where}");
         await Seconds(0.6);
         await Change(bag, gms2);
+    }
+
+    /// <summary>The enchant window's cancel goes out as an Escape, for the talk it belongs to: an invitation beside the window is not turned down by it.</summary>
+    async Task CancelBesideAnInvitation()
+    {
+        var c = MessageBoxLayer.Instance.Controller;
+        var before = c.AnswerPartyInvite;
+        int answers = 0;
+        try
+        {
+            c.AnswerPartyInvite = _ => answers++;
+            PartyInviteBox.OnInvite(new PartyInvite("Wanderer", 3), false, false, _ => { });
+            await Seconds(0.8);
+            Check(!c.IsIdle && In<EnchantWindowHost>(), "an invitation beside the enchant window: " + Where);
+            await Press(East);
+            await Seconds(0.6);
+            Check(!c.IsIdle && answers == 0, $"cancel is the window's, the invitation stays: {answers} {Where}");
+            c.ProcessKey("escape");
+            await Seconds(0.6);
+            Check(c.IsIdle, "the invitation is gone");
+        }
+        finally { c.AnswerPartyInvite = before; }
     }
 
     async Task Change(Dictionary<long, Item> bag, bool gms2)
