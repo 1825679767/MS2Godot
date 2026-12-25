@@ -48,7 +48,8 @@ public sealed class RemakeWindowHost : NativeWindowHost
             case RemakePart.Change: return new(FingerHit.Risky, FingerSpot.Plain);
             case RemakePart.Lock or RemakePart.Set: return new(FingerHit.Target, FingerSpot.Plain);
             case >= RemakePart.ItemUp and <= RemakePart.ItemTrack:
-                return new(Window.Enabled(h) && Window.ItemScroll.Last > 0 ? FingerHit.Target : FingerHit.None, FingerSpot.Handle);
+                bool on = Window.Enabled(h) && Window.ItemScroll.Last > 0;
+                return new(on ? FingerHit.Target : FingerHit.None, FingerSpot.Handle, Off: !on);
             default: return new(FingerHit.None, FingerSpot.Plain);
         }
     }

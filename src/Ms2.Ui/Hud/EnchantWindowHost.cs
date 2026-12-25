@@ -50,12 +50,14 @@ public sealed class EnchantWindowHost : NativeWindowHost
             case EnchantPart.Enchant: return new(FingerHit.Risky, FingerSpot.Plain);
             case EnchantPart.StackUp or EnchantPart.StackDown: return new(FingerHit.Target, FingerSpot.Plain);
             case >= EnchantPart.ItemUp and <= EnchantPart.ItemTrack:
-                return new(Window.Enabled(h) && Window.ItemScroll.Last > 0 ? FingerHit.Target : FingerHit.None, FingerSpot.Handle);
+                return Bar(Window.Enabled(h) && Window.ItemScroll.Last > 0);
             case >= EnchantPart.CatalystUp and <= EnchantPart.CatalystTrack:
-                return new(Window.Enabled(h) && Window.CatalystScroll.Last > 0 ? FingerHit.Target : FingerHit.None, FingerSpot.Handle);
+                return Bar(Window.Enabled(h) && Window.CatalystScroll.Last > 0);
             default: return new(FingerHit.None, FingerSpot.Plain);
         }
     }
+
+    static WindowLook Bar(bool on) => new(on ? FingerHit.Target : FingerHit.None, FingerSpot.Handle, Off: !on);
 
     void OnHover(EnchantHit from, EnchantHit to)
     {

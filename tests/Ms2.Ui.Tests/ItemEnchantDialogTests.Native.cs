@@ -2,6 +2,7 @@ using Ms2.Avm2.Flash;
 using Ms2.Net.Packets;
 using Ms2.Ui.Hud;
 using Ms2.Ui.Items;
+using Ms2.Ui.Touch;
 using NUnit.Framework;
 
 namespace Ms2.Ui.Tests;
@@ -63,6 +64,23 @@ public partial class ItemEnchantDialogTests
         Assert.That((r.Sent.OfType<ItemEnchantSelectRequest>().Count(), r.Sent.OfType<ItemEnchantRequest>().Count()), Is.EqualTo((1, 0)));
         r.Book.Apply(r.Info(uid));
         Assert.That((w.Phase, w.Outcome), Is.EqualTo((EnchantPhase.Chosen, (EnchantResult)null)));
+    }
+
+    [GameData]
+    [Test]
+    public void NativeWindow_AStillScrollBarKeepsAFinger()
+    {
+        WindowLook Arrow(int items)
+        {
+            var r = new Rig(before: x => { for (int i = 0; i < items; i++) x.Add(5 + i, 3); }, native: true);
+            Ticks(r, 60);
+            var (x, y) = ((AsDisplayObject)r.Host.Entity).LocalToGlobal(EnchantWindow.ScrollX + 12, EnchantWindow.ItemsY + EnchantWindow.ArrowHeight + EnchantWindow.TrackHeight + 10);
+            return r.N.Look(x, y);
+        }
+        var still = Arrow(2);
+        Assert.That((still.Hit, still.Off), Is.EqualTo((FingerHit.None, true)), "nothing to scroll: the arrow takes the finger from the items");
+        var moving = Arrow(60);
+        Assert.That((moving.Hit, moving.Off), Is.EqualTo((FingerHit.Target, false)));
     }
 
     [GameData]
