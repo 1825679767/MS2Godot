@@ -149,8 +149,8 @@ public sealed class PhoneEnchantWindow : PhoneUpgradeWindow
             int width = row.W - 2 * (M.Button + g), middle = row.X + row.W / 2;
             var label = Kit.Text("charges", PhoneMarkup.Text(T("$s_enchant_fail_stack_point")), M.Text(36), PhoneKit.White, middle, row.Y + row.H / 4, PhoneAlign.Middle, width - 2 * g);
             var count = Kit.Text("charge count", string.Create(CultureInfo.InvariantCulture, $"({now}/{most})"), M.Text(44), PhoneKit.Gold, middle, row.Y + row.H * 3 / 4, PhoneAlign.Middle, width - 2 * g);
-            // the two lines stand together in the middle, by the sizes they fit in with: the lower one has the larger letters, and brackets that reach below them
-            int up = (int)Math.Round((Kit.Font.Cap(count.LabelSize) * 1.12 - Kit.Font.Cap(label.LabelSize)) / 4);
+            // the two lines stand together in the middle, by the capitals of the sizes they fit in with
+            int up = (int)Math.Round((Kit.Font.Cap(count.LabelSize) - Kit.Font.Cap(label.LabelSize)) / 4);
             // the original tells what charges are over a small sign beside them
             var info = Kit.Button("charge info", new PhoneRect(row.X + M.Button + g, row.Y, width, M.Button), null,
                 () => Say(PhoneMarkup.Text(T("$s_enchant_fail_stack_info_tooltip"))), PhoneLook.Cell);
