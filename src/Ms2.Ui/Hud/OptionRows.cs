@@ -103,7 +103,7 @@ public static class OptionRows
         Head("reset_interface", 370, width: 280),
         new(OptionKind.Button, "m_resetUILayout", S + "button_init", 300, 365, 120, 29),
         Line(409),
-        Check("m_enableMouseControl", "enable_mousecontrol", 19, 418, 455.2) with { Feature = 0xaf },
+        Check("m_enableMouseControl", "enable_mousecontrol", 19, 418, 310.3) with { Feature = 0xaf },
     };
 
     static OptionRowDef[] Status() => new[]
@@ -251,7 +251,7 @@ public static class OptionRows
 
     static OptionRowDef[] GamePad() => new[]
     {
-        Check("m_bGamePadUse", "gamepad_use", 19, 14, 455.2),
+        Check("m_bGamePadUse", "gamepad_use", 19, 14, 289.7),
         Line(51),
         Head("gamepad_sensitivity_h", 63) with { Name = "m_sensitivityHText" },
         Slider("m_sensitivityH", 86, 1, 50, 1, 278.3),
@@ -262,9 +262,9 @@ public static class OptionRows
         Head("gamepad_lstick_sensitivity", 207) with { Name = "m_gamePadLStickMoveSensitivityText", Feature = 0xd6 },
         Slider("m_gamePadLStickMoveSensitivity", 230, 0, 100, 1, 276.3) with { Feature = 0xd6 },
         Line(267) with { Feature = 0xd6, Adds = 72 },
-        Check("m_bShowSkillName", "gamepad_skillname", 19, 207, 455.2),
+        Check("m_bShowSkillName", "gamepad_skillname", 19, 207, 289.7),
         Line(244),
-        Check("m_bVibration", "gamepad_vibration", 19, 256, 455.2) with { Feature = 0xc3 },
+        Check("m_bVibration", "gamepad_vibration", 19, 256, 289.7) with { Feature = 0xc3 },
     };
 
     static OptionRowDef[] Keys() => new OptionRowDef[] { new(OptionKind.Keys, "m_keyList", null, 6, 10, 479, 508) };

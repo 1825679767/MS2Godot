@@ -1,0 +1,161 @@
+using Ms2.Avm2;
+using Ms2.Avm2.Flash;
+using Ms2.Formats.Options;
+using Ms2.Ui.Hud;
+using NUnit.Framework;
+using Host = Ms2.Ui.Tests.GameOptionTests.Host;
+
+namespace Ms2.Ui.Tests;
+
+/// <summary>The options window drawn by the engine beside its movie: the same mouse on the same stage has to do the same.</summary>
+[TestFixture]
+[DataFixture]
+public class OptionWindowTests
+{
+    /// <summary>Both windows: the movie's of a <see cref="OptionFormTests.Pair"/> and the native one on its own stage.</summary>
+    internal sealed class Both
+    {
+        public OptionFormTests.Pair P;
+        public Host Host;
+        public UiHost H;
+        public OptionWindowHost N;
+        public OptionWindow W => N.Window;
+        public OptionForm Form => Host.Movie.Form;
+        double x, y;
+
+        public void Ticks(int n = 2)
+        {
+            for (int i = 0; i < n; i++) { P.H.Player.Tick(); H.Player.Tick(); N.Advance(1 / 60d); }
+            Host.Dialog.Update(); P.Movie.Dialog.Update();
+        }
+        public void Move(double gx, double gy) { (x, y) = (gx, gy); P.H.Player.MouseMove(gx, gy); H.Player.MouseMove(gx, gy); Ticks(1); }
+        public void Button(bool down) { P.H.Player.MouseButton(down); H.Player.MouseButton(down); Ticks(1); }
+        public void Click(double gx, double gy, int after = 2) { Move(gx, gy); Button(true); Button(false); Ticks(after); }
+        public void Wheel(int sign) { UiScrollPolicy.DispatchWheel(P.H.Player, sign, P.H.Model.EffectiveUiScrollSpeed); UiScrollPolicy.DispatchWheel(H.Player, sign, H.Model.EffectiveUiScrollSpeed); Ticks(2); }
+
+        public (double X, double Y) Origin => N.Entity.LocalToGlobal(0, 0);
+        public void ClickAt(double wx, double wy, int after = 2) { var (ox, oy) = Origin; Click(ox + wx, oy + wy, after); }
+
+        /// <summary>The page of the movie, and how far it is scrolled.</summary>
+        public AsDisplayObject MoviePage => (AsDisplayObject)P.H.Invoke(P.H.Entity, "getTabComponent", Form.Current.Index);
+        public double MovieOffset => N.Entity.LocalToGlobal(0, OptionWindow.PageY).Item2 - MoviePage.LocalToGlobal(0, 0).Item2;
+
+        public void Show(int tab) { P.Show(tab); Form.ShowTab(tab); Ticks(4); }
+    }
+
+    internal static Both Open(double stageW = 1280, double stageH = 720, bool features = false, int scene = 0)
+    {
+        var b = new Both { P = OptionFormTests.Open(features, scene: scene, stageW: (int)stageW, stageH: (int)stageH) };
+        var h = b.P.H;
+        var names = OptionFormTests.MovieNames(h);
+        double bar = Rt.ToNumber(h.Get(h.Child("m_option"), "width"));
+        (b.H, b.Host) = GameOptionTests.Load(0, (int)stageW, (int)stageH, host =>
+        {
+            OptionFormTests.Same(host, features, true, null);
+            host.Movie.Form = new OptionForm(host.Dialog, t => h.Player.Translate?.Invoke(t) ?? t, t => OptionFormTests.Width(h, t), (s, n) => names.Contains((s, n)));
+            b.N = new OptionWindowHost(host.Movie, bar < 645 ? 630 : 660);
+            host.Stage = b.N.Player;
+        }, scene);
+        b.Ticks(60);   // the opening motion ends
+        b.Show(b.P.Tabs.Keys.Min());
+        return b;
+    }
+
+    static string S(object o) => Rt.IsNullish(o) ? "" : Rt.ToString(o);
+    static (double X, double Y) At(AsObject o) => ((AsDisplayObject)o).LocalToGlobal(0, 0);
+
+    [Test, GameData]
+    public void EverythingStandsWhereTheMovieHasIt([Values(1280, 1920, 2560)] int width, [Values(720, 1080)] int height)
+    {
+        var b = Open(width, height);
+        var h = b.P.H;
+        var bad = new List<string>();
+        var (ox, oy) = b.Origin;
+        void Same(string what, object o, OptionBox box, double off = 1)
+        {
+            if (o is not AsDisplayObject) { bad.Add(what + " is not in the movie"); return; }
+            var (x, y) = At((AsObject)o);
+            if (Math.Abs(x - ox - box.X) > off || Math.Abs(y - oy - box.Y) > off) bad.Add($"{what} at {box.X:0.##},{box.Y:0.##} is {x - ox:0.##},{y - oy:0.##} in the movie");
+        }
+        Same("the window", h.Entity, new(0, 0, 0, 0), 0.6);
+        Same("close", h.Child("m_close"), OptionWindow.CloseBox);
+        Same("defaults", h.Child("m_init"), OptionWindow.DefaultsBox);
+        Same("apply", h.Child("m_apply"), OptionWindow.ApplyBox);
+        Same("ok", h.Child("m_ok"), OptionWindow.OkBox);
+        Same("scroll bar", h.Child("m_scrollBar"), new(b.W.Scroll.X, b.W.Scroll.Y, 0, 0));
+        Same("search", h.Invoke(h.Entity, "getChildByName", "m_optionSearch"), OptionWindow.SearchBox);
+        Same("hits", h.Invoke(h.Entity, "getChildByName", "m_optionSearchHits"), OptionWindow.HitsBox);
+        void Buttons(string name, OptionSpot spot, int count)
+        {
+            var seen = new List<AsObject>();
+            void Walk(AsContainer c)
+            {
+                for (int i = 0; i < c.numChildren; i++)
+                    if (c.getChildAt(i) is AsContainer k) { if (k.visible && S(h.Get(k, "label")) != "") seen.Add(k); else Walk(k); }
+            }
+            Walk((AsContainer)h.Child(name));
+            Assert.That(seen, Has.Count.EqualTo(count), name);
+            foreach (var (o, i) in seen.OrderBy(o => At(o).X + 10 * At(o).Y).Select((o, i) => (o, i))) Same(name + i, o, b.W.Box(new(spot, i)));
+        }
+        Buttons("m_option", OptionSpot.Group, b.Form.Groups.Count);
+        Buttons("m_category", OptionSpot.Sheet, b.Form.CurrentGroup.Sheets.Count(s => s.Listed));
+        Assert.That(bad, Is.Empty, string.Join("\n", bad));
+    }
+
+    /// <summary>Every row of every page pressed at its left end, in its middle and at its right end, the page wheeled to it.</summary>
+    [Test, GameData]
+    public void TheMouseDoesWhatItDoesInTheMovie([Values] bool features)
+    {
+        var b = Open(features: features);
+        var bad = new List<string>();
+        int pressed = 0, lists = 0;
+        var shut = new HashSet<string>();
+        void Compare(string when)
+        {
+            foreach (var d in OptionFormTests.Differences(b.P.H, b.Form, b.Form.Current.Index)) if (!bad.Exists(o => o.EndsWith(d))) bad.Add($"{when}: {d}");
+            if (Math.Abs(b.MovieOffset - b.W.Offset) > 1 && !b.W.OnKeys) bad.Add($"{when}: scrolled {b.W.Offset} is {b.MovieOffset:0.##} in the movie");
+        }
+        foreach (int tab in b.P.Tabs.Keys)
+        {
+            b.Show(tab);
+            if (b.W.OnKeys) continue;
+            string page = $"page {tab} {b.Form.Current.Label}";
+            var (ox, oy) = b.Origin;
+            for (int guard = 0; b.W.Offset > 0 && guard < 60; guard++) { b.Move(ox + 400, oy + 300); b.Wheel(1); }
+            Compare(page);
+            foreach (var c in b.W.Rows.Where(c => c.Shown && c.Kind is OptionKind.Check or OptionKind.Radio or OptionKind.Slider or OptionKind.Drop).OrderBy(c => c.Y).ToList())
+            {
+                for (int guard = 0; b.W.BoxOf(c).Bottom > (c.Kind == OptionKind.Drop ? 500 : 600) && b.W.Scroll.First < b.W.Scroll.Last && guard < 60; guard++) { b.Move(ox + 630, oy + 300); b.Wheel(-1); }
+                var box = b.W.BoxOf(c);
+                double cy = box.Y + box.Height / 2;
+                // a slider in the middle of a step: the movie's tracks are up to three units longer or shorter than each other
+                double steps = c.Kind == OptionKind.Slider ? Math.Round((c.Max - c.Min) / c.Step) : 1;
+                double half = c.Kind == OptionKind.Slider ? (OptionWindow.SliderLead + OptionWindow.SliderRange * Math.Floor(steps / 2) / steps) / box.Width : 0.5;
+                foreach (double part in c.Kind == OptionKind.Drop ? new[] { 0.5 } : new[] { 0.02, half, 0.97 })
+                {
+                    string when = $"{page} {c.Kind} {c.Name} pressed at {part}";
+                    b.ClickAt(box.X + box.Width * part, cy);
+                    pressed++;
+                    if (c.Kind == OptionKind.Drop && c.Takes && c.Items.Count > 0)
+                    {
+                        lists++;
+                        b.Ticks(20);
+                        if (!b.W.MenuOpen) { bad.Add(when + ": no list"); continue; }
+                        int row = b.W.MenuBar.First + (c.Index == b.W.MenuBar.First ? 1 : 0);
+                        var r = b.W.Box(new(OptionSpot.MenuRow, Math.Min(row, c.Items.Count - 1)));
+                        b.ClickAt(r.X + 12, r.Y + r.Height / 2, 20);
+                        if (b.W.MenuOpen) bad.Add(when + ": the list stays");
+                        // three lists of the Graphics page close again in the movie when it runs without a screen: they are picked for it
+                        if (b.P.Control(c.Name) is { } o && Rt.ToInt32(b.P.H.Get(o, "selectedIndex")) != c.Index) { shut.Add(c.Name); b.P.H.Set(o, "selectedIndex", c.Index); b.Ticks(2); }
+                    }
+                    Compare(when);
+                }
+            }
+        }
+        TestContext.WriteLine($"{pressed} presses, {lists} lists");
+        Assert.That(pressed, Is.GreaterThan(100));
+        Assert.That(lists, Is.GreaterThan(5));
+        Assert.That(shut, Is.SubsetOf(new[] { "m_shadow", "m_optimalHide", "m_multisampling" }));
+        Assert.That(bad, Is.Empty, string.Join("\n", bad.Take(40)));
+    }
+}

@@ -9,7 +9,7 @@ public sealed partial class OptionForm
     // whose own sliders stand wider keeps its own steps.
     const double FirstLine = 3, LineToCheck = 11, CheckPitch = 32, CheckToLine = 34, LineToLabel = 7, LabelToSlider = 23, SliderToLine = 23,
         LineToDrop = 12, DropToLabel = 6, DropPitch = 35, DropToLine = 42, DropGap = 12, HeadingToRow = 29, RowToNote = 27, DropToNote = 32,
-        NoteToRow = 29, NoteToLine = 31, NoteX = 46, LabelX = 16, CheckX = 20.35, LineX = 1.3, SliderX = 23, SliderWidth = 277.8, LabelHeight = 24;
+        NoteToRow = 29, NoteToLine = 31, NoteX = 46, LabelX = 16, CheckX = 20.35, CheckWidth = 451.9, LineX = 1.3, SliderX = 23, SliderWidth = 276, LabelHeight = 24;
     public const double DropWidth = 210, ButtonWidth = 190, FieldWidth = 60, TabWidth = 487;
 
     static string HeadingName(int row) => "m_ownHeader" + row;
@@ -141,6 +141,8 @@ public sealed partial class OptionForm
             if (sheet.rows.Find(c => c.Own && c.Row == -2) is { } split) (split.X, split.Y, split.Shown) = (lineX, lineY, !endsWithLine);
         }
         sheet.Height = sheet.ownRows is { Count: > 0 } ? PlaceOwn(sheet, lineY, toLabel, toLine, checkX, lineX) : lineY;
+        // the movie counts the Status page up to where its last row begins, shown or not
+        if (sheet.Key == 3) sheet.Height = sheet.rows.Find(c => c.Name == "m_displayHideHighlightMenu")?.Y ?? sheet.rows.Max(c => c.Y) + CheckPitch;
     }
 
     /// <summary>The page's own steps from a line to a slider's label and from the slider to the next line.</summary>
@@ -239,7 +241,7 @@ public sealed partial class OptionForm
                     break;
                 case OptionKind.Check or OptionKind.Button:
                     (c.X, c.Y) = (checkX, Row(LineToCheck));
-                    if (c.Kind == OptionKind.Check) c.Width = pageEnd - checkX - 8;
+                    if (c.Kind == OptionKind.Check) c.Width = CheckWidth;
                     else c.Width = Math.Min(pageEnd - checkX - 8, Math.Max(ButtonWidth, Math.Ceiling(textWidth(Read(c.Label))) + 24));
                     (next, end, lastY) = (c.Y + CheckPitch, c.Y + CheckToLine, c.Y);
                     break;

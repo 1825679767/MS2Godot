@@ -38,7 +38,7 @@ public sealed class GameOptionHost : IGameOptionDialogHost
 
     // ---- the movie --------------------------------------------------------------------------------------------------
 
-    public IOptionTab Tab => (IOptionTab)Movie ?? NoTab.Instance;
+    public IOptionTab Tab => Movie?.Controls ?? NoTab.Instance;
     public void Invoke(string method, params object[] args) => Movie?.Invoke(method, args);
     public string InvokeString(string method) => Movie?.InvokeString(method) ?? "";
     public void SetApplyEnabled(bool enabled) => Movie?.SetApplyEnabled(enabled);

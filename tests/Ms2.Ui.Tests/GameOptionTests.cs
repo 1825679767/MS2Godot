@@ -26,6 +26,8 @@ public class GameOptionTests
     internal sealed class Host : IGameOptionDialogHost
     {
         public GameOptionController Movie;
+        /// <summary>The stage of a window that is not the movie's.</summary>
+        public Ms2.Avm2.Flash.Player Stage;
         public GameOptionDialog Dialog;
         public readonly List<string> Log = new();
         public GameOption Opt = new(0) { SoundOption = { BgmSoundStep = 6, MainSoundStep = 8 } };
@@ -34,7 +36,7 @@ public class GameOptionTests
         /// <summary>The dialog runs on the native window's form instead of the movie.</summary>
         public OptionForm Form;
         public bool FormClosed;
-        public IOptionTab Tab => (IOptionTab)Form ?? Movie;
+        public IOptionTab Tab => (IOptionTab)Form ?? Movie.Controls;
         public void Invoke(string m, params object[] a) { if (Form != null) Form.Invoke(m, a); else Movie.Invoke(m, a); }
         public string InvokeString(string m) => Form != null ? Form.InvokeString(m) : Movie.InvokeString(m);
         public void SetApplyEnabled(bool e) { Log.Add("apply " + e); if (Form != null) Form.SetApplyEnabled(e); else Movie.SetApplyEnabled(e); }
@@ -138,7 +140,7 @@ public class GameOptionTests
         host.Movie = new GameOptionController { Dialog = host.Dialog };
         setup?.Invoke(host);
         if (tab != 0) host.Dialog.SetTab(tab);
-        var (rt, p) = src.Open(host.Movie.Movie, r => r.Budget = 20_000_000);
+        var (rt, p) = host.Stage is { } native ? (native.RT, native) : src.Open(host.Movie.Movie, r => r.Budget = 20_000_000);
         p.StageW = stageW; p.StageH = stageH;
         var model = new UiModel(tables);
         if (host.MovieFeatures) model.FeatureEnabledByName = n => host.Features.Contains(Array.IndexOf(FeatureTable.Names, n) + 1);

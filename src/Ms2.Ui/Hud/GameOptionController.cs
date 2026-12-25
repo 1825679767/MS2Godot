@@ -21,11 +21,47 @@ public sealed class GameOptionController : UiController, IOptionTab
     /// Invoke, CloseDialog, SetApplyEnabled) to this controller while the movie is loaded.</summary>
     public GameOptionDialog Dialog;
 
+    // ---- the window that is not the movie
+
+    /// <summary>The pages and rows of a window drawn natively, null while the movie shows them. It stays here when that window is made
+    /// anew (another text size, another screen), with every unsaved change and the place in the page.</summary>
+    public OptionForm Form { get; set; }
+    /// <summary>The window drawn natively, null for the movie's.</summary>
+    public IOptionWindow Native { get; set; }
+    /// <summary>What the dialog's pages write into and read.</summary>
+    public IOptionTab Controls => (IOptionTab)Form ?? this;
+    bool formLoaded;
+
+    public override AsObject FindEntity() => Native != null ? Native.Open(Host) : base.FindEntity();
+    public override bool CoversStage => Native is { CoversStage: true };
+
+    protected override bool AlignEntity(double stageW, double stageH)
+    {
+        if (Native == null) return base.AlignEntity(stageW, stageH);
+        if (CoversStage) { SetPositionInt(0, 0); return true; }
+        var (w, h) = Native.CentredSize;
+        Host.Set(Host.Entity, "x", (stageW - w) / 2);
+        Host.Set(Host.Entity, "y", (stageH - h) / 2);
+        return true;
+    }
+
+    /// <summary>Escape first leaves what is open inside the window.</summary>
+    public bool StepBack() => !IsClosed && Native?.StepBack() == true;
+    public override bool EscapeKey() => StepBack() || base.EscapeKey();
+
     /// <summary>OnLoadComplete @0x1419428d0: UIDialog's, then the dialog's (initData, the tab components, OpenTab).</summary>
     public override void OnLoadComplete()
     {
         base.OnLoadComplete();
         if (Host.Entity == null) return;
+        if (Form != null)
+        {
+            if (formLoaded) return;
+            formLoaded = true;
+            Dialog.OnLoadComplete();
+            Form.Loaded();
+            return;
+        }
         ResetOwnTabs();   // a new movie: the dialog asks for our entries again
         Dialog.OnLoadComplete();
         // the dialog opens on our own page
@@ -48,6 +84,7 @@ public sealed class GameOptionController : UiController, IOptionTab
     /// <summary>UIDialog::vfunc_67, the movie's close tween.</summary>
     public void CloseMovie()
     {
+        if (Form != null) { base.Close(); return; }
         camStrengthSlider = null;
         camStrengthValue = null;
         for (int i = 0; i < ownEntries.Count; i++) ownEntries[i].Built = null;
@@ -181,6 +218,7 @@ public sealed class GameOptionController : UiController, IOptionTab
     /// movie counts every tab of every group from 1), 0 when the movie is not as expected.</summary>
     public int AddOwnTab(IOwnOptionTab tab)
     {
+        if (Form != null) return Form.AddOwnTab(tab);
         // the same page again is a new load that did not pass through OnLoadComplete
         for (int i = 0; i < ownEntries.Count; i++)
             if (ReferenceEquals(ownEntries[i].Tab, tab)) { ResetOwnTabs(); break; }
@@ -288,6 +326,7 @@ public sealed class GameOptionController : UiController, IOptionTab
     /// greys every button but 1, 2 and 4, and ours hold graphics and reading settings like Graphics does.</summary>
     public void EnableOwnTab()
     {
+        if (Form != null) { Form.EnableOwnTab(); return; }
         if (Host?.Entity == null) return;
         for (int i = 0; i < ownEntries.Count; i++)
             if (ownEntries[i].Group > 0 && !ownEntries[i].InList) Host.Invoke(Host.Entity, "enableTabButton", ownEntries[i].Group, true);
@@ -375,6 +414,7 @@ public sealed class GameOptionController : UiController, IOptionTab
     /// False when the movie is not up or has no such tab.</summary>
     public bool ShowTab(int tabIndex)
     {
+        if (Form != null) return Form.ShowTab(tabIndex);
         if (!MovieNav(tabIndex, out int group, out int category)) return false;
         OpenMovieTab(group, category);
         return true;
@@ -1975,17 +2015,19 @@ public sealed class GameOptionController : UiController, IOptionTab
 
     public void Invoke(string method, object[] args)
     {
+        if (Form != null) { Form.Invoke(method, args); return; }
         if (Host?.Entity == null) return;
         Host.Invoke(method, args);
         if (string.Equals(method, "initData", StringComparison.Ordinal)) EnhanceCameraTab();
     }
 
-    public string InvokeString(string method) =>
+    public string InvokeString(string method) => Form != null ? Form.InvokeString(method) :
         Host?.Entity == null ? "" : Rt.ToString(Host.Invoke(method));
 
     /// <summary>SetApplyEnabled @0x141943820: GetChild&lt;ASButton&gt;("m_apply")->SetEnabled.</summary>
     public void SetApplyEnabled(bool enabled)
     {
+        if (Form != null) { Form.SetApplyEnabled(enabled); return; }
         if (Host?.Child("m_apply") is { } b) Host.Set(b, "enabled", enabled);
     }
 

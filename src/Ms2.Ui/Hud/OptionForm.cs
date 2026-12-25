@@ -80,6 +80,8 @@ public sealed class OptionSheet
 
     /// <summary>The part at the top of the view: a new view of the same page begins there.</summary>
     public OptionControl Top { get; set; }
+    /// <summary>How far the window with a mouse was scrolled then.</summary>
+    public int Place { get; set; }
     /// <summary>The first key row in view.</summary>
     public int FirstKey { get; set; }
 }
@@ -283,7 +285,7 @@ public sealed partial class OptionForm : IOptionTab
         Current = sheet;
         sheet.Group.Last = sheet;
         sheet.Top = null;
-        sheet.FirstKey = 0;
+        sheet.Place = sheet.FirstKey = 0;
         Build(sheet);
     }
 

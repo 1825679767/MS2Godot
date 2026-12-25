@@ -44,19 +44,22 @@ public class OptionFormTests
     /// <summary>The features the pages ask about, each data set's own ones or all of them.</summary>
     static readonly int[] Features = { 0xaf, 0xb5, 0xbe, 0x96, 0xf1, 0xe1, 0x8c, 0xdd, 0xd6, 0xc3 };
 
-    internal static Pair Open(bool features = false, bool own = true, int scene = 0, int tab = 0, Action<Host> setup = null)
+    /// <summary>What both sides of a pair begin with.</summary>
+    internal static void Same(Host host, bool features, bool own, Action<Host> setup)
     {
-        void Same(Host host)
-        {
-            host.MovieFeatures = features;
-            if (features) foreach (int f in Features) host.Features.Add(f);
-            host.Dialog = new GameOptionDialog(host);   // the pages follow the features
-            if (host.Movie != null) host.Movie.Dialog = host.Dialog;
-            if (own) host.Dialog.AddOwnPages(new GameOptionTests.Store());
-            setup?.Invoke(host);
-        }
+        host.MovieFeatures = features;
+        if (features) foreach (int f in Features) host.Features.Add(f);
+        host.Dialog = new GameOptionDialog(host);   // the pages follow the features
+        if (host.Movie != null) host.Movie.Dialog = host.Dialog;
+        if (own) host.Dialog.AddOwnPages(new GameOptionTests.Store());
+        setup?.Invoke(host);
+    }
+
+    internal static Pair Open(bool features = false, bool own = true, int scene = 0, int tab = 0, Action<Host> setup = null, int stageW = 1282, int stageH = 722)
+    {
+        void Same(Host host) => OptionFormTests.Same(host, features, own, setup);
         var p = new Pair();
-        (p.H, p.Movie) = GameOptionTests.Load(tab, setup: Same, scene: scene);
+        (p.H, p.Movie) = GameOptionTests.Load(tab, stageW, stageH, Same, scene);
         p.Native = new Host { SceneId = scene };
         Same(p.Native);
         if (tab != 0) p.Native.Dialog.SetTab(tab);
@@ -71,7 +74,7 @@ public class OptionFormTests
     }
 
     /// <summary>Every named control of the client's pages in the player's movie, by the page's symbol.</summary>
-    static HashSet<(string, string)> MovieNames(UiHost h)
+    internal static HashSet<(string, string)> MovieNames(UiHost h)
     {
         var all = new HashSet<(string, string)>();
         for (int key = 1; key <= 15; key++)
@@ -83,7 +86,7 @@ public class OptionFormTests
         return all;
     }
 
-    static double Width(UiHost h, string text)
+    internal static double Width(UiHost h, string text)
     {
         if (ruler == null || !ReferenceEquals(rulerHost, h))
         {
@@ -110,9 +113,8 @@ public class OptionFormTests
             : Has("slider") ? OptionKind.Slider : Has("dropdown_ani") ? OptionKind.Drop : Has("btn") ? OptionKind.Button : Has("input") ? OptionKind.Input : null;
     }
 
-    static List<Seen> MoviePage(Pair p, int tab)
+    static List<Seen> MoviePage(UiHost h, int tab)
     {
-        var h = p.H;
         var list = new List<Seen>();
         void Walk(AsObject parent, string prefix, double x0, double y0)
         {
@@ -142,19 +144,20 @@ public class OptionFormTests
         return list;
     }
 
-    static List<Seen> FormPage(Pair p) => p.Form.Current.Rows.Where(c => c.Shown).Select(c => new Seen(
+    static List<Seen> FormPage(OptionForm form) => form.Current.Rows.Where(c => c.Shown).Select(c => new Seen(
         c.Kind is OptionKind.Note or OptionKind.Text or OptionKind.Value ? OptionKind.Heading : c.Kind, c.Name, c.Kind == OptionKind.Input ? c.Text : c.Label, c.X, c.Y, true, c.Enabled,
         c.Selected, c.Value, c.Min, c.Max, c.Kind == OptionKind.Drop ? c.Index : -1, string.Concat(c.Items.Select(i => i + "|")))).ToList();
 
     /// <summary>What differs between the open page and the movie's.</summary>
-    static List<string> Differences(Pair p, int tab)
+    static List<string> Differences(Pair p, int tab) => Differences(p.H, p.Form, tab);
+    internal static List<string> Differences(UiHost h, OptionForm of, int tab)
     {
         var bad = new List<string>();
-        if (p.Form.Current.IsKeys) return bad;
-        var movie = MoviePage(p, tab);
-        var form = FormPage(p);
-        string page = $"page {tab} {p.Form.Current.Label}: ";
-        string Told(string t) => (p.H.Player.Translate?.Invoke(t) ?? t).Trim();
+        if (of.Current.IsKeys) return bad;
+        var movie = MoviePage(h, tab);
+        var form = FormPage(of);
+        string page = $"page {tab} {of.Current.Label}: ";
+        string Told(string t) => (h.Player.Translate?.Invoke(t) ?? t).Trim();
         foreach (var m in movie)
         {
             Seen f = null;
