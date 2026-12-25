@@ -7,17 +7,23 @@ public static class TtfWriter
 {
     const int Units = 2048;
 
-    /// <summary>The TTF of the flash font class <paramref name="fontClass"/> of a font library (gfxfontlib):
+    /// <summary>The TTF of the flash font class <paramref name="fontClass"/> of a font library (gfxfontlib), or of the font
+    /// named <paramref name="fontName"/> when the client's font config maps the class to one (<see cref="FontConfig"/>):
     /// <paramref name="lib"/> is a parse of the library without glyphs, the outlines come from a light parse of that font
-    /// alone out of the library's file (<paramref name="file"/>, read only when the class is there). Null when the class
-    /// has no font. The per-install font files (the game's FontCache) are keyed by this assembly's build, so the class
+    /// alone out of the library's file (<paramref name="file"/>, read only when the font is there). Null when the library
+    /// has no such font. The per-install font files (the game's FontCache) are keyed by this assembly's build, so the class
     /// selection lives here with the writer.</summary>
-    public static byte[] BuildClass(SwfMovie lib, Func<byte[]> file, string fontClass)
+    public static byte[] BuildClass(SwfMovie lib, Func<byte[]> file, string fontClass, string fontName = null)
+    {
+        return Find(lib, fontClass, fontName) is { } c && file() is { } b
+            && SwfMovie.ParseLight(b, c.Id).Characters.TryGetValue(c.Id, out var one) && one.Font != null ? Build(one.Font) : null;
+    }
+
+    /// <summary>The library's font character: by its name when <paramref name="fontName"/> is given, else by its class.</summary>
+    public static Character Find(SwfMovie lib, string fontClass, string fontName = null)
     {
         foreach (var c in lib.Characters.Values)
-            if (c.Font != null && c.ClassName == fontClass)
-                return file() is { } b && SwfMovie.ParseLight(b, c.Id).Characters.TryGetValue(c.Id, out var one) && one.Font != null
-                    ? Build(one.Font) : null;
+            if (c.Font != null && (fontName != null ? c.Font.Name == fontName : c.ClassName == fontClass)) return c;
         return null;
     }
 
