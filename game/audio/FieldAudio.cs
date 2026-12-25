@@ -2668,16 +2668,8 @@ public partial class FieldAudio : Node, World.ITriggerSounds, FieldAudio.IMusicR
     }
 
     // The banks hold MPEG layer II, which Godot's mp3 decoder rejects: play the decoded PCM.
-    static AudioStreamWav Stream(int rate, int channels, byte[] data, bool loop) => new()
-    {
-        Format = AudioStreamWav.FormatEnum.Format16Bits,
-        Stereo = channels == 2,
-        MixRate = rate,
-        Data = data,
-        LoopMode = loop ? AudioStreamWav.LoopModeEnum.Forward : AudioStreamWav.LoopModeEnum.Disabled,
-        LoopBegin = 0,
-        LoopEnd = data.Length / (2 * channels),
-    };
+    static AudioStreamWav Stream(int rate, int channels, byte[] data, bool loop) =>
+        EventStream(rate, channels, data, loop, 0, data.Length / (2 * channels));
 
     /// <summary>The stream of an event's sound: looping as the event does, with the event's fade-in baked into its start
     /// (<see cref="EventFadeIn"/>).</summary>
@@ -2690,9 +2682,9 @@ public partial class FieldAudio : Node, World.ITriggerSounds, FieldAudio.IMusicR
     /// samples for it.</summary>
     internal static AudioStreamWav EventStream(int rate, int channels, byte[] data, bool loops, int begin, int end)
     {
-        var wav = Stream(rate, channels, data, loops);
-        wav.LoopBegin = begin;
-        wav.LoopEnd = end;
+        var wav = new AudioStreamWav { Format = AudioStreamWav.FormatEnum.Format16Bits, Stereo = channels == 2, MixRate = rate };
+        if (loops) WavData.SetLoop(wav, data, begin, end);
+        else (wav.Data, wav.LoopBegin, wav.LoopEnd) = (data, begin, end);
         return wav;
     }
 }
