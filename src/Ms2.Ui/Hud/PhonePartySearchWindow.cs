@@ -15,7 +15,7 @@ public sealed class PhonePartySearchWindow : PhoneWindow
     /// <summary>The cross that closes the page, as wide as over the other phone windows' last column.</summary>
     internal const double CloseWidth = 248;
     const uint Soft = 0xccd2da;
-    public const string TitlePicture = PhoneMailWindow.TitlePicture;
+    public const string TitlePicture = "commonresource#export_common_menu_partysearch";
     const string BackPicture = "component_v1#export_btn_page_prev:alpha", OnPicture = "component_v1#export_btn_page_next:alpha";
     /// <summary>The pictures the window needs, loaded before it opens.</summary>
     public static readonly string[] Pictures = [TitlePicture, BackPicture, OnPicture];
