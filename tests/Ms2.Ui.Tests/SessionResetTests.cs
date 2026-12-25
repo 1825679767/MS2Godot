@@ -675,6 +675,29 @@ public partial class LiveSession
         string live = HudSource.File(System.IO.Path.Combine("..", "net", "LiveSession.cs"));
         int known = live.IndexOf("game.Is(p, Inbound.NpcSkillSpread) || game.Is(p, Inbound.ItemOptionSimulator)", System.StringComparison.Ordinal);
         Assert.That(known, Is.GreaterThan(0));
-        Assert.That(known, Is.LessThan(live.IndexOf("UnhandledOpcodes?.Add(p.Opcode)", System.StringComparison.Ordinal)));
+        var part = System.Text.RegularExpressions.Regex.Matches(live[..known], @"\n    bool (Handle\w+)\(Ms2\.Net\.Wire\.RawPacket p\)").Last().Groups[1].Value;
+        Assert.That(PacketParts(live).Called, Does.Contain(part));
+    }
+
+    /// <summary>The packet handler asks its parts one after another, each once, and calls a packet unknown after the last (a part
+    /// left out would lose its packets without a word, and one asked twice would take them twice).</summary>
+    [Test]
+    public void ThePacketHandlerAsksEveryPartOnce()
+    {
+        var (called, made) = PacketParts(HudSource.File(System.IO.Path.Combine("..", "net", "LiveSession.cs")));
+        Assert.That(made, Has.Count.GreaterThan(1));
+        Assert.That(called, Is.EqualTo(made), "in the order they are written in");
+    }
+
+    /// <summary>The parts the handler asks before a packet counts as unknown, and the parts there are.</summary>
+    static (System.Collections.Generic.List<string> Called, System.Collections.Generic.List<string> Made) PacketParts(string live)
+    {
+        int handler = live.IndexOf("\n    void Handle(Ms2.Net.Wire.RawPacket p)", System.StringComparison.Ordinal);
+        int unknown = live.IndexOf("UnhandledOpcodes?.Add(p.Opcode)", handler, System.StringComparison.Ordinal);
+        Assert.That(handler, Is.GreaterThan(0));
+        Assert.That(unknown, Is.GreaterThan(handler));
+        System.Collections.Generic.List<string> Names(string text, string pattern) =>
+            System.Text.RegularExpressions.Regex.Matches(text, pattern).Select(m => m.Groups[1].Value).ToList();
+        return (Names(live[handler..unknown], @"\b(Handle\w+)\(p\)"), Names(live, @"\n    bool (Handle\w+)\(Ms2\.Net\.Wire\.RawPacket p\)"));
     }
 }

@@ -171,7 +171,9 @@ public partial class GameFlow : Node
         newsAt = WhatsNew.OpensAt(firstScene, DisplayServer.GetName() == "headless", scripted, start.Mode);
         GetTree().SceneChanged += ShowNews;
         Go(start.Mode == LaunchMode.Launcher ? State.Launcher : State.Login);
+#if MS2_LIVEDRIVE
         if (Net.LiveSession.Enabled) _ = Net.LiveSession.AutoDrive(this);
+#endif
         if (shotDir != null) { DirAccess.MakeDirRecursiveAbsolute(shotDir); _ = boxScript ? BoxScript() : Script(); }
     }
 

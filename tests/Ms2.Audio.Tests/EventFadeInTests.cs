@@ -59,7 +59,8 @@ public class EventFadeInTests
     {
         var pcm = new Pcm16 { Rate = 48000, Channels = 1, Samples = Enumerable.Range(0, 600).Select(i => (short)(1000 + i)).ToArray() };
         var b = EventFadeIn.Bytes(pcm, fadeFrames * 1000 / 48000, true, out int begin, out int end);
-        Assert.That((begin, end, b.Length), Is.EqualTo((fadeFrames, fadeFrames + 600, (fadeFrames + 600) * 2)));
+        Assert.That((begin, end, b.Length), Is.EqualTo((fadeFrames, fadeFrames + 600, (fadeFrames + 600 + 1) * 2)));
+        Assert.That(LoopTail.Has(b, 2, begin, end), "the frame after the loop's end");
         // playback: the first pass to end, then the loop from begin, again and again
         for (int t = 0; t < 4000; t++)
         {
@@ -70,13 +71,18 @@ public class EventFadeInTests
         }
     }
 
-    /// <summary>An event without a fade-in plays its plain bytes over its whole length, as before.</summary>
-    [Test]
-    public void NoFadeInKeepsThePlainSound()
+    /// <summary>An event without a fade-in plays its plain bytes over its whole length, a loop with its first frame once more
+    /// after its end (<see cref="LoopTail"/>).</summary>
+    [TestCase(1)]
+    [TestCase(2)]
+    public void NoFadeInKeepsThePlainSound(int ch)
     {
-        var pcm = Constant(44100, 1, -1234, 500);
-        Assert.That(EventFadeIn.Bytes(pcm, 0, true, out int begin, out int end), Is.EqualTo(pcm.ToBytes()));
+        var pcm = new Pcm16 { Rate = 44100, Channels = ch, Samples = Enumerable.Range(0, 500 * ch).Select(i => (short)(i * 61 - 9000)).ToArray() };
+        var plain = pcm.ToBytes();
+        Assert.That(EventFadeIn.Bytes(pcm, 0, false, out _, out _), Is.EqualTo(plain));
+        Assert.That(EventFadeIn.Bytes(pcm, 0, true, out int begin, out int end), Is.EqualTo(plain.Concat(plain.Take(ch * 2))));
         Assert.That((begin, end), Is.EqualTo((0, 500)));
+        Assert.That(EventFadeIn.Bytes(new Pcm16 { Rate = 44100, Channels = ch, Samples = [] }, 0, true, out _, out _), Is.Empty);
     }
 
     /// <summary>
@@ -91,6 +97,7 @@ public class EventFadeInTests
         var lib = new SoundLibrary(Path.Combine(PanLevelTests.DataDir(DataSets.Var), "Sound"));
         var meso = lib.ResolveEvent("MS2Sound/Sound/Item/09200002");
         var mesoPcm = MpegDecoder.Decode(meso);
+        Assert.That(meso.Loops, Is.False);
         Assert.That(EventFadeIn.Bytes(mesoPcm, meso.Event.FadeIn, meso.Loops, out _, out _), Is.EqualTo(mesoPcm.ToBytes()));
         int checkedCount = 0;
         foreach (var ev in PanLevelTests.Fev(DataSets.Var).AllEvents.Where(e => e.FadeIn >= 500))
@@ -121,11 +128,12 @@ public class EventFadeInTests
     {
         var pcm = new Pcm16 { Rate = 48000, Channels = ch, Samples = Enumerable.Range(0, frames * ch).Select(i => (short)((i * 7919) % 30000 - 15000)).ToArray() };
         var want = EventFadeIn.Bytes(pcm, fadeInMs, loops, out int wantBegin, out int wantEnd);
-        var b = new byte[(frames + EventFadeIn.Frames(fadeInMs, 48000)) * ch * 2 + 64];
+        var b = new byte[(frames + EventFadeIn.Frames(fadeInMs, 48000) + 1) * ch * 2];
         pcm.ToBytes().CopyTo(b, 0);
         int length = EventFadeIn.BakeInPlace(b, frames, ch, 48000, fadeInMs, loops, out int begin, out int end);
         Assert.That((begin, end, length), Is.EqualTo((wantBegin, wantEnd, want.Length)));
         Assert.That(b.AsSpan(0, length).SequenceEqual(want), Is.True);
+        Assert.That(LoopTail.Has(want, ch * 2, begin, end), Is.EqualTo(loops), "the frame after the loop's end");
     }
 
     /// <summary>
@@ -155,6 +163,7 @@ public class EventFadeInTests
             var got = EventLoopPcm.Decode(mp3, ev.FadeIn);
             Assert.That((got.Rate, got.Channels, got.LoopBegin, got.LoopEnd), Is.EqualTo((pcm.Rate, pcm.Channels, wantBegin, wantEnd)));
             Assert.That(got.Bytes.SequenceEqual(want), Is.True, "the faded bytes");
+            Assert.That(LoopTail.Has(got.Bytes, got.Channels * 2, got.LoopBegin, got.LoopEnd), "the kept buffer has the frame after the loop's end, so the stream needs no copy");
             Assert.That(got.Stereo, Is.EqualTo(stereo));
             got.Release();
             if (pass == 1) second = GC.GetAllocatedBytesForCurrentThread() - before;
