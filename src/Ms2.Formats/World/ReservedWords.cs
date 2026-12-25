@@ -80,7 +80,7 @@ public sealed class ReservedWords
     /// <summary>The names ReplaceValueWords knows.</summary>
     public static readonly string[] ValueWordNames =
     {
-        "$MyPCName", "$MyPcName", "$male", "$malechateado", "$female", "$ppr", "$pp", "$pp2", "$MyPCHp", "$MyPCLevel", "$paneltyPrice", "$key",
+        "$MyPCName", "$MyPcName", "$MyPCNam", "$male", "$malechateado", "$female", "$ppr", "$pp", "$pp2", "$MyPCHp", "$MyPCLevel", "$paneltyPrice", "$key",
         "$rouletteTotal", "$rouletteCurrent", "$roulettePrev",
     };
 
@@ -133,6 +133,8 @@ public sealed class ReservedWords
         ["$MyPCName"] = (_, _, _) => playerName,
         // DEPARTURE: a slip of $MyPCName in a shipped English and Portuguese world quest talk; the client's map is case sensitive and shows it raw
         ["$MyPcName"] = (_, _, _) => playerName,
+        // DEPARTURE: the same slip in the greetings of the Chinese field quests
+        ["$MyPCNam"] = (_, _, _) => playerName,
         ["$male"] = (t, _, _) => Gender(t, playerGender ?? LocalPlayerGender?.Invoke()),
         // DEPARTURE: a slip in one Portuguese npc talk, "$malechateado:,female:chateada$", which the client shows raw
         ["$malechateado"] = (_, _, _) => Gender("$male:chateado,female:chateada$", playerGender ?? LocalPlayerGender?.Invoke()),
@@ -243,7 +245,8 @@ public sealed class ReservedWords
         return s;
     }
 
-    /// <summary>FUN_1416fc320: the scan over the text with one word map.</summary>
+    /// <summary>FUN_1416fc320: the scan over the text with one word map. DEPARTURE: a "$" no word name follows does not take the next word's
+    /// "$" for its end; some Chinese talks have such a stray one, and the client shows the word after it raw.</summary>
     public static string Replace(string s, IReadOnlyDictionary<string, Word> words)
     {
         if (string.IsNullOrEmpty(s)) return s ?? "";
@@ -256,7 +259,7 @@ public sealed class ReservedWords
             if (words.TryGetValue(TokenName(token), out var word))
                 s = s[..pos] + (word(token, TokenArgument(token), s) ?? "") + s[(end + 1)..];
             else
-                pos = end + 1;
+                pos = char.IsAsciiLetter(token[1]) ? end + 1 : end;
         }
         return s;
     }

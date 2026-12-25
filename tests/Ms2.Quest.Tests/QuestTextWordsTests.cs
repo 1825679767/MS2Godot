@@ -40,6 +40,25 @@ public class QuestTextWordsTests
         Assert.That(t.QuestDescFameUI(1), Is.EqualTo("Use Slash, see Shop"));
     }
 
+    /// <summary>Rw_ItemPlural, Rw_NpcPlural and Rw_NpcNamePlural (reservedwordtable.cpp:575-630 and 847-851): Korean, Japanese and Chinese
+    /// read the names themselves, whatever the plural tables hold.</summary>
+    [TestCase("kr", "Snail", "Leaf")]
+    [TestCase("jp", "Snail", "Leaf")]
+    [TestCase("cn", "Snail", "Leaf")]
+    [TestCase("en", "Snails", "Leaves")]
+    [TestCase("de", "Snails", "Leaves")]
+    public void ThePluralWordsReadTheNamesWhereALanguageHasNoPlurals(string language, string npc, string item)
+    {
+        var words = new ReservedWords();
+        words.AddTable(ReservedWords.NpcName, XDocument.Parse(@"<ms2><key id=""7"" name=""Snail"" /></ms2>"), null);
+        words.AddTable(ReservedWords.NpcNamePlural, XDocument.Parse(@"<ms2><key id=""7"" name=""Snails"" /></ms2>"), null);
+        words.AddTable(ReservedWords.ItemName, XDocument.Parse(@"<ms2><key id=""8"" name=""Leaf"" /></ms2>"), null);
+        words.AddTable(ReservedWords.ItemNamePlural, XDocument.Parse(@"<ms2><key id=""8"" name=""Leaves"" /></ms2>"), null);
+        words.BuildPlurals([language]);
+        words.ResolveTables();
+        Assert.That(words.ReplaceObjectWords("$npcNamePlural:7$ $itemPlural:8$"), Is.EqualTo(npc + " " + item));
+    }
+
     [Test]
     public void ARowNamingItselfEndsWithThatWordEmpty()
     {

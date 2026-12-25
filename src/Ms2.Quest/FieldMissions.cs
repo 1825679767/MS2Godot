@@ -47,6 +47,7 @@ public sealed class FieldMissions
     public static FieldMissions Load(PackSet packs, string[] languages, string locale, Func<string, bool> featureOn, ReservedWords words = null)
     {
         var m = new FieldMissions(locale, featureOn);
+        languages = Ms2.Formats.World.GameStrings.WithOwnFolder(packs, languages);
         var names = packs.List("Xml").ToList();
         foreach (var entry in names.Where(n => n.StartsWith("quest/", StringComparison.OrdinalIgnoreCase)
                                             && n.EndsWith(".xml", StringComparison.OrdinalIgnoreCase)))
@@ -363,8 +364,8 @@ public sealed class FieldMissions
 
 /// <summary>
 /// CReservedWordTable's object words (ReplaceObjectWords, reservedwordtable.cpp) that quest descriptions use, over the
-/// CStringTable tables (Table/string.xml: 1 itemName, 2 npcName, 3 mapName, 19 npcTitle, 61 npcNamePlural). The
-/// language is English (GetLanguageCodeW 2), so the plural words read the plural tables.
+/// CStringTable tables (Table/string.xml: 1 itemName, 2 npcName, 3 mapName, 19 npcTitle, 61 npcNamePlural). The plural
+/// words read the plural tables, or in a language without plurals the singular ones (<see cref="BuildPlurals"/>).
 /// </summary>
 public sealed partial class ReservedWords
 {
@@ -414,13 +415,21 @@ public sealed partial class ReservedWords
     /// <summary>
     /// The plural item and npc names of an English client, as GameStrings.Table gives them: a row that is the data's marker
     /// ("&lt;Korean name&gt;:s", ":s") or Hangul is built from the singular name (GameStrings.PluralName), so the quest texts
-    /// read the same plural as every other surface. After the tables are read, before <see cref="ResolveTables"/>.
+    /// read the same plural as every other surface. In Korean, Japanese and Chinese the client's plural words read the singular
+    /// names (Rw_ItemPlural, Rw_NpcPlural and Rw_NpcNamePlural for languages 0, 1 and 3, reservedwordtable.cpp:575-630 and
+    /// 847-851), so the plural tables are the singular ones there; $masteryRecipePlural reads its own table in every language.
+    /// After the tables are read, before <see cref="ResolveTables"/>.
     /// </summary>
     public void BuildPlurals(string[] languages)
     {
-        if (languages.Length == 0 || !Ms2.Formats.World.GameStrings.ReadsPlurals(languages[0])) return;
+        if (languages.Length == 0) return;
+        bool singularOnly = !Ms2.Formats.World.GameStrings.ReadsPlurals(languages[0]);
         foreach (var (plural, singular) in new[] { (NpcNamePlural, NpcName), (ItemNamePlural, ItemName) })
-            if (tables.TryGetValue(plural, out var d))
+            if (singularOnly)
+            {
+                if (tables.TryGetValue(singular, out var names)) tables[plural] = names;
+            }
+            else if (tables.TryGetValue(plural, out var d))
                 foreach (var id in d.Where(kv => !Ms2.Formats.World.GameStrings.IsPluralName(kv.Value)).Select(kv => kv.Key).ToList())
                     d[id] = Ms2.Formats.World.GameStrings.PluralName(d[id], Get(singular, id));
     }
@@ -572,7 +581,7 @@ public sealed partial class ReservedWords
         return s.ToString();
     }
 
-    /// <summary>FUN_141700820 ($npcPlural in English): "&lt;title&gt; &lt;plural name&gt;", or the plural name alone without a title.</summary>
+    /// <summary>FUN_141700820 ($npcPlural): "&lt;title&gt; &lt;plural name&gt;", or the plural name alone without a title.</summary>
     public string NpcPluralName(long id)
     {
         string title = Get(NpcTitle, id), name = Get(NpcNamePlural, id);
