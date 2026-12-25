@@ -481,7 +481,7 @@ public sealed class ItemEnchantDialogController : UiController, IDragSlotOwner
         m.Add(("id", (uint)item.ItemId));
         m.Add(("itemName", Colored(item.ItemId, item.Rarity)));
         m.Add(("prop", RateText()));
-        m.Add(("desc", ""));
+        m.Add(("desc", BreaksItems ? $"$s_enchant_fail_desc{Book.InfoFlags}" : ""));   // FUN_1419c8020
         m.Add(("guid", item.Uid.ToString(CultureInfo.InvariantCulture)));
         m.Add(("frame", Frame()));
         // UpdateEnchantInfo (@0x1419c81a0, uiitemenchantdialog.cpp:1819-1823): saleDesc when m_2b4 > 0
@@ -738,8 +738,19 @@ public sealed class ItemEnchantDialogController : UiController, IDragSlotOwner
         Talk()?.ShowRewardPage(items, Model?.Tables.Common(RewardTitleCommon) ?? "", 0, 0, merat);
     }
 
-    /// <summary>FormatFailStackText (@0x1419c7f50, uiitemenchantdialog.cpp:1771): empty without an item or a positive count.</summary>
-    public string FailStackText(Item item, int count) => item == null || count <= 0 ? "" : Fmt("s_itemenchant_fail_get_fail_stack_count", count);
+    /// <summary>The global client without feature 0xe1: a failed enchant damages the item unless a protector goes for it.</summary>
+    bool BreaksItems => IsGms2 && !Model.IsFeatureEnabled(ItemOptionReader.EnchantReformation);
+
+    /// <summary>FormatFailStackText (@0x1419c7f50, uiitemenchantdialog.cpp:1771): empty without an item or a positive count. The global
+    /// client without the feature that ended the damage names what the failure did instead: the item broke, or its protector went.</summary>
+    public string FailStackText(Item item, int count)
+    {
+        if (item == null) return "";
+        if (ItemOptionReader.IsDamaged(item.Record, Model)) return T("s_itemenchant_fail_break");
+        if (BreaksItems)
+            return Book.ProtectorId0 == 0 ? "" : Fmt("s_itemenchant_fail_protect", Model.Tables.ItemName(Book.ProtectorId0));
+        return count <= 0 ? "" : Fmt("s_itemenchant_fail_get_fail_stack_count", count);
+    }
 
     /// <summary>FormatLevelText: the level in the item's rank colour.</summary>
     string Level(int n, int rank) => $"<font color='#{Model.Tables.Items.TextColor(rank):x}'>+{n}</font>";

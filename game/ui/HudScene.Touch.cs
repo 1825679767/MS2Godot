@@ -92,7 +92,7 @@ public partial class HudScene
     {
         if (touchSynth) return false;
         if (As3View.FingerMouse != null && e is InputEventMouse && e.Device != InputEvent.DeviceIdEmulation) As3View.FingerMouse = null;
-        if (!touchOn && touchDown == 0) return false;
+        if (!touchOn && touchDown == 0) return PinchAlone(e, vp);
         switch (e)
         {
             case InputEventScreenTouch t:
@@ -125,6 +125,12 @@ public partial class HudScene
     {
         touchDown |= 1u << f;
         touchFrom[f] = at;
+        if (BeginPinch(f, at))
+        {
+            touchOwner[f] = TouchOwner.Ui;
+            vp.SetInputAsHandled();
+            return true;
+        }
         FingerBesideCompactList(f, at, vp);
         if (!touchUp)
         {
@@ -183,6 +189,7 @@ public partial class HudScene
     bool TouchMove(int f, Vector2 at, Viewport vp)
     {
         if ((touchDown & 1u << f) == 0) return false;
+        if (MovePinch(f, at)) { vp.SetInputAsHandled(); return true; }
         switch (touchOwner[f])
         {
             case TouchOwner.None:
@@ -222,6 +229,7 @@ public partial class HudScene
     {
         if ((touchDown & 1u << f) == 0) return false;
         touchDown &= ~(1u << f);
+        if (EndPinch(f)) { vp.SetInputAsHandled(); return true; }
         TapBesideCompactList(f, at, lost);
         switch (touchOwner[f])
         {
@@ -534,6 +542,7 @@ public partial class HudScene
     /// <summary>The app lost the focus or the scene ends: the lifts may never come.</summary>
     void ForgetTouchFingers(Viewport vp)
     {
+        ForgetPinch();
         if (touchDown == 0) return;
         if (touchUiFinger >= 0 && !touchListTap && !touchUiList) SendTouchButton(vp, touchFrom[touchUiFinger], false, true);
         (touchUiFinger, touchListTap) = (-1, false);

@@ -568,6 +568,14 @@ public sealed class GameStrings
         ["$s_ms2godot_mail_no_answer"] = "This letter takes no answer.",
         ["$s_ms2godot_mail_nothing_inside"] = "There is nothing to collect.",
         ["$s_ms2godot_mail_offer_runs"] = "An offer can be deleted when it is bought or over.",
+        // the world map for touch
+        ["$s_ms2godot_map_show"] = "Show: {0}",
+        ["$s_ms2godot_map_locate"] = "My location",
+        ["$s_ms2godot_map_finds"] = "Search results",
+        ["$s_ms2godot_map_taxi"] = "Take the taxi",
+        ["$s_ms2godot_map_air_taxi"] = "Air taxi ({0})",
+        ["$s_ms2godot_map_boss"] = "Boss rewards",
+        ["$s_ms2godot_map_portal"] = "Enter portal",
         // the Language tab in the field: the HUD is built once per session, so the language waits for character select
         ["$s_ms2godot_language_next_scene"] = "The new language is used from the next time you go to character select.",
         // login and character select, while the chosen language's tables are written (the first time only)

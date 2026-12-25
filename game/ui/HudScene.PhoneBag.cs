@@ -147,12 +147,14 @@ public partial class HudScene
         WatchPhoneMenu();
         var quests = PhoneQuests;
         var skills = PhoneSkills;
-        if (phoneBag == null && quests == null && skills == null && PhoneMail == null && PhoneMailSend == null) return;
+        var map = PhoneMapPage?.Window;
+        if (phoneBag == null && quests == null && skills == null && map == null && PhoneMail == null && PhoneMailSend == null) return;
         var screen = PhoneUi.ScreenOf(GetWindow());
         var layout = screen.Layout;
         if (phoneBag != null && layout != phoneBag.M.Screen.Layout) RelayoutPhoneBag();
         if (quests != null && layout != quests.M.Screen.Layout) RelayoutPhoneQuests();
         if (skills != null && layout != skills.M.Screen.Layout) RelayoutPhoneSkills();
+        if (map != null && layout != map.M.Screen.Layout) RelayoutPhoneMap();
         RelayoutPhoneMail(screen);
     }
 

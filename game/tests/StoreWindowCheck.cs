@@ -252,7 +252,7 @@ public partial class StoreWindowDriver : Node
             bytes = last - bytes;
             Array.Sort(each);
             GD.Print($"   cost {name} {(moving ? "moving" : "still")}: {(canvas == null ? "no window" : $"ran in {ran} of 240 frames")}, " +
-                     $"{bytes / 240} B a frame (half of them under {each[120]}, {each.Count(b => b > 8192)} over 8 KB, the most {each[^1]}), pictures {Performance.GetMonitor(Performance.Monitor.RenderTextureMemUsed) / 1048576:0.0} MB");
+                     $"{(moving ? "" : $"{await IdleFrames.Bytes(this, 240)} B an idle frame, ")}{bytes / 240} B a frame (half of them under {each[120]}, {each.Count(b => b > 8192)} over 8 KB, the most {each[^1]}), pictures {Performance.GetMonitor(Performance.Monitor.RenderTextureMemUsed) / 1048576:0.0} MB");
         }
     }
 

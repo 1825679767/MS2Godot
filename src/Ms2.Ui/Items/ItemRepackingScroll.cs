@@ -20,8 +20,8 @@ public static class ItemRepackingScroll
 
     /// <summary>
     /// CItemRePackingScrollTable::Check (@0x14061d670), in its order: no item 1; no row 7; the item not usable
-    /// (CItem::FUN_140528980: expired and neither a pet nor a maid summon; <see cref="ItemLevels.Usable"/>) or FUN_140527030
-    /// (always 0) 2; an enchant whose history is off 10; no data 2; the item names repack scrolls (rePackingScrollID) and the row
+    /// (CItem::FUN_140528980: expired and neither a pet nor a maid summon; <see cref="ItemLevels.Usable"/>) or damaged
+    /// (FUN_140527030, <see cref="ItemOptionReader.IsDamaged(Ms2.Net.Packets.EquipItem, UiModel)"/>) 2; an enchant whose history is off 10; no data 2; the item names repack scrolls (rePackingScrollID) and the row
     /// is not one of them 1; a plain row: the equip subtype not in its slots 3; a pet row: feature 0xa4 off 7, not a pet 3; the
     /// rarity not in the ranks 4; the level limit outside minLv-maxLv 5; a transfer type other than 3 or 5 (FUN_14053d800) 8; no
     /// transfer block 2; a trade count left 9; bound (FUN_140634230) 1; no repack left 10; locked (lock state 1, or an unlock time
@@ -34,7 +34,7 @@ public static class ItemRepackingScroll
         if (row == null) return InvalidScroll;
         var d = item.Data;
         if (d == null) return InvalidTargetData;
-        if (!ItemLevels.Usable(item, now)) return InvalidTargetData;
+        if (!ItemLevels.Usable(item, now) || ItemOptionReader.IsDamaged(item.Record, featureOn)) return InvalidTargetData;
         var r = item.Record;
         if (r != null && !r.Enchant.HistoryEnabled) return RemainCount;                // CItemEnchantInfo::IsEnabled
         if (d.RePackingScrollIds.Length != 0 && Array.IndexOf(d.RePackingScrollIds, row.Id) == -1) return InvalidTarget;

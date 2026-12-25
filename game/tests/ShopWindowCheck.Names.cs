@@ -137,9 +137,8 @@ public partial class ShopWindowDriver
         var canvas = Descendants(Field<MovieDialog>("shopMovie")).OfType<ShopCanvas>().FirstOrDefault();
         await Seconds(1.5);
         int ran = 0;
-        long bytes = GC.GetAllocatedBytesForCurrentThread();
         for (int i = 0; i < 240; i++) { await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame); if (canvas?.IsProcessing() == true) ran++; }
-        GD.Print($"   idle: ran in {ran} of 240 frames, {(GC.GetAllocatedBytesForCurrentThread() - bytes) / 240} B a frame");
+        GD.Print($"   idle: ran in {ran} of 240 frames, {await IdleFrames.Bytes(this, 240)} B an idle frame");
     }
 
     static string PathOf(AsDisplayObject o)
