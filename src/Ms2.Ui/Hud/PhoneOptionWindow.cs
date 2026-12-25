@@ -26,12 +26,11 @@ public sealed class PhoneOptionWindow : PhoneWindow, IOptionWindow
 
     // ---- the window's own words
 
-    const string OwnKey = "$s_ms2godot_option_";
-    string Own(string name) => Form.Read(OwnKey + name);
+    string Own(string name) => Form.Read(OptionForm.OwnKey + name);
     public const string TitleText = "$s_gameoption_title", InitText = "$s_gameoption_button_init", ApplyText = "$s_gameoption_button_apply", OkText = "$s_gameoption_button_ok";
 
     /// <summary>What needs a mouse, a keyboard, a window or a desktop around the game.</summary>
-    static readonly HashSet<string> Away = new(StringComparer.Ordinal)
+    internal static readonly HashSet<string> Away = new(StringComparer.Ordinal)
     {
         "m_screenModeWindow", "m_screenModeFullWindow", "m_resolution", "m_monitor",
         "m_enableMouseControl", "m_cameraMouseSensitivity", "m_cameraMouseInvertY", "m_systemCursor", "m_cursorSize", "m_minimapWheelZoom", "m_tooltipDelay",
@@ -40,6 +39,9 @@ public sealed class PhoneOptionWindow : PhoneWindow, IOptionWindow
         "m_alertWhisper", "m_alertPartyInvite", "m_alertTradeRequest", "m_alertReadyCheck", "m_alertGuildInvite", "m_alertOwnDeath", "m_alertChatName",
         "m_discordPresence", "m_discordHideMap", "m_openLogFolder", "m_openScreenshotFolder",
     };
+
+    /// <summary>What stands under those rows goes with them.</summary>
+    static readonly HashSet<string> AwayNotes = new(Away.Select(ExperimentalOptionPage.NoteName), StringComparer.Ordinal);
 
     /// <summary>The rows that come first on the page of the touch controls.</summary>
     static readonly string[] TouchFirst = { "m_touchCompactChat", "m_touchCompact", "m_touchCompactControls", "m_touchLeftHanded" };
@@ -58,11 +60,14 @@ public sealed class PhoneOptionWindow : PhoneWindow, IOptionWindow
     /// <summary>The row a match of the search led to.</summary>
     OptionControl found;
     /// <summary>The matches stand in place of the page.</summary>
-    bool showsHits;
+    bool showsHits { get => Form.ShowsHits; set => Form.ShowsHits = value; }
+    /// <summary>What the list was last filled with: the page, and whether the matches in place of it.</summary>
     OptionSheet shown;
+    bool shownHits;
     /// <summary>The page is new to this window: its list stands where the page was seen last.</summary>
     bool toPlace = true;
     readonly List<(OptionControl Of, int Y)> places = new();
+    readonly List<int> hitPlaces = new();
 
     public PhoneOptionWindow(PhoneKit kit, OptionForm form) : base(kit)
     {
@@ -72,7 +77,6 @@ public sealed class PhoneOptionWindow : PhoneWindow, IOptionWindow
         pages = AddArea("pages", Inside.X, left, true);
         rows = AddArea("rows", Inside.X + left + M.Gap, Inside.W - left - M.Gap, true);
         SearchEdges = rows.Box with { W = rows.Box.W - M.Button - M.Gap };
-        showsHits = form.Query.Length > 0 && form.Current?.Top == null;
         form.Changed += Follow;
         form.Shown += PageShown;
         form.Sought += Seek;
@@ -130,10 +134,16 @@ public sealed class PhoneOptionWindow : PhoneWindow, IOptionWindow
         foreach (var (of, y) in places) if (of == c) { rows.List.Scroll.Jump(y - M.Button); Mark(rows); return; }
     }
 
+    /// <summary>The page, or the list of the matches, is about to go: the form knows where it stood.</summary>
     void KeepPlace()
     {
-        if (Form.Current is not { } sheet || sheet != shown || showsHits) return;
+        if (Form.Current is not { } sheet || sheet != shown || shownHits != showsHits) return;
         int at = rows.List.Scroll.Offset;
+        if (showsHits)
+        {
+            for (int i = 0; i < hitPlaces.Count; i++) if (hitPlaces[i] >= at || i == hitPlaces.Count - 1) { Form.FirstHit = i; break; }
+            return;
+        }
         sheet.Top = null;
         if (at > 0) foreach (var (of, y) in places) if (y >= at) { sheet.Top = of; break; }
         sheet.Place = 0;
@@ -141,7 +151,7 @@ public sealed class PhoneOptionWindow : PhoneWindow, IOptionWindow
 
     // ---- which rows a phone shows
 
-    static bool Shows(OptionControl c) => c.Shown && !Away.Contains(c.Name) && (c.Owner == null || !Away.Contains(c.Owner.Name));
+    static bool Shows(OptionControl c) => c.Shown && !Away.Contains(c.Name) && !AwayNotes.Contains(c.Name) && (c.Owner == null || !Away.Contains(c.Owner.Name));
 
     static bool IsValue(OptionKind kind) => kind is OptionKind.Check or OptionKind.Radio or OptionKind.Slider or OptionKind.Drop or OptionKind.Input or OptionKind.Button;
 
@@ -206,12 +216,17 @@ public sealed class PhoneOptionWindow : PhoneWindow, IOptionWindow
         int y = 0, step = M.RowGap + M.Gap / 2;
         PhonePart open = null;
         var touch = Sheet(IsTouch);
+        var names = new List<(PhonePart Part, string Text, uint Ink)>();
+        int size = Math.Max(M.S(42), Math.Min(RowText, M.S(56))), side = 2 * M.Gap, high = M.Button - 2 * M.TextMargin;
+        // one size for all of them, those of a closed group too: the largest that the longest name fits with
+        void Size(string label, int indent) => size = Math.Min(size, Kit.Fit(Form.Read(label), size, l.View.W - indent - 2 * side, high).Size);
 
         void Add(string name, string label, Action tap, PhoneLook look, int indent, bool enabled, bool dot = false)
         {
             var box = new PhoneRect(indent, y, l.View.W - indent, M.Button);
             var p = new PhonePart { Name = name, Kind = PhoneKind.Field, Clicks = true, Look = enabled ? look : PhoneLook.Off, Box = box, Tap = tap, Why = enabled ? null : Own("in_game"), Dot = dot };
-            Label(p, label, enabled ? look == PhoneLook.CardHead ? PhoneKit.Gold : PhoneKit.White : PhoneKit.OffInk, 2 * M.Gap, box.W - 4 * M.Gap);
+            names.Add((p, label, enabled ? look == PhoneLook.CardHead ? PhoneKit.Gold : PhoneKit.White : PhoneKit.OffInk));
+            Size(label, indent);
             p.Chosen = look == PhoneLook.CardOn;
             l.Parts.Add(p);
             if (p.Chosen) open = p;
@@ -230,8 +245,9 @@ public sealed class PhoneOptionWindow : PhoneWindow, IOptionWindow
             if (sheets.Count == 1) { AddSheet(sheets[0], 0); continue; }
             bool unfolded = g == Form.CurrentGroup && Form.Current != touch;
             Add("group " + i, g.Label, () => Go(g.Last is { } last && sheets.Contains(last) ? last : sheets[0]), PhoneLook.CardHead, 0, g.Enabled, g.RedCircle);
-            if (unfolded) foreach (var s in sheets) AddSheet(s, 2 * M.Gap);
+            foreach (var s in sheets) if (unfolded) AddSheet(s, side); else Size(NameOf(s), side);
         }
+        foreach (var (p, text, ink) in names) Label(p, text, ink, size, side, p.Box.W - 2 * side);
         l.Content = Math.Max(0, y - step);
         l.Sized();
         l.Bar = BarOf(pages);
@@ -241,9 +257,9 @@ public sealed class PhoneOptionWindow : PhoneWindow, IOptionWindow
     void Go(OptionSheet s)
     {
         if (s == Form.Current && !showsHits) return;
+        KeepPlace();
         found = null;
         showsHits = false;
-        KeepPlace();
         if (s == Form.Current) toPlace = true;      // from the matches back to the page
         Form.Open(s);
         Follow();
@@ -266,6 +282,7 @@ public sealed class PhoneOptionWindow : PhoneWindow, IOptionWindow
         l.Rim = M.Rim;
         l.Row = 0;
         places.Clear();
+        hitPlaces.Clear();
         var content = ContentOf(rows);
         l.View = new PhoneRect(content.X, content.Y, content.W, FootTop - M.Gap - content.Y);
         Kit.ButtonRow(rows.Parts, "foot", FootOf(rows), new PhoneKit.Cell[]
@@ -282,10 +299,11 @@ public sealed class PhoneOptionWindow : PhoneWindow, IOptionWindow
         {
             // another page, or the same one in a new window
             int to = 0;
-            if (Form.Current?.Top is { } top) foreach (var (of, at) in places) if (of == top) to = at;
-            l.Scroll.Jump(showsHits ? 0 : to);
+            if (showsHits) to = Form.FirstHit < hitPlaces.Count ? hitPlaces[Form.FirstHit] : 0;
+            else if (Form.Current?.Top is { } top) foreach (var (of, at) in places) if (of == top) to = at;
+            l.Scroll.Jump(to);
         }
-        shown = Form.Current;
+        (shown, shownHits) = (Form.Current, showsHits);
         toPlace = false;
     }
 
@@ -295,11 +313,12 @@ public sealed class PhoneOptionWindow : PhoneWindow, IOptionWindow
     {
         var hits = Hits();
         int y = 0;
-        if (hits.Count == 0) l.Parts.Add(Kit.Text("no matches", OptionForm.HitsText(Form.Query, 0), M.S(46), Soft, l.View.W / 2, M.Button / 2, PhoneAlign.Middle, l.View.W - 2 * M.Gap));
+        if (hits.Count == 0) l.Parts.Add(Kit.Text("no matches", Form.HitsText(Form.Query, 0), M.S(46), Soft, l.View.W / 2, M.Button / 2, PhoneAlign.Middle, l.View.W - 2 * M.Gap));
         for (int i = 0; i < hits.Count; i++)
         {
             var hit = hits[i];
-            var p = new PhonePart { Name = "hit " + i, Kind = PhoneKind.Field, Look = PhoneLook.Card, Clicks = true, Tap = () => Form.GoTo(hit), Key = hit.Control };
+            var p = new PhonePart { Name = "hit " + i, Kind = PhoneKind.Field, Look = PhoneLook.Card, Clicks = true, Tap = () => { KeepPlace(); Form.GoTo(hit); }, Key = hit.Control };
+            hitPlaces.Add(y);
             int small = M.Text(36), side = 2 * M.Gap, room = l.View.W - 2 * side;
             var lines = Lines(hit.Label, RowText, room);
             int pitch = PhoneKit.LinePitch(RowText), under = PhoneKit.LinePitch(small);
@@ -436,9 +455,9 @@ public sealed class PhoneOptionWindow : PhoneWindow, IOptionWindow
         return h;
     }
 
-    void Label(PhonePart p, string text, uint color, int left, int room)
+    void Label(PhonePart p, string text, uint color, int most, int left, int room)
     {
-        var (lines, size) = Kit.Fit(Form.Read(text), Math.Max(M.S(42), Math.Min(RowText, M.S(56))), room, p.Box.H - 2 * M.TextMargin);
+        var (lines, size) = Kit.Fit(Form.Read(text), most, room, p.Box.H - 2 * M.TextMargin);
         double cap = Kit.Font.Cap(size), pitch = PhoneKit.LinePitch(size), first = p.Box.Y + (p.Box.H - (lines.Length - 1) * pitch - cap) / 2 + cap / 2;
         for (int i = 0; i < lines.Length; i++) p.Texts.Add(new PhoneText(lines[i], size, color, p.Box.X + left, (int)Math.Round(first + i * pitch)));
         (p.Label, p.LabelSize) = (string.Join(" ", lines), size);
@@ -635,9 +654,9 @@ public sealed class PhoneOptionWindow : PhoneWindow, IOptionWindow
 
     public void SearchChanged(string text)
     {
+        KeepPlace();
         Form.Search(text);
         found = null;
-        showsHits = Form.Query.Length > 0;
         toPlace = true;
         ShowSearch(text, SearchFocused);
         Follow();

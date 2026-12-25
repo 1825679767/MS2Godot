@@ -14,11 +14,18 @@ public sealed partial class OptionForm
     readonly List<(OptionSheet Sheet, OptionControl[] Parts)> clientParts = new();
     bool clientStale = true, dimStale;
 
+    /// <summary>A window with no room for both shows the matches in place of the page. Kept here for a window made anew.</summary>
+    public bool ShowsHits { get; set; }
+    /// <summary>The match at the top of such a window's view.</summary>
+    public int FirstHit { get; set; }
+
     public void Search(string text)
     {
         text = (text ?? "").Trim();
+        ShowsHits = text.Length > 0;
         if (text == Query) return;
         Query = text;
+        FirstHit = 0;
         hits.Clear();
         if (text.Length > 0)
         {
@@ -48,6 +55,7 @@ public sealed partial class OptionForm
     public bool GoTo(OptionSearchHit hit)
     {
         if (SheetAt(hit.TabIndex) is not { } sheet || !Open(sheet) || !sheet.byName.TryGetValue(hit.Control, out var c)) return false;
+        ShowsHits = false;
         Sought?.Invoke(c);
         return true;
     }

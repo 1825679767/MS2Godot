@@ -23,11 +23,11 @@ public class PhoneOptionWindowTests
         public bool Keyboard;
 
         /// <summary>Every page and own row; the client's controls are those of the newest movie.</summary>
-        public Win(PhoneScreen? screen = null, double text = 1, int scene = 0, Func<string, string> words = null, Action<GameOption.Graphic> graphic = null)
+        public Win(PhoneScreen? screen = null, double text = 1, int scene = 0, Func<string, string> words = null, Action<GameOption.Graphic> graphic = null, string held = null)
         {
             Game = new Host { SceneId = scene };
             graphic?.Invoke(Game.Opt.GraphicOption);
-            OptionFormTests.Same(Game, false, true, null);
+            OptionFormTests.Same(Game, false, false, h => h.Dialog.AddOwnPages(new GameOptionTests.Store { LockAll = held }));
             Form = Game.Form = new OptionForm(Game.Dialog, words ?? (s => s), s => s.Length * 9, (_, _) => true);
             Game.Dialog.OnLoadComplete();
             Form.Loaded();
@@ -145,10 +145,11 @@ public class PhoneOptionWindowTests
     }
 
     [Test, GameData]
-    public void WhatNeedsAMouseOrADesktopStaysAway()
+    public void WhatNeedsAMouseOrADesktopStaysAway([Values] bool held)
     {
-        var c = new Win();
+        var c = new Win(held: held ? "Set in local.cfg." : null);
         var seen = new HashSet<string>();
+        int away = 0;
         foreach (var s in c.Form.Groups.SelectMany(g => g.Sheets).ToList())
         {
             if (!c.Has("page " + s.Index)) { c.Form.Open(s.Group); c.W.Settle(); }
@@ -156,7 +157,12 @@ public class PhoneOptionWindowTests
             c.Form.Open(s);
             c.W.Settle();
             foreach (var p in c.W.Rows.List.Parts) seen.Add(p.Name);
+            var notes = s.Rows.Where(r => r.Kind == OptionKind.Note && r.Shown && r.Label.Length > 0).ToList();
+            int gone = notes.RemoveAll(r => PhoneOptionWindow.Away.Any(n => ExperimentalOptionPage.NoteName(n) == r.Name));
+            away += gone;
+            Assert.That(c.W.Rows.List.Parts.Count(p => p.Name.StartsWith("note ") && !p.Name.Contains('.')), Is.EqualTo(notes.Count), $"page {s.Index}: the notes, {gone} of rows a phone has not");
         }
+        Assert.That(away > 0, Is.EqualTo(held));
         foreach (string name in DesktopOnly) Assert.That(seen, Does.Not.Contain(name));
         Assert.That(seen, Does.Contain("m_cameraFov").And.Contain("m_textSize").And.Contain("m_touchWindows"));
     }
@@ -324,6 +330,93 @@ public class PhoneOptionWindowTests
         var page = c.Form.Current;
         c.Tap(off.Name);
         Assert.That(c.Form.Current, Is.SameAs(page));
+    }
+
+    /// <summary>The first row of the page, or match of the search, that is whole in the view.</summary>
+    static string FirstInView(Win c)
+    {
+        c.W.Settle();
+        var l = c.W.Rows.List;
+        return l.Parts.Where(p => p.Look is PhoneLook.Card or PhoneLook.CardOn && p.Box.X == 0 && p.Box.Y >= l.Scroll.Offset).MinBy(p => p.Box.Y).Name;
+    }
+
+    static readonly PhoneScreen Turned = new(2400, 1080, 440);
+
+    /// <summary>A page scrolled down, a word searched and the search closed again: the page stands where it stood, whichever way back.</summary>
+    [Test, GameData]
+    public void ASearchKeepsThePlaceInThePage([Values("cleared", "page", "turned")] string way)
+    {
+        var c = new Win();
+        c.Page("m_touchSize");
+        var page = c.Form.Current;
+        var l = c.W.Rows.List;
+        l.Scroll.Jump(l.Scroll.Max / 2);
+        string first = FirstInView(c);
+        c.W.SearchChanged("a");
+        c.W.Settle();
+        Assert.That(c.Has("hit 0") && c.W.Rows.List.Scroll.Offset == 0, "the matches begin at their top");
+        c.W.SearchChanged("ca");
+        if (way == "turned") c.Make(Turned, 1.5);
+        if (way == "page") c.Tap("page " + page.Index);
+        else c.W.SearchChanged("");
+        c.W.Settle();
+        Assert.That(c.Form.Current, Is.SameAs(page));
+        Assert.That(FirstInView(c), Is.EqualTo(first));
+    }
+
+    /// <summary>A match far down the list was looked at: the way back leads to the same matches, on another screen too.</summary>
+    [Test, GameData]
+    public void TheMatchesKeepTheirPlace([Values] bool turned)
+    {
+        var c = new Win();
+        c.W.Opened(asked: false);
+        c.W.SearchChanged("a");
+        c.W.Settle();
+        var l = c.W.Rows.List;
+        Assert.That(l.Scroll.Max, Is.GreaterThan(0));
+        l.Scroll.Jump(l.Scroll.Max / 2);
+        string first = FirstInView(c);
+        if (turned) { c.Make(Turned, 1.5); Assert.That(FirstInView(c), Is.EqualTo(first), "turned with the matches open"); }
+        c.Tap(first);
+        Assert.That(c.Has(first), Is.False);
+        if (turned) c.Make(null, 1);
+        Assert.That(((IOptionWindow)c.W).StepBack(), Is.True);
+        Assert.That(FirstInView(c), Is.EqualTo(first));
+    }
+
+    /// <summary>The page a match led to stays on another screen, also with its first row on top.</summary>
+    [Test, GameData]
+    public void ThePageOfAMatchStaysOnAnotherScreen()
+    {
+        var c = new Win();
+        c.W.Opened(asked: false);
+        c.W.SearchChanged("a");
+        c.Tap("hit 0");
+        c.W.Rows.List.Scroll.Jump(0);
+        var page = c.Form.Current;
+        c.Make(Turned, 1.5);
+        Assert.That(c.Has("hit 0"), Is.False);
+        Assert.That(c.Form.Current, Is.SameAs(page));
+        c.W.SearchChanged("ab");
+        c.Make();
+        Assert.That(c.Has("hit 0") || c.Has("no matches"), "and the matches stay the matches");
+    }
+
+    /// <summary>The names in the list of the pages are of one size, also where one of them is too long for the size of the others, and
+    /// the size is the same whichever group is open.</summary>
+    [Test, GameData]
+    public void TheNamesOfThePagesHaveOneSize([ValueSource(nameof(Screens))] PhoneScreen screen, [Values(1, 1.5)] double text)
+    {
+        var c = new Win(screen, text, words: s => s.Length % 3 == 0 ? s + " Bildschirmaufnahme" : s);
+        var sizes = new HashSet<int>();
+        foreach (var s in c.Form.Groups.SelectMany(g => g.Sheets).ToList())
+        {
+            c.Form.Open(s);
+            c.W.Settle();
+            foreach (var p in c.W.Pages.List.Parts) foreach (var t in p.Texts) sizes.Add(t.Size);
+        }
+        Assert.That(sizes, Has.Count.EqualTo(1), string.Join(", ", sizes));
+        Assert.That(sizes.First(), Is.GreaterThanOrEqualTo(c.W.M.Least));
     }
 
     static readonly PhoneScreen[] Screens = { new(1280, 720, 267), new(2400, 1080, 440, Left: 90), PhonePartsTests.Phone };
