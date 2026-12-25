@@ -36,6 +36,30 @@ public sealed class GuildBook
     public Func<string, string> CommonByKey = _ => "";
     /// <summary>FUN_140710590: the send (SendOp::Guild 0x4B).</summary>
     public Action<IOutPacket> Send = _ => { };
+
+    /// <summary>The server was asked for something and has not answered yet. The original keeps no such thing; the window drawn by the
+    /// engine holds its buttons for as long, so a double click asks once.</summary>
+    public bool Waiting { get; private set; }
+    public event Action WaitingRefresh;
+    long askedAt;
+    /// <summary>A question the server never answers holds the buttons no longer than this many milliseconds.</summary>
+    public const int WaitMs = 5000;
+    /// <summary>A clock for the wait, in milliseconds.</summary>
+    public Func<long> ClockMs = () => Environment.TickCount64;
+
+    void Ask(IOutPacket packet)
+    {
+        askedAt = ClockMs();
+        SetWaiting(true);
+        Send(packet);
+    }
+    void SetWaiting(bool waiting)
+    {
+        if (Waiting == waiting) return;
+        Waiting = waiting;
+        WaitingRefresh?.Invoke();
+    }
+
     /// <summary>CBanTextChecker::CheckGuildName (CommonString GetChecker): null when the name passes, else the message. The
     /// client skips the check without a checker; so does a null here.</summary>
     public Func<string, string> CheckName;
@@ -563,7 +587,7 @@ public sealed class GuildBook
         if (VsGameRegistered) return false;
         if ((Info?.F350 ?? 0) != 0) { Box?.Invoke(CommonByKey("s_guild_vsGame_another_game_exist")); return false; }
         if (!HasMemberPermission(PlayerName() ?? "", 0x400)) { NoticeId(0x415); return false; }
-        Send(new GuildVsGameRegisterRequest());
+        Ask(new GuildVsGameRegisterRequest());
         return true;
     }
 
@@ -573,7 +597,7 @@ public sealed class GuildBook
     {
         if (!VsGameRegistered) return false;
         if (!HasMemberPermission(PlayerName() ?? "", 0x400)) { NoticeId(0x415); return false; }
-        Send(new GuildVsGameUnregisterRequest());
+        Ask(new GuildVsGameUnregisterRequest());
         return true;
     }
 
@@ -613,7 +637,7 @@ public sealed class GuildBook
 
     /// <summary>A guild championship send (SendOp::Pvp with the mode): 1 register, 2 unregister (the dialog's unregistPvP box),
     /// 4 SendPVPMode4 (@0x1413bc190, guildmanager.cpp:1204, the checkChampionGuild box).</summary>
-    public void SendPvp(byte mode) => Send(new PvpRequest(mode));
+    public void SendPvp(byte mode) => Ask(new PvpRequest(mode));
 
     /// <summary>SendPVPMode3 (@0x1413bc050, guildmanager.cpp:1179): join the guild's championship match. A PvP state other than 2 is
     /// the notice of common 0x3c5, a target guild other than this one 0x3c7; no local player sends nothing, a dead one gives the
@@ -641,7 +665,7 @@ public sealed class GuildBook
         if (title.Length > 100 || body.Length > 2000 || body.Length < 1 || title.Length < 1) { NoticeId(0x244); return false; }
         if ((CheckMailTitle?.Invoke(title) ?? CheckContent?.Invoke(body)) is { } refused) { ShowNotice(refused); return false; }
         if (!HasMemberPermission(PlayerName() ?? "", 0x80)) { NoticeId(0x415); return false; }
-        Send(new GuildMailRequest(title, body));
+        Ask(new GuildMailRequest(title, body));
         return true;
     }
 
@@ -656,7 +680,7 @@ public sealed class GuildBook
         if ((Info?.CreateTime ?? 0) + 86400 > ServerTime()) return NoticeKey("s_guild_err_cannot_open_event_create_date");
         if (!HasMemberPermission(PlayerName() ?? "", 0x400)) { NoticeId(0x415); return false; }
         if (CustomEvent(id) is not { } custom || IsEventActive(custom)) return false;
-        Send(new GuildEventOpenRequest(id));
+        Ask(new GuildEventOpenRequest(id));
         return true;
     }
 
@@ -669,7 +693,7 @@ public sealed class GuildBook
         if (Events?.Get(id) is not { } ev) return false;
         if (CustomEvent(id) is not { } custom || !IsEventActive(custom)) return false;
         if (FieldId() is int field && field == ev.MapCode) { NoticeId(0x27b); return false; }
-        Send(new GuildEventJoinRequest(id));
+        Ask(new GuildEventJoinRequest(id));
         return true;
     }
 
@@ -687,7 +711,7 @@ public sealed class GuildBook
         uint now = TickMs();
         if (throttle.TryGetValue(key, out uint next) && next > now) return false;
         throttle[key] = unchecked(now + (uint)delay);
-        Send(packet);
+        Ask(packet);
         return true;
     }
 
@@ -834,7 +858,7 @@ public sealed class GuildBook
             if (count <= 0) { CommonBox?.Invoke(RecallChecks.NoGuildMemberNotice); return false; }
             if (!CanRecall(count)) return false;
         }
-        Send(new GuildSkillUseRequest(id));
+        Ask(new GuildSkillUseRequest(id));
         return true;
     }
 
@@ -861,7 +885,7 @@ public sealed class GuildBook
         if (Mesos() < PersonalSkillDiscountedCost(id, level)) return NoticeKey("s_err_lack_meso");
         if (Level() == null) return false;     // GetLocalPlayer() == 0
         if (HasOwnEffect?.Invoke((uint)s.AdditionalEffectId, (ushort)s.AdditionalEffectLevel) == true) return NoticeKey("s_guild_err_cannot_use_skill");
-        Send(new GuildPersonalSkillUseRequest(id));
+        Ask(new GuildPersonalSkillUseRequest(id));
         return true;
     }
 
@@ -947,6 +971,7 @@ public sealed class GuildBook
     /// caller can show it as read but not applied.</summary>
     public bool Apply(GuildMessage m)
     {
+        SetWaiting(false);
         switch (m.Type)
         {
             case 0:
@@ -1785,6 +1810,7 @@ public sealed class GuildBook
     /// (the same second gives the same answer).</summary>
     public void Update()
     {
+        if (Waiting && ClockMs() - askedAt > WaitMs) SetWaiting(false);
         if (!InGuild) return;
         if (noticeAttendance && GuildChampionshipOpen())
         {
@@ -1827,7 +1853,7 @@ public sealed class GuildBook
         if (CheckName?.Invoke(name) is { } message) { Notice?.Invoke(message, 1, true); return false; }
         if (Level() is not { } level) return false;
         if ((ushort)level <= CreateMinLevel()) { ShowGuildError(1, 0x13, 0); return false; }
-        Send(new GuildCreateRequest(name));
+        Ask(new GuildCreateRequest(name));
         return true;
     }
 
@@ -1835,15 +1861,15 @@ public sealed class GuildBook
     public void Join(long guildId)
     {
         if (myRequests.Count >= 10) { ShowGuildError(0x52, 0x25, 0); return; }
-        Send(new GuildJoinRequestSend(guildId));
+        Ask(new GuildJoinRequestSend(guildId));
     }
 
     /// <summary>SendGuildMode83 (@0x1413bc540): cancel a join request.</summary>
-    public void CancelJoin(long id) => Send(new GuildJoinCancelRequest(id));
+    public void CancelJoin(long id) => Ask(new GuildJoinCancelRequest(id));
 
     /// <summary>SendGuildMode84 (@0x1413bc5b0): answer a join request sent to the guild (the id is the request's, the
     /// movie hands it back as its requestSn).</summary>
-    public void Respond(long id, bool accept) => Send(new GuildRespondRequest(id, accept));
+    public void Respond(long id, bool accept) => Ask(new GuildRespondRequest(id, accept));
 
     /// <summary>SendGuildMode85 (@0x1413bc630): in a guild, ask for the join requests sent to the guild. The client asks
     /// from a member with the invite right when the local player is complete.</summary>
@@ -1865,7 +1891,7 @@ public sealed class GuildBook
         string myName = PlayerName();
         if (string.IsNullOrEmpty(myName)) return;
         if (IsMaster(myName)) { Notice?.Invoke(Common(0x396), 1, true); return; }
-        Send(new GuildLeaveRequest());
+        Ask(new GuildLeaveRequest());
     }
 
     /// <summary>SendGuildMode2 (@0x1413b7020): disband the guild. The client sends it only from the master of a
@@ -1878,7 +1904,7 @@ public sealed class GuildBook
         if (string.IsNullOrEmpty(myName)) return false;
         if (MemberCount > 1) { Box?.Invoke(Common(0x40e)); return false; }
         if (!IsMaster(myName)) return false;
-        Send(new GuildBreakRequest());
+        Ask(new GuildBreakRequest());
         return true;
     }
 
@@ -1915,7 +1941,7 @@ public sealed class GuildBook
         if (!HasMemberPermission(myName, 2)) { NoticeId(0x415); return false; }
         if (MemberCount >= Capacity) { Box?.Invoke(Common(0x40f)); return false; }
         Sound?.Invoke("PC_InviteSuccess");
-        Send(new GuildInviteRequest(name));
+        Ask(new GuildInviteRequest(name));
         return true;
     }
 
@@ -1930,7 +1956,7 @@ public sealed class GuildBook
         if (!InGuild) return;
         if (!HasMemberPermission(myName, 4)) return;
         if (IsMaster(name)) return;
-        Send(new GuildExpelRequest(name));
+        Ask(new GuildExpelRequest(name));
     }
 
     /// <summary>SendGuildMode10 (@0x1413b78c0): set a member's grade — a name of 2 to 0x18 characters (else the client
@@ -1944,7 +1970,7 @@ public sealed class GuildBook
         if (!InGuild) return;
         if (grade <= 0 || grade > MaxGradeIndex) return;
         if (!HasMemberPermission(myName, 0x20)) return;
-        Send(new GuildMemberGradeRequest(name, grade));
+        Ask(new GuildMemberGradeRequest(name, grade));
     }
 
     /// <summary>SendGuildMode63 (@0x1413b7ad0): hand the master over — not the own name, in a guild, from the master.</summary>
@@ -1956,7 +1982,7 @@ public sealed class GuildBook
         if (string.Equals(myName, name, StringComparison.OrdinalIgnoreCase)) return;
         if (!InGuild) return;
         if (!IsMaster(myName)) return;
-        Send(new GuildChangeMasterRequest(name));
+        Ask(new GuildChangeMasterRequest(name));
     }
 
     /// <summary>FUN_1413b7c70 (@0x1413b7c70): a guild text of a kind. In a guild; kind 0 at most 1000 characters from the
@@ -1978,7 +2004,7 @@ public sealed class GuildBook
             if (BannedWord?.Invoke(text) == true) return false;
         }
         if (!ContentPasses(text)) return false;
-        Send(new GuildTextRequest(kind, text));
+        Ask(new GuildTextRequest(kind, text));
         return true;
     }
 
@@ -1989,7 +2015,7 @@ public sealed class GuildBook
         if (!InGuild) return false;
         if (text.Length > 0x14) return false;
         if (!ContentPasses(text)) return false;
-        Send(new GuildMemoRequest(text));
+        Ask(new GuildMemoRequest(text));
         return true;
     }
 
@@ -2006,7 +2032,7 @@ public sealed class GuildBook
         if (!IsMaster(myName)) return;
         if (index < 0 || index >= 6) return;
         if (index > MaxGradeIndex + 1) return;
-        Send(new GuildGradeRequest(index, grade));
+        Ask(new GuildGradeRequest(index, grade));
     }
 
     /// <summary>SendGuildMode68 (@0x1413b8e60): the guild's propensity — in a guild, not the one it has, with the invite
@@ -2018,7 +2044,7 @@ public sealed class GuildBook
         if (!InGuild) return;
         if (PropensityFocus == focus && Propensity == value) return;
         if (!HasMemberPermission(myName, 2)) return;
-        Send(new GuildPropensityRequest(focus, value));
+        Ask(new GuildPropensityRequest(focus, value));
     }
 
     /// <summary>SendGuildMode86 (@0x1413bc6a0): not in a guild, ask for this character's join requests.</summary>

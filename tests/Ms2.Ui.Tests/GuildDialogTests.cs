@@ -1154,7 +1154,7 @@ public class GuildDialogTests
         var root = SrcRoot();
         if (root == null) Assert.Ignore("no source tree next to the tests");
         var code = File.ReadAllText(Path.Combine(root, "src", "Ms2.Ui", "Hud", "GuildDialogController.cs"));
-        var calls = System.Text.RegularExpressions.Regex.Matches(code, "Host\\.Invoke\\(([a-z][A-Za-z0-9]*Page[0-9]?), \"([A-Za-z]+)\"")
+        var calls = System.Text.RegularExpressions.Regex.Matches(code, "\\bTell\\(([a-z][A-Za-z0-9]*Page[0-9]?), \"([A-Za-z]+)\"")
             .Select(m => (field: m.Groups[1].Value, method: m.Groups[2].Value)).Distinct().ToList();
         Assert.That(calls.Count, Is.GreaterThan(30), "the census found the page calls");
 
