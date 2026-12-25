@@ -43,7 +43,7 @@ public partial class NativeRateCheck : Node
             }
         }
         // everything on the stage of a native window runs at the window's movie's rate
-        foreach (var movie in new[] { "uiinventorydialog", ShopCanvas.Movie, StoreCanvas.BankMovie, StoreCanvas.CubeMovie, SkillCanvas.Movie, CharacterCanvas.Movie, MailCanvas.Movie, MailSendCanvas.Movie, TradeCanvas.Movie, PartySearchCanvas.Movie, PartyRegisterCanvas.Movie })
+        foreach (var movie in new[] { "uiinventorydialog", ShopCanvas.Movie, BlackMarketCanvas.Movie, StoreCanvas.BankMovie, StoreCanvas.CubeMovie, SkillCanvas.Movie, CharacterCanvas.Movie, MailCanvas.Movie, MailSendCanvas.Movie, TradeCanvas.Movie, PartySearchCanvas.Movie, PartyRegisterCanvas.Movie })
         {
             seen++;
             if (new NativePictures(art, movie).Rate is var rate && rate != 60) fails.Add($"{movie}: the window runs at {rate}, not 60");

@@ -17,6 +17,12 @@ name from one in the same file (transitively); the same closure runs in diff mod
 
 The merge gate runs in a tree where `origin/main` is the pre-pick sha, so the default base stays `origin/main`.
 
+Tests (one rule, same diff form: only added lines of C# under `tests/`, `tests/Shared/Alloc.cs` excepted): a read of
+`GC.GetAllocatedBytesForCurrentThread` must sit inside `Alloc.Least(...)` / `Alloc.LeastOfParts(...)`, or in a local function that is passed to
+`Alloc.Least(Name)`. One window around a loop also counts the JIT's compile of that loop (a few bytes once, kilobytes under load), which made
+gates stop at "Expected 0, was 64". A window that is right by itself (a one-shot size limit, a per-frame sum, a comparison of two runs) says why with
+`// alloc-window: <why>` on its line or one of the 3 lines above; an empty reason does not count.
+
 Allow a hit with a same-line `// perf-ok: <reason>` (why the cost is fine there: a probe, a once-per-load path).
 
 ## Why (measured, Tria field walk, GodotSharp 4.7)

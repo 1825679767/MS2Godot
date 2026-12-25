@@ -312,6 +312,32 @@ public class CubeBuildValidatorTests
         IsOpen(CubeBuildValidator.Build(c, Cell, Item(Obj)), CubeBuildValidator.OpenHousingTable);
     }
 
+    [Test]
+    public void AnItemWithoutAPriceNeedsOnePieceMoreThanStands()
+    {
+        priceXml = "";
+        Reload();
+        var stock = c.Stock = new Hud.FurnishingStock();
+        FurnishingStorage Stored(long uid) => new(3, 0, Obj, uid, 1, 0, new EquipItem { Amount = 1 }, 0);
+        IsFail(CubeBuildValidator.Build(c, Cell, Item(Obj)), 0x5b);
+        // one in the storage, none placed
+        stock.Apply(Stored(70));
+        Assert.That(CubeBuildValidator.Build(c, Cell, Item(Obj)).Fails, Is.False);
+        // it is placed: the storage has none left, the stock counts the one that stands
+        stock.Apply(new FurnishingStorage(4, 0, 0, 70, 0, 0, null, 0));
+        stock.Apply(new FurnishingInventory(1, Obj, 71, 1, false, null, 0));
+        map.Place(CubeCell.Key(7, 7, 1), Item(Obj), _ => true);
+        IsFail(CubeBuildValidator.Build(c, Cell, Item(Obj)), 0x5b);
+        // a second one bought
+        stock.Apply(Stored(72));
+        Assert.That(CubeBuildValidator.Build(c, Cell, Item(Obj)).Fails, Is.False);
+        int counts = c.Furnishings.Counts;
+        for (int i = 0; i < 50; i++) CubeBuildValidator.Build(c, Cell, Item(Obj));
+        Assert.That(c.Furnishings.Counts, Is.EqualTo(counts), "counted again only after a change");
+        stock.Clear();
+        IsFail(CubeBuildValidator.Build(c, Cell, Item(Obj)), 0x5b);
+    }
+
     // ---- vfunc_6: 0x5f ----
 
     [TestCase(TriggerObj, 0)]
@@ -672,6 +698,28 @@ public class CubeBuildValidatorTests
         Assert.That(c.Limits.HasRoom(c, CubePlaceLimits.Maid), Is.True, "five cells above the ground end at 5");
         Place((20, 20, 1), maid);
         Assert.That(c.Limits.HasRoom(c, CubePlaceLimits.Maid), Is.False);
+    }
+
+    // the housing window's numbers (uiugchousingpointdialog.cpp:335-337) are the same walk, not every cube of the field: a maid
+    // on another plot and one above the build height do not count
+    [TestCase("maid")]
+    [TestCase("trigger tool")]
+    [TestCase("install npc")]
+    public void TheHousingWindowCountsTheOwnPlotAlone(string kind)
+    {
+        int id = Limited(kind);
+        HouseLimits(3);
+        int mode = kind switch { "maid" => CubePlaceLimits.Maid, "trigger tool" => CubePlaceLimits.TriggerTool, _ => CubePlaceLimits.InstallNpc };
+        map.AddMapCube((40, 40, 0), new Vector3(6000, 6000, 0), new CubeTraits { Kind = 1, Group = 2 });
+        Place((5, 5, 1), id);
+        Place((6, 5, 1), id);
+        Place((5, 5, 9), id);
+        Place((40, 40, 1), id);
+        (int, int) Of(long account) => CubePlaceLimits.CountOf(map, c.UgcMaps, account, c.FieldId, c.CubeMapId, c.IsIndoor, c.ItemDataOf, c.ObjectDataOf, mode);
+        Assert.That(map.PlacedKeys, Has.Count.EqualTo(4));
+        Assert.That(Of(Acct), Is.EqualTo((2, 3)));
+        Assert.That(Of(Other), Is.EqualTo((0, 0)), "a visitor has no plot here");
+        Assert.That(CubePlaceLimits.CountOf(null, c.UgcMaps, Acct, c.FieldId, c.CubeMapId, true, c.ItemDataOf, c.ObjectDataOf, mode), Is.EqualTo((0, 0)));
     }
 
     [Test]

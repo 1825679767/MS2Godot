@@ -507,6 +507,7 @@ public partial class HighlightGameMenuTests
         Assert.That(g.C.Shows("characterinfo"), Is.True, "a second");
         // the same row: the movie is not called again (its child objects stay the same)
         var before = g.H.Invoke(g.H.Entity, "getChildByName", "characterinfo");
+        // alloc-window: a report of 10 ticks (no limit on the bytes)
         long alloc = GC.GetAllocatedBytesForCurrentThread();
         for (int i = 0; i < 10; i++) { g.Ms += 1000; g.C.Update(); }
         alloc = GC.GetAllocatedBytesForCurrentThread() - alloc;

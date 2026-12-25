@@ -487,9 +487,8 @@ public partial class QuestWindowMovieTests
         j.C.Guide = static () => null;
         var most = j.Phone.Window.MostTracked;
         int n = most();
-        long bytes = GC.GetAllocatedBytesForCurrentThread();
-        for (int i = 0; i < 100; i++) n = Math.Max(n, most());
-        Assert.That((GC.GetAllocatedBytesForCurrentThread() - bytes, n), Is.EqualTo((0L, new QuestGuideController().MaxCount)));
+        long bytes = Alloc.Least(() => { for (int i = 0; i < 100; i++) n = Math.Max(n, most()); });
+        Assert.That((bytes, n), Is.EqualTo((0L, new QuestGuideController().MaxCount)));
     }
 
     /// <summary>However long the goal's text is, the row says how far it is.</summary>

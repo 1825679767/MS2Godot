@@ -280,6 +280,7 @@ public partial class WorldMapTests
             for (int i = 0; i < 6; i++)
             {
                 advance(0.015);
+                // alloc-window: one glide frame, summed over the frames of 40 glides (a glide ends at its own time, so it is not run again)
                 long b = GC.GetAllocatedBytesForCurrentThread();
                 sw.Start();
                 c.Process();
@@ -296,9 +297,7 @@ public partial class WorldMapTests
         Assert.That(sw.Elapsed.TotalMilliseconds / (40 * 6), Is.LessThan(1), "a glide frame sets members only");
 
         for (int i = 0; i < 50; i++) c.Process();
-        long idle = GC.GetAllocatedBytesForCurrentThread();
-        for (int i = 0; i < 1000; i++) { advance(1 / 60.0); c.Process(); }
-        idle = GC.GetAllocatedBytesForCurrentThread() - idle;
+        long idle = Alloc.Least(() => { for (int i = 0; i < 1000; i++) { advance(1 / 60.0); c.Process(); } });
         Assert.That(idle, Is.Zero, "the idle pass after a glide allocates nothing");
         Assert.That(rt.Errors, Is.Empty);
     }

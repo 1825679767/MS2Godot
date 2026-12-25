@@ -92,5 +92,7 @@ public partial class HudScene
         ShowTradeWindow();
         ShowPartySearchWindows();
         ShowWorldMap();
+        ShowEnchantWindow();
+        ShowMarketWindow();
     }
 }

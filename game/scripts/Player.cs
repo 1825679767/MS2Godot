@@ -987,29 +987,18 @@ public partial class Player : CharacterBody3D
         StairSmoothFrame(dt);
     }
 
-    /// <summary>Unk_PCMove::UpdateMoveDirection: releasing one key of a diagonal keeps the diagonal for 50 ms. The crisp
-    /// diagonal release option (<see cref="Settings.CrispDiagonalRelease"/>, not in the original) never starts the hold, so the
-    /// remaining key's direction moves at once; a hold already running when it is turned on runs out.</summary>
+    /// <summary>Unk_PCMove::UpdateMoveDirection (<see cref="Ms2.Ui.DiagonalHold"/>): releasing one key of a diagonal keeps the
+    /// diagonal for 50 ms. The crisp diagonal release option (<see cref="Settings.CrispDiagonalRelease"/>, not in the original)
+    /// never starts the hold, so the remaining key's direction moves at once; a hold already running when it is turned on runs
+    /// out. The one more diagonal frame when the second key goes is left out: the step's input is also zero when a state or the
+    /// move gate holds the pc, which then has no direction at all (FUN_141683900, unit_141682f80.cpp:428-430).</summary>
     Vector2 DiagonalHold(Vector2 input, float dt)
     {
-        // the 50 ms timer (Timer::Start(0x32), unit_141682f80.cpp:454-490) runs from the frame that starts it: a frame
-        // is in it while its time less the start frame's is under 50 ms, so the time left drops by this frame's delta
-        // before the test and not on the start frame (CastAimDirection reads it the same way, before the frame's step)
-        if (diagHold > 0) diagHold -= dt;
-        // armed by releasing one key of a diagonal (one axis becomes 0 while the other stays, Unk_PCMove::UpdateMoveDirection
-        // unit_141682f80.cpp:458-473), so a mirrored analog stick sweep across an axis ((x, +y) -> (x, -y)) never arms it
-        bool oneAxisReleased = (input.X == 0 && input.Y == prevRawInput.Y) || (input.Y == 0 && input.X == prevRawInput.X);
-        if (!Settings.CrispDiagonalRelease && prevRawInput.X != 0 && prevRawInput.Y != 0 && oneAxisReleased)
-        {
-            diagHold = MoveConfig.DiagonalHold;
-            diagDir = prevRawInput;
-        }
-        if (diagHold > 0)
-        {
-            if (input.X == diagDir.X || input.Y == diagDir.Y) return diagDir;
-            diagHold = 0;
-        }
-        return input;
+        var hold = new Ms2.Ui.DiagonalHold { Left = diagHold, Dir = new(diagDir.X, diagDir.Y) };
+        var d = hold.Step(new(prevRawInput.X, prevRawInput.Y), new(input.X, input.Y), dt, Settings.CrispDiagonalRelease, lastFrame: false);
+        diagHold = hold.Left;
+        diagDir = new Vector2(hold.Dir.X, hold.Dir.Y);
+        return new Vector2(d.X, d.Y);
     }
 
     void Enter(MoveState s)

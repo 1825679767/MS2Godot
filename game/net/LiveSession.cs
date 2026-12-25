@@ -2778,6 +2778,12 @@ public partial class LiveSession : Node
                 HandOverFailed();
                 return new EnterResult(EnterEnd.MoveRefused, e.Error);
             }
+            catch (EntryNoticeException e) when (EntryNoticeBox(e.Notice, e.Gms2, chosen) is Ms2.Ui.Hud.MessageBoxData said)
+            {
+                GD.PushWarning("live: enter failed: " + e.Message);
+                HandOverFailed();
+                return new EnterResult(EnterEnd.Notice, e.Notice.Kind, Box: said);
+            }
             NoteGameEndpoint(GameClient.HostOf(go.Address, host), go.Port);
             AttachGameReconnect(game);
             Quests.QuestInfo = QuestTable();
@@ -2829,6 +2835,7 @@ public partial class LiveSession : Node
     void TakeEntry()
     {
         gameLeft = false;   // a game state to leave again
+        entryNotices.Clear();
         if (entry.Enter != null)
         {
             NoteServerEnter(entry.Enter.Channel); Housing.ServerEnter(); UpdateReconnectIdentity();
@@ -4083,7 +4090,7 @@ public partial class LiveSession : Node
         CubeCraft.Owner ??= cubeCraftOwner ??= new CubeCraftOwner(this);
         CubeCraft.GuideWorldBox ??= OwnGuideBox;
         if (CubeCraft.InCubeMode) FillCubeBuildContext();
-        var guideMove = OwnGuideMove();
+        var guideMove = OwnGuideMove((float)delta);
         // the own construction guide's StateFloat (statefloat.cpp:74-145): its move and rise, before the craft reads its cell
         CubeCraft.FloatStep(delta, guideMove.Input, guideMove.World);
         FaceOwnGuide();
@@ -4657,7 +4664,8 @@ public partial class LiveSession : Node
             else if (game.Is(p, Inbound.Notice))
             {
                 var n = NoticeMessage.Read(p.Reader());     // CSceneStateGame::OnNotice (scenestategame.cpp:9216); no ExpectEnd: the client ignores trailing bytes
-                Notice?.Invoke(n);
+                if (Notice != null) Notice(n);
+                else if (n.IsEntryBox) entryNotices.Add(n);   // the entry's packets before a HUD exists
                 if (LiveCheck) GD.Print($"live: notice kind {n.Kind} flags 0x{n.Flags:x} text kind {n.Text.Kind}{(n.Text.Formatted ? $" id {n.Text.Id} args {n.Text.Args.Length}" : $" \"{n.Text.Text}\"")}");
             }
             else if (game.Is(p, Inbound.FollowNpc))

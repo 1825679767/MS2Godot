@@ -60,8 +60,7 @@ public class PortraitFaceTests
         Assert.That(portrait.Current, Is.EqualTo("angry"));
         Assert.That(spawned, Is.Empty, "a portrait plays no emotion effects");
 
-        long b0 = GC.GetAllocatedBytesForCurrentThread();
-        for (int i = 0; i < 1000; i++) portrait.Follow(own, false, 500);
-        Assert.That(GC.GetAllocatedBytesForCurrentThread() - b0, Is.Zero);
+        long bytes = Alloc.Least(() => { for (int i = 0; i < 1000; i++) portrait.Follow(own, false, 500); });
+        Assert.That(bytes, Is.Zero);
     }
 }

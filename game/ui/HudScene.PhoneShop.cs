@@ -1,5 +1,6 @@
 using Godot;
 using Ms2.Ui.Hud;
+using Ms2.Ui.Phone;
 using Ms2.Ui.Shop;
 
 namespace Ms2Godot.Ui;
@@ -18,8 +19,8 @@ public partial class HudScene
     PhoneShopWindow PhoneShop => ShopOpen && shopMovie?.View?.Native is Native.PhoneShopCanvas c ? c.Window : null;
 
     /// <summary>The server's refusal of a purchase or sale is said beside the button that was pressed: the line for it is small and lies
-    /// over the shop's tabs. False when the shop is not in front.</summary>
-    bool SayInPhoneShop(string text) => PhoneShop is { } open && SayInPhone(shopMovie, open, text);
+    /// over the tabs. False when neither the shop nor the market is in front.</summary>
+    bool SayInPhoneShop(string text) => PhoneShop is { } shop && SayInPhone(shopMovie, shop, text) || PhoneMarket is { } market && SayInPhone(blackMarketMovie, market, text);
 
     /// <summary>Says it in a phone window with the bag inside; false when another window lies over it.</summary>
     bool SayInPhone(MovieDialog movie, Ms2.Ui.Phone.PhoneWindow open, string text)
@@ -37,7 +38,7 @@ public partial class HudScene
         var win = new PhoneShopWindow(set.Kit(), c);
         if (shopPhoneBefore != null) win.Follow(shopPhoneBefore);
         win.OpenBag = () => ShowShopBag(CreateShopBag(), win);
-        win.ShutBag = () => { if (win.Bag is { } bag && inventory == bag.Controller && !inventory.IsClosed) inventory.CloseAtOnce(); };
+        win.ShutBag = () => ShutShopBag(win);
         var host = new PhoneShopHost(c, win);
         win.SearchMoved = host.PlaceSearch;
         var m = new MovieDialog(assets, c, hudModel, ScreenMode.PixelSize(GetWindow()), native: host);
@@ -57,7 +58,9 @@ public partial class HudScene
         return view == null ? null : CreateInventoryController(live, view);
     }
 
-    /// <summary>The bag's controller for the page of the shop or the trade: open as a dialog without a picture, so that it follows the bag as ever.</summary>
+    void ShutShopBag(PhoneTradeWindow win) { if (win.Bag is { } bag && inventory == bag.Controller && !inventory.IsClosed) inventory.CloseAtOnce(); }
+
+    /// <summary>The bag's controller for the page of the shop, the market or the trade: open as a dialog without a picture, so that it follows the bag as ever.</summary>
     void ShowShopBag(InventoryController c, IPhoneBagPage win)
     {
         if (c == null) return;

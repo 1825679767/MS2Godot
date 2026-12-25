@@ -25,6 +25,7 @@ multisample_option	-		--options-file @OPTS@
 option_window	-		--options-file @OPTS@
 character_order	-		--options-file @OPTS@
 character_window	-		--options-file @OPTS@ --window-ui=native --part open ;; --options-file @OPTS@ --window-ui=native --part drag ;; --options-file @OPTS@ --window-ui=native --part keys ;; --options-file @OPTS@ --window-ui=native --part look ;; --options-file @OPTS@ --window-ui=classic --part open ;; --options-file @OPTS@ --window-ui=classic --part drag ;; --options-file @OPTS@ --window-ui=classic --part keys ;; --options-file @OPTS@ --window-ui=classic --part look ;; --options-file @OPTS@ --window-ui=native --part release
+enchant_window	-		--options-file @OPTS@ --window-ui=native ;; --options-file @OPTS@ --window-ui=classic	420
 quest_window	-		--options-file @OPTS@ ;; --options-file @OPTS@ --part align,texts,life	420
 community_window	-		--options-file @OPTS@ ;; --options-file @OPTS@ --part align,texts,reopen ;; --options-file @OPTS@ --part sounds	600
 mail_window	-		--options-file @OPTS@ --window-ui=native ;; --options-file @OPTS@ --window-ui=native --text 150	420
@@ -86,6 +87,7 @@ display_keep	-		--options-file @OPTS@
 no_sequence_motion	-		--options-file @OPTS@
 pad_radial	-		--options-file @OPTS@
 pad_rebind_hold	-		--options-file @OPTS@
+pad_windows	-		--options-file @OPTS@ --size 1280x720
 shadow_option	-		--options-file @OPTS@
 wheel_key	-		--options-file @OPTS@
 tabout_alert_check	-	MS2_ALERT_LOG=@TMP@/alert.log	
@@ -104,14 +106,17 @@ avatar_instrument	-			1800
 minimap_look	-	MS2_TOUCH_DPI=400 MS2_TOUCH_SAFE=0,0,0,0	--only quest-signs,tip-quest,tip-quest-text150 --out @TMP@	600
 dialog_close_all	headless			1500	--fixed-fps 60
 phone_page	-		--size 3120x1440 --shot-dir @TMP@ ;; --size 3120x1440 --text 150 --shot-dir @TMP@		
+phone_enchant	-	MS2_TOUCH_DPI=512 MS2_TOUCH_SAFE=145,0,0,0	--phone --size 3120x1440 --options-file @OPTS@ --shot-dir @TMP@ ;; --phone --size 3120x1440 --text 150 --options-file @OPTS@ --shot-dir @TMP@	600
 phone_quests	-	MS2_TOUCH_DPI=512 MS2_TOUCH_SAFE=145,0,0,0	--size 3120x1440 --shot-dir @TMP@ ;; --size 3120x1440 --text 150 --shot-dir @TMP@	600
 phone_friends	-	MS2_TOUCH_DPI=512 MS2_TOUCH_SAFE=145,0,0,0	--size 3120x1440 --part 1 --shot-dir @TMP@ ;; --size 3120x1440 --part 2 --shot-dir @TMP@ ;; --size 3120x1440 --part 3 --shot-dir @TMP@ ;; --size 3120x1440 --part 4 --shot-dir @TMP@ ;; --size 3120x1440 --text 150 --part 1 --shot-dir @TMP@	600
 phone_mail	-	MS2_TOUCH_DPI=512 MS2_TOUCH_SAFE=145,0,0,0	--size 3120x1440 --shot-dir @TMP@ ;; --size 3120x1440 --text 150 --shot-dir @TMP@	600
 phone_menu	-	MS2_TOUCH_DPI=512 MS2_TOUCH_SAFE=145,0,0,0	--size 3120x1440 --shot-dir @TMP@ ;; --size 3120x1440 --text 150 --shot-dir @TMP@	600
 phone_bag	-		--size 3120x1440 --shot-dir @TMP@ ;; --size 3120x1440 --text 150 --shot-dir @TMP@		
 phone_shop	-	MS2_TOUCH_DPI=512 MS2_TOUCH_SAFE=145,0,0,0	--size 3120x1440 --part walk --shot-dir @TMP@ ;; --size 3120x1440 --text 150 --part forms --shot-dir @TMP@	600
+phone_market	-	MS2_TOUCH_DPI=512 MS2_TOUCH_SAFE=145,0,0,0	--size 3120x1440 --part looks --shot-dir @TMP@ ;; --size 3120x1440 --part sell --shot-dir @TMP@ ;; --size 3120x1440 --part questions:yes --shot-dir @TMP@ ;; --size 3120x1440 --part questions:back --shot-dir @TMP@ ;; --size 3120x1440 --text 150 --part filters --shot-dir @TMP@ ;; --size 3120x1440 --part life	600
 talk_phone	-		--size 3120x1440 --shot-dir @TMP@ ;; --size 3120x1440 --text 150 --shot-dir @TMP@ ;; --size 3120x1440 --sweep		--fixed-fps 60
 minimap_align	-		--options-file @OPTS@	2400
+black_market_window	-		--options-file @OPTS@ --window-ui=native --size 1600x1000 --shot-dir @TMP@ ;; --options-file @OPTS@ --window-ui=native --size 1600x1000 --text 150 --shot-dir @TMP@	600
 skill_window	-		--window-ui=native ;; --window-ui=classic
 phone_chat	bare>=3200x1500	SEED_UIGEN=1 XDG_DATA_HOME=@TMP@/xdg@RUN@	--options-file @OPTS@ --size 3120x1440 --safe 145,0,0,0 --groupchat-fixture		--fixed-fps 60
 phone_trade	-	MS2_TOUCH_DPI=512 MS2_TOUCH_SAFE=145,0,0,0	--size 3120x1440 --shot-dir @TMP@ ;; --size 3120x1440 --text 150 --shot-dir @TMP@	600

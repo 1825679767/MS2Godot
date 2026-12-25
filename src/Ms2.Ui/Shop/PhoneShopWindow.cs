@@ -12,12 +12,12 @@ namespace Ms2.Ui.Shop;
 /// checks and packets are the same ones. A tap on a product only chooses it; its button buys. PhoneShopWindow.Goods.cs has the lists,
 /// PhoneShopWindow.Sheet.cs the details and what costs money.
 /// </summary>
-public sealed partial class PhoneShopWindow : PhoneWindow, IPhoneBagPage
+public sealed partial class PhoneShopWindow : PhoneTradeWindow
 {
     /// <summary>The window's width at the size the layout is given in.</summary>
     public const int LayoutWidth = 2826;
-    /// <summary>The slot name of the chosen thing's picture, and those of the figure's things.</summary>
-    public const string ChosenKey = "chosen", WornKey = "worn ", EquippedKey = "equipped";
+    /// <summary>The slot names of the figure's things.</summary>
+    public const string WornKey = "worn ";
     const string PosePicture = "component_v1#export_avatar_control_pose_0";
     const string OwnKey = "$s_ms2godot_shop_";
     /// <summary>The desktop window's emblem of a shop, by the name that its npc's data gives.</summary>
@@ -41,15 +41,13 @@ public sealed partial class PhoneShopWindow : PhoneWindow, IPhoneBagPage
 
     // ---- set by the host and the hud
 
-    public Func<string, string> Translate;
     /// <summary>The tooltip of a listed product.</summary>
     public Func<ShopRow, IReadOnlyDictionary<string, object>> Tip;
-    /// <summary>Opens the bag inside the shop (<see cref="ShowBag"/>), and closes it.</summary>
-    public Action OpenBag, ShutBag;
     /// <summary>The search field came or went.</summary>
     public Action SearchMoved;
 
-    string T(string key) => string.IsNullOrEmpty(key) ? "" : Translate?.Invoke(key) ?? key;
+    protected override PhoneArea SheetArea => Details;
+    protected override UiModel Data => controller.Model;
     string Own(string name) => Games.TryGetValue(name, out var key) && T(key) is { Length: > 0 } s && s != key ? s.TrimEnd(' ', ':') : T(OwnKey + name);
     /// <summary>The texts that the client has itself, in every language of the data; ours stand in where it lacks one.</summary>
     static readonly Dictionary<string, string> Games = new()
@@ -58,12 +56,9 @@ public sealed partial class PhoneShopWindow : PhoneWindow, IPhoneBagPage
         ["total"] = "$s_bill_total", ["you_get"] = "$s_meratmarket_text_register_sellprice",
     };
     string Wait => Word("s_guild_search_last_request", Own("wait"));
-    string Bags(string name) => T(InventoryController.OfferKey + name);
-    string Word(string key, string own) => controller.Model?.Tables.Common(key) is { Length: > 0 } s ? s : own;
     string With(string own, params object[] args) => Ms2.Quest.ClientFormat.Format(Own(own), args);
     /// <summary>The line of a question that names an amount: what it is, how much, of which money.</summary>
     string Amount(string what, long n, ShopPurse purse) => $"{Own(what)}: {Shown(n)} {purse.Name}";
-    static string Shown(long n) => n.ToString("N0", CultureInfo.InvariantCulture);
 
     public PhoneShopWindow(PhoneKit kit, ShopController controller) : base(kit)
     {
@@ -129,8 +124,7 @@ public sealed partial class PhoneShopWindow : PhoneWindow, IPhoneBagPage
     {
         Rest();
         ClosePopup();
-        ShutBag?.Invoke();
-        Bag = null;
+        CloseBag();
         if (controller.Refused == Refused) controller.Refused = null;
     }
 
@@ -138,14 +132,12 @@ public sealed partial class PhoneShopWindow : PhoneWindow, IPhoneBagPage
 
     /// <summary>The bag's slots are shown, to sell from.</summary>
     public bool Selling { get; private set; }
-    public PhoneShopBag Bag { get; private set; }
     /// <summary>0 purchase, 1 buy back, 2 new items; also the one behind the bag's slots.</summary>
     public int Group => (uint)Shop.SelectedTab < (uint)Shop.Tabs.Count ? Shop.Tabs[Shop.SelectedTab].Group : 0;
 
     int kind, serial;         // the chosen product, serial 0 for none
     long uid;                 // the chosen item of the bag
     int count = 1;
-    int sheetTab;
     // the items a sale was sent for, with what the bag had of them then and how long an answer is waited for
     readonly Dictionary<long, (long Count, double Until)> sales = new();
     bool waits;               // the details say that a sale is waited for
@@ -263,8 +255,7 @@ public sealed partial class PhoneShopWindow : PhoneWindow, IPhoneBagPage
         LeaveSearch();
         bool was = Selling;
         Selling = false;
-        ShutBag?.Invoke();
-        Bag = null;
+        CloseBag();
         uid = 0;
         Shop.PickTab(tab);
         ((IShopWindow)Shop).SetNew(Group, false);      // it is looked at now
@@ -293,25 +284,17 @@ public sealed partial class PhoneShopWindow : PhoneWindow, IPhoneBagPage
         MarkAll();
     }
 
-    /// <summary>The bag's controller runs: its slots are what is shown while selling.</summary>
-    public void ShowBag(PhoneShopBag bag)
+    protected override void BagChanged() { Mark(Kinds); Mark(Goods); Mark(Details); }
+    protected override void BagTurned() { if (Selling) Goods.List.Scroll.Jump(0); }
+    protected override void BagSlotChanged(int i)
     {
-        Bag = bag;
-        bag.Changed = () => { if (Bag == bag) { Mark(Kinds); Mark(Goods); Mark(Details); } };
-        bag.Turned = () => { if (Bag == bag && Selling) Goods.List.Scroll.Jump(0); };
-        bag.SlotChanged = i =>
-        {
-            if (Bag != bag || !Selling) return;
-            MarkSlot(Goods, i);
-            if (i == ChosenSlot || ChosenSlot < 0) Mark(Details);
-        };
+        if (!Selling) return;
+        MarkSlot(Goods, i);
+        if (i == ChosenSlot || ChosenSlot < 0) Mark(Details);
     }
-
-    /// <summary>The bag was closed by something else: the shop's own goods are shown again.</summary>
-    public void BagGone(PhoneShopBag bag)
+    /// <summary>The shop's own goods are shown again.</summary>
+    protected override void BagLost()
     {
-        if (Bag != bag) return;
-        Bag = null;
         if (!Selling) return;
         Selling = false;
         uid = 0;
@@ -380,40 +363,8 @@ public sealed partial class PhoneShopWindow : PhoneWindow, IPhoneBagPage
         ShowAmounts("money list", Own("your_money"), MoneyEdges, rows);
     }
 
-    /// <summary>An amount with its currency's picture left of it, ending at <paramref name="right"/>; returns where it begins.</summary>
-    int PutMoney(PhonePart p, ShopPurse purse, long amount, int size, uint color, int right, int middle, double room, bool struck = false)
-    {
-        string s = Shown(amount);
-        int high = (int)Math.Round(size * 1.15);
-        double shape = Pictured(purse.Icon);
-        int wide = shape > 0 ? (int)Math.Round(high * shape) : 0, gap = size / 5;
-        // a currency without a picture is written out
-        string name = shape > 0 ? "" : purse.Name ?? "";
-        while (size > M.Least && Kit.Width(s, size) + (wide > 0 ? wide + gap : 0) > room) size--;
-        double text = Kit.Width(s, size);
-        p.Texts.Add(new PhoneText(s, size, color, right, middle, PhoneAlign.Right));
-        int left = right - (int)Math.Ceiling(text);
-        if (struck) p.Icons.Add(new PhoneIcon(PhoneIcon.Fill, new PhoneRect(left, middle - M.S(3) / 2, right - left, Math.Max(2, M.S(3))), color));
-        if (wide > 0)
-        {
-            left -= gap + wide;
-            p.Icons.Add(new PhoneIcon(purse.Icon, new PhoneRect(left, middle - high / 2, wide, high)));
-        }
-        else if (name.Length > 0 && !struck)
-        {
-            double free = room - text - 2 * gap;
-            if (free > 2 * size)
-            {
-                name = Kit.Cut(name, size, free);
-                p.Texts.Add(new PhoneText(name, size, color, left - 2 * gap, middle, PhoneAlign.Right));
-                left -= 2 * gap + (int)Math.Ceiling(Kit.Width(name, size));
-            }
-        }
-        return left;
-    }
-
-    /// <summary>A picture's width as a part of its height; an item's picture file is square.</summary>
-    double Pictured(string icon) => string.IsNullOrEmpty(icon) ? 0 : icon.IndexOf('#') < 0 && icon.AsSpan().IndexOfAny('/', '\\') >= 0 ? 1 : Kit.Font.Shape(icon);
+    int PutMoney(PhonePart p, ShopPurse purse, long amount, int size, uint color, int right, int middle, double room, bool struck = false) =>
+        PutMoney(p, purse.Icon, purse.Name, amount, size, color, right, middle, room, struck);
 
     // ---- what changes by itself
 
