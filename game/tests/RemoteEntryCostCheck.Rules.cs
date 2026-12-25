@@ -72,7 +72,7 @@ public partial class RemoteEntryCostCheck
         layer.Tracker.Events.Enqueue(new UserBattleEvent(0, g[^1].User.ObjectId, 1));
         var order = new List<int>();
         int most = 0;
-        for (int f = 0; f < 600 && order.Count < g.Count; f++)
+        for (var w = new Wait(600); order.Count < g.Count && w.On; w.Frames++)
         {
             await Frame();
             int before = order.Count;
@@ -96,7 +96,7 @@ public partial class RemoteEntryCostCheck
         var other = g[^3].User;
         var bare = new FieldAddUser { ObjectId = other.ObjectId, Position = other.Position, Skin = other.Skin, User = other.User };
         layer.Tracker.AddUser(new UserAddedEvent(0, bare, false));
-        for (int f = 0; f < 600 && (!layer.Tracker.Events.IsEmpty || layer.HeldUsers > 0); f++) await Frame();
+        for (var w = new Wait(600); (!layer.Tracker.Events.IsEmpty || layer.HeldUsers > 0) && w.On; w.Frames++) await Frame();
         Check(!layer.HasUser(left), "a player who left while put off was shown");
         Check(layer.UsersSpawned - spawned == g.Count - 1, $"{layer.UsersSpawned - spawned} players dressed, {g.Count - 1} expected");
         var hung = (EquipApplier)typeof(RemoteLayer).GetField("equip", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance).GetValue(layer);
@@ -119,9 +119,18 @@ public partial class RemoteEntryCostCheck
         Check(layer.UserCount == 0 && layer.HeldUsers == 0, $"{layer.UserCount} players and {layer.HeldUsers} holds left");
     }
 
+    /// <summary>A wait of some frames, and longer than a held add waits on the clock: without a window 1500 frames pass in less
+    /// time than the workers need for a cold read.</summary>
+    struct Wait(int frames)
+    {
+        readonly ulong until = Time.GetTicksMsec() + 10000;
+        public int Frames;
+        public readonly bool On => Frames < frames || Time.GetTicksMsec() < until;
+    }
+
     async System.Threading.Tasks.Task Shown(List<Pc> g)
     {
-        for (int f = 0; f < 1500 && !g.TrueForAll(p => layer.HasUser(p.User.ObjectId)); f++) await Frame();
+        for (var w = new Wait(1500); !g.TrueForAll(p => layer.HasUser(p.User.ObjectId)) && w.On; w.Frames++) await Frame();
         Check(g.TrueForAll(p => layer.HasUser(p.User.ObjectId)), "not all players were shown");
         await Frame();
     }
