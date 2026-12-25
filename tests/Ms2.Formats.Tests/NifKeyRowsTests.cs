@@ -58,10 +58,7 @@ public class NifKeyRowsTests
         var spec = new NifSpec(NifEnv.NifXml());
         const int count = 20000;
         var b = Bytes(count, 1, count * 4);
-        new NifReader(spec, b, 0).Struct("KeyGroup", "Vector3", null, null);
-        long before = GC.GetAllocatedBytesForCurrentThread();
-        new NifReader(spec, b, 0).Struct("KeyGroup", "Vector3", null, null);
-        Assert.That(GC.GetAllocatedBytesForCurrentThread() - before, Is.LessThan(20_000));
+        Assert.That(Alloc.Least(() => new NifReader(spec, b, 0).Struct("KeyGroup", "Vector3", null, null)), Is.LessThan(20_000));
     }
 
     static string Flat(NifStruct s) => s.Type + "(" + string.Join(", ", s.Select(p => p.Key + "=" + (p.Value is NifStruct t ? Flat(t) : p.Value))) + ")";
