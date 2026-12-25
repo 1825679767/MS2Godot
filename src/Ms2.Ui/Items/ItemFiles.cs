@@ -38,7 +38,7 @@ public sealed class ItemFiles
     // the file in arrays of its own size: it stays for the session. None for one that can not be read
     static TableXml Kept(PackSet packs, string entry)
     {
-        try { return TableXml.Read(packs, "Xml", entry); }
+        try { return TableXml.Read(packs, "Xml", entry).Keep(); }
         catch (Exception bad) when (TableXml.Unreadable(bad)) { return null; }
     }
 

@@ -60,7 +60,7 @@ public sealed class RowFiles
                 listed |= length == 0;
                 list.Add((Number(e[id]), length == 0 ? new Row(null, 0, 0, e) : new Row(file, start, length, default)));
             }
-        if (listed) table; else table.Dispose();
+        if (listed) table.Keep(); else table.Dispose();
         return list;
     }
 

@@ -1037,7 +1037,7 @@ public sealed class ItemDataTable
     {
         var rows = new Dictionary<int, TableXml.Node>();
         if (packs == null || TablePath.Resolve(packs, "musicscore.xml") is not { } entry) return rows;
-        foreach (var e in TableXml.Read(packs, "Xml", entry).Root.Elements("MusicScore"))   // kept: the rows are read from it
+        foreach (var e in TableXml.Read(packs, "Xml", entry).Keep().Root.Elements("MusicScore"))   // kept: the rows are read from it
             if (int.TryParse(e["id"], out int id)) rows.TryAdd(id, e);   // std::map::insert keeps the first
         return rows;
     }
@@ -1086,7 +1086,7 @@ public sealed class ItemDataTable
     }
 
     /// <summary>LoadItemDataFile: the root's &lt;item&gt; rows with an available environment, the first row of an id kept.</summary>
-    internal LazyRows<ItemData> ParseFile(string entry) => Rows(TableXml.Read(packs, "Xml", entry));
+    internal LazyRows<ItemData> ParseFile(string entry) => Rows(TableXml.Read(packs, "Xml", entry).Keep());
 
     LazyRows<ItemData> Rows(TableXml file) => new(file.Root.Elements("item"), e => FeatureElements.SelectEnvironment(packs, e), Row);
 

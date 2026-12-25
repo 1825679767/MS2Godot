@@ -30,6 +30,29 @@ public class TableXmlTests
         Assert.That(t.Root.Value, Is.EqualTo(value));
     }
 
+    /// <summary>A kept tree reads as before, also after a Dispose, and holds arrays of its own size: a small file's tree takes a
+    /// few hundred bytes where the rented arrays take 22 KB.</summary>
+    [TestCase("<ms2><row id=\"1\" v=\"&amp;x\">text</row><row id=\"2\"/></ms2>")]
+    [TestCase("<!DOCTYPE ms2><ms2><row id=\"1\" v=\"&amp;x\">text</row><row id=\"2\"/></ms2>")]
+    public void AKeptTreeHoldsItsOwnSize(string xml)
+    {
+        var data = Encoding.UTF8.GetBytes(xml);
+        if (xml.StartsWith("<!D")) data = Encoding.UTF8.GetBytes(xml.Replace("<!DOCTYPE ms2>", "").Replace("<ms2>", "<ms2 xmlns:n=\"urn:n\">"));   // not plain: listed from a tree
+        var want = PackXml.Parse(data);
+        var kept = new TableXml[200];
+        TableXml.Read(data).Keep().Dispose();
+        long before = GC.GetTotalMemory(true);
+        for (int i = 0; i < kept.Length; i++) kept[i] = TableXml.Read(data).Keep();
+        long each = (GC.GetTotalMemory(true) - before) / kept.Length;
+        foreach (var t in kept)
+        {
+            t.Dispose();
+            Assert.That(Differs(want.Root!, t.Root), Is.Null);
+        }
+        Assert.That(each, Is.LessThan(2000));
+        GC.KeepAlive(kept);
+    }
+
     /// <summary>The first difference between an element and its node, or null.</summary>
     static string Differs(XElement e, TableXml.Node n)
     {

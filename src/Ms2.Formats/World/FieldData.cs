@@ -193,7 +193,7 @@ public sealed class FieldData
         if (packs.Exists(Archive, Entry))
         {
             var list = new List<Row>();
-            foreach (var fd in TableXml.Read(packs, Archive, Entry).Root.Elements("fieldData"))
+            foreach (var fd in TableXml.Read(packs, Archive, Entry).Keep().Root.Elements("fieldData"))
                 list.Add(new Row(QueryInt(fd, "id", 0), fd, SelectedEnvironment(packs, fd)));
             return list;
         }
@@ -241,7 +241,7 @@ public sealed class FieldData
         // the Design Lab's room has no usable row in any data set (its feature is closed): our own named row, only where the data has none
         if (!ix.ById.ContainsKey(DesignLabField.MapId))
         {
-            var own = TableXml.Of(DesignLabField.Row()).Root;
+            var own = TableXml.Of(DesignLabField.Row()).Keep().Root;
             var row = new Row(DesignLabField.MapId, own, SelectedEnvironment(p, own));
             ix.ById[DesignLabField.MapId] = row;
             ix.ByXBlock.TryAdd(DesignLabField.XBlock, row);

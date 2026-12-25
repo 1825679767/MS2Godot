@@ -64,7 +64,7 @@ public sealed class TableXml : IDisposable
     /// </summary>
     public (int Start, int Length) RowText(Node row)
     {
-        if (!Plain || lent || !row.Exists) return default;
+        if (!Plain || lent || kept || !row.Exists) return default;
         int start = items[row.Index].Name - 1, next = items[row.Index].Next;
         int end = next == 0 ? text.AsSpan().LastIndexOf("</"u8) : items[next].NameLength < 0 ? -1 : items[next].Name - 1;
         return end > start ? (start, end - start) : default;
@@ -99,10 +99,33 @@ public sealed class TableXml : IDisposable
     }
 
     bool lent;   // text is PackSet.ReadRented's
+    bool kept;   // the arrays are this object's own (Keep)
+
+    /// <summary>
+    /// For a reader that keeps the tree: the lists and the text in arrays of their own size, the rented ones given back. Without it
+    /// each kept file holds the smallest rented arrays there are, 22 KB for a file of a few hundred bytes. Dispose does nothing after it.
+    /// </summary>
+    public TableXml Keep()
+    {
+        if (items == null || kept) return this;
+        var (i, a, t) = (items, attrs, text);
+        items = i.AsSpan(0, itemCount).ToArray();
+        attrs = a.AsSpan(0, attrCount).ToArray();
+        if (rented || lent) text = t.AsSpan(0, length).ToArray();
+        ArrayPool<Item>.Shared.Return(i);
+        ArrayPool<Attr>.Shared.Return(a);
+        if (rented) ArrayPool<byte>.Shared.Return(t);
+        if (lent) PackSet.Return(t);
+        rented = lent = false;
+        kept = true;
+        return this;
+    }
+
+    int length;  // how much of text is used
 
     static TableXml Read(byte[] data, int length, bool lent)
     {
-        var x = new TableXml { text = data, lent = lent };
+        var x = new TableXml { text = data, lent = lent, length = length };
         if (x.Scan(length)) { x.Plain = true; return x; }
         XDocument doc;
         try { doc = PackXml.Parse(data.AsSpan(0, length).ToArray()); }
@@ -115,7 +138,7 @@ public sealed class TableXml : IDisposable
 
     public void Dispose()
     {
-        if (items == null) return;
+        if (items == null || kept) return;
         ArrayPool<Item>.Shared.Return(items);
         ArrayPool<Attr>.Shared.Return(attrs);
         if (rented) ArrayPool<byte>.Shared.Return(text);
@@ -286,6 +309,19 @@ public sealed class TableXml : IDisposable
         return true;
     }
 
+    // white space written as entities is white space to an XML reader: such a text between two elements is none
+    static bool BlankWithEntities(ReadOnlySpan<byte> s)
+    {
+        for (int p = 0; p < s.Length;)
+            if (s[p] != '&') { if ((Class[s[p++]] & Space) == 0) return false; }
+            else
+            {
+                p += Entity(s[p..], out int c);
+                if (c is not (' ' or '\t' or '\r' or '\n')) return false;
+            }
+        return true;
+    }
+
     // a declaration an XML reader takes: version 1.0, then encoding and standalone; other forms go to PackXml.Parse
     static bool PlainDeclaration(ReadOnlySpan<byte> s)
     {
@@ -317,19 +353,6 @@ public sealed class TableXml : IDisposable
         int kind = s.IndexOf((byte)'\r') >= 0 ? 1 : 0;
         for (int p = 0; ;)
         {
-    // white space written as entities is white space to an XML reader: such a text between two elements is none
-    static bool BlankWithEntities(ReadOnlySpan<byte> s)
-    {
-        for (int p = 0; p < s.Length;)
-            if (s[p] != '&') { if ((Class[s[p++]] & Space) == 0) return false; }
-            else
-            {
-                p += Entity(s[p..], out int c);
-                if (c is not (' ' or '\t' or '\r' or '\n')) return false;
-            }
-        return true;
-    }
-
             int i = s[p..].IndexOf((byte)'&');
             if (i < 0) return kind;
             int e = Entity(s[(p + i)..], out _);
@@ -402,6 +425,7 @@ public sealed class TableXml : IDisposable
         rented = true;
         int at = 0;
         if (doc.Root != null) Add(doc.Root, ref at);
+        length = at;
     }
 
     int Put(string s, ref int at)

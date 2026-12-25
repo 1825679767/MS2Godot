@@ -387,7 +387,7 @@ public sealed class NpcTable
         string entry = $"{Folder}{number:000}.xml";
         if (!packs.Exists("Xml", entry)) return LazyRows<NpcRow>.None;
         TableXml x;
-        try { x = TableXml.Read(packs, "Xml", entry); }
+        try { x = TableXml.Read(packs, "Xml", entry).Keep(); }
         catch (Exception bad) when (TableXml.Unreadable(bad)) { return LazyRows<NpcRow>.None; }
         // the file's several <environment locale feature> rows are folded by FUN_14028f8d0 (CNpcData::Load, npcdata.cpp:776)
         return new LazyRows<NpcRow>(x.Root.Elements("npc"), n => Ms2.Ui.FeatureElements.SelectEnvironment(packs, n),
