@@ -79,8 +79,14 @@ public partial class MailWindowDriver
     {
         Move(new Vector2(3, 3));
         await Seconds(0.7);
+        // an even ground behind the window: the world shows through a switched off button, and the edge of a shadow counts as ink
+        var view = GetViewport();
+        RenderingServer.SetDefaultClearColor(new Color(0.65f, 0.65f, 0.65f));
+        view.Disable3D = true;
+        await Frames(2);
         await ToSignal(RenderingServer.Singleton, RenderingServer.SignalName.FramePostDraw);
-        using var image = GetViewport().GetTexture().GetImage();
+        using var image = view.GetTexture().GetImage();
+        view.Disable3D = false;
         int before = fails.Count;
         look(new Drawn(this, new DrawnInk(image), where));
         if (shotDir != null) image.SavePng(Path.Combine(shotDir, $"{where}-{Settings.TextSize}.png"));
@@ -194,6 +200,17 @@ public partial class MailWindowDriver
     // ---- the option, and a window that is closed and opened in one frame
 
     async Task Switch()
+    {
+        // the places of windows are kept in the folder of a character, and a window takes the folder when it is made
+        var was = CharacterFolder.Shot;
+        var folder = CharacterFolder.Shot = new CharacterFolder(1, 2);
+        void Forget() { folder.Delete("MailListDialog.xml"); folder.Delete("MailSendDialog.xml"); }
+        Forget();
+        try { await SwitchIn(); }
+        finally { Forget(); CharacterFolder.Shot = was; }
+    }
+
+    async Task SwitchIn()
     {
         Open(20);
         await Seconds(0.5);
