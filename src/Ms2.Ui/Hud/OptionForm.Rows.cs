@@ -241,8 +241,7 @@ public sealed partial class OptionForm
                     break;
                 case OptionKind.Check or OptionKind.Button:
                     (c.X, c.Y) = (checkX, Row(LineToCheck));
-                    if (c.Kind == OptionKind.Check) c.Width = CheckWidth;
-                    else c.Width = Math.Min(pageEnd - checkX - 8, Math.Max(ButtonWidth, Math.Ceiling(textWidth(Read(c.Label))) + 24));
+                    c.Width = c.Kind == OptionKind.Check ? CheckWidth : ButtonWidth;
                     (next, end, lastY) = (c.Y + CheckPitch, c.Y + CheckToLine, c.Y);
                     break;
                 case OptionKind.Heading when c.Owner.Kind == OptionKind.Slider:

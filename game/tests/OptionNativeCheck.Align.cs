@@ -14,7 +14,7 @@ public partial class OptionNativeDriver
     /// <summary>Moves every box that is measured by this many units: a run with it must fail.</summary>
     double plant;
     int measured;
-    const double Tick = 24;
+    const double Tick = 24, TickMiddle = 15;
 
     Vector2 On(double x, double y)
     {
@@ -123,7 +123,7 @@ public partial class OptionNativeDriver
             if (c.Kind == OptionKind.Button) Near(what + ", across", r.GetCenter().X, field.Width / 2, 1.5);
             if (c.Kind is OptionKind.Check or OptionKind.Radio)
             {
-                Near(what + ", down", r.GetCenter().Y, field.Height / 2, 3.5);
+                Near(what + ", down", r.GetCenter().Y, TickMiddle, 3.5);
                 if (ticks.FirstOrDefault(o => o.Kind == c.Kind) is { } first && first.X == c.X) Check(r.Position.X is >= 0 and < 6, FormattableString.Invariant($"{when} {what}: begins {r.Position.X:0.0} after its box"));
             }
         }

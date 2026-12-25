@@ -25,6 +25,7 @@ public class NativeWindowSoundTests
         [nameof(SkillWindow)] = new[] { "None", "Panel", "DragBar", "Point" },
         [nameof(MailWindow)] = new[] { "None", "Body", "DragBar", "Paper", "TextTrack", "Slot", "Link" },
         [nameof(MailSendWindow)] = new[] { "None", "Body", "DragBar", "Receiver", "Title", "Content", "TextTrack" },
+        [nameof(OptionWindow)] = new[] { "None", "Body", "DragBar", "Name", "Filter", "Search", "BarTrack", "Menu", "MenuTrack" },
         [nameof(TalkWindow)] = new[] { "None", "Panel", "Item", "ScrollTrack" },
         [nameof(MessageBoxWindow)] = new[] { "None", "Panel", "Slot", "Needed", "ScrollTrack", "Input" },
         [nameof(WorldMapWindow)] = new[] { "None", "Body", "Panel", "DragBar", "Map", "ListTrack", "Search", "Tickets", "Attack", "MissionPanel", "RewardSlot" },
@@ -39,7 +40,9 @@ public class NativeWindowSoundTests
     [Test]
     public void EveryPartOfANativeWindowHasASoundOrAReason([ValueSource(nameof(Windows))] Type type)
     {
-        var sounds = ((INativeWindow)Activator.CreateInstance(type)).Sounds;
+        // a window made for its data needs none of it to name its sounds
+        var window = type.GetConstructor(Type.EmptyTypes) != null ? Activator.CreateInstance(type) : System.Runtime.CompilerServices.RuntimeHelpers.GetUninitializedObject(type);
+        var sounds = ((INativeWindow)window).Sounds;
         Assert.That(sounds, Is.Not.Null);
         Assert.That(sounds.Silent.Keys, Is.EquivalentTo(Silent.GetValueOrDefault(type.Name, Array.Empty<string>())),
             "a part a player can press is silent: give it its sound, or list it here when the movie's is silent too");
