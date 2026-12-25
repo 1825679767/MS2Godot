@@ -75,6 +75,17 @@ public sealed class BlackMarketSearch {
     public byte OptionSearch, Limit = 1;
     public readonly int[] StatMin = new int[3], StatMax = new int[3];
 
+    public BlackMarketSearch Copy() {
+        var c = new BlackMarketSearch {
+            MajorCategory = MajorCategory, MinorCategory = MinorCategory, MinLevel = MinLevel, MaxLevel = MaxLevel, JobGroup = JobGroup, Rank = Rank,
+            EnchantMin = EnchantMin, EnchantMax = EnchantMax, SocketMin = SocketMin, SocketMax = SocketMax, Name = Name, Page = Page, Sort = Sort,
+            Value58 = Value58, Value50 = Value50, Value4c = Value4c, OptionSearch = OptionSearch, Limit = Limit,
+        };
+        StatMin.CopyTo(c.StatMin, 0);
+        StatMax.CopyTo(c.StatMax, 0);
+        return c;
+    }
+
     public void Write(ByteWriter w) {
         w.WriteInt(MajorCategory); w.WriteInt(MinorCategory); w.WriteInt(MinLevel); w.WriteInt(MaxLevel);
         w.WriteInt(JobGroup); w.WriteInt(Rank); w.WriteInt(EnchantMin); w.WriteInt(EnchantMax);

@@ -94,9 +94,12 @@ public class SessionLeaveSiteTests
         var migrate = Block(File.ReadAllText(Path.Combine(game, "net", "LiveSession.Migration.cs")), "async Task MigrateAsync(");
         Assert.That(Block(migrate, "catch (MoveRefusedException"), Does.Contain("ReturnToLoginScene();"));
         Assert.That(Block(migrate, "catch (Exception e)"), Does.Contain("ShowDisconnect("));
+        // the server's own words: their box after the return, whose reset closes the open boxes
+        Assert.That(Block(migrate, "catch (EntryNoticeException"), Does.Match(@"(?s)ReturnToLoginScene\(\);.*MessageBoxQueue\.Show\(said\);"));
         var quit = File.ReadAllText(Path.Combine(game, "net", "LiveSession.Quit.cs"));
         Assert.That(Block(quit, "catch (MoveRefusedException"), Does.Contain("ReturnToLoginScene();"));
         Assert.That(Block(quit, "catch (System.Exception e)"), Does.Contain("ShowDisconnect("));
+        Assert.That(Block(quit, "catch (EntryNoticeException"), Does.Match(@"(?s)ReturnToLoginScene\(\);.*MessageBoxQueue\.Show\(said\);"));
     }
 
     /// <summary>
@@ -287,6 +290,21 @@ public class SessionLeaveSiteTests
         int read = ready.IndexOf("ReadAheadLoginBgm();", StringComparison.Ordinal);
         Assert.That(reset, Is.GreaterThanOrEqualTo(0), "the start resets the session");
         Assert.That(read, Is.GreaterThan(reset), "the login read ahead starts after the session reset");
+    }
+
+    /// <summary>A server's message box notice that comes with the entry, before the HUD listens, waits for that HUD: the change to
+    /// the loading scene closes the boxes of the scene before. A new entry starts with none.</summary>
+    [Test]
+    public void AnEntrysNoticeWaitsForTheHud()
+    {
+        var game = GameDir();
+        var live = File.ReadAllText(Path.Combine(game, "net", "LiveSession.cs"));
+        Assert.That(live, Does.Match(@"if \(Notice != null\) Notice\(n\);\s*else if \(n\.IsEntryBox\) entryNotices\.Add\(n\);"));
+        Assert.That(Block(live, "void TakeEntry()"), Does.Contain("entryNotices.Clear();"));
+        var hud = File.ReadAllText(Path.Combine(game, "ui", "HudScene.cs"));
+        Assert.That(hud, Does.Match(@"live\.Notice \+= onNotice;\s*live\.ShowEntryNotices\(\);"));
+        var show = Block(File.ReadAllText(Path.Combine(game, "net", "LiveSession.FrontEnd.cs")), "public void ShowEntryNotices()");
+        Assert.That(show, Does.Match(@"(?s)MessageBoxQueue\.Show\(box\);.*entryNotices\.Clear\(\);"));
     }
 
     /// <summary>The text from <paramref name="header"/> to the brace that closes the block it opens.</summary>

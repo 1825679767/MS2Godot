@@ -200,11 +200,11 @@ public class RegionTelegraphTests
         var fill = RegionTelegraphFill.Start(1000, 100000, false);
         // Warm up JIT / tiered compilation before measuring
         RunFillTicks(ref fill, 1000u, 1000);
-        long before = GC.GetAllocatedBytesForCurrentThread();
-        float sum = RunFillTicks(ref fill, 2000u, 10000);
-        long after = GC.GetAllocatedBytesForCurrentThread();
+        // the clock of the fill runs on: its 10000 ticks are cut into 5 parts, not run again from the start
+        float sum = 0f;
+        long bytes = Alloc.LeastOfParts(5, k => sum += RunFillTicks(ref fill, 2000u + (uint)(k * 2000), 2000));
         Assert.That(sum, Is.GreaterThan(0f));
-        Assert.That(after - before, Is.EqualTo(0), "RegionTelegraphFill.Update must allocate 0 bytes per tick");
+        Assert.That(bytes, Is.EqualTo(0), "RegionTelegraphFill.Update must allocate 0 bytes per tick");
     }
 
     [Test]

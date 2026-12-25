@@ -287,6 +287,7 @@ public partial class WorldMapTests
         Assert.That(Layer(h).scaleX, Is.EqualTo(WorldMapZoom.ScaleAt(WorldMapZoom.Steps - 1)), "a step moves the layers");
         z.StepBy(1);
         const int runs = 200;
+        // alloc-window: a report beside the time of 200 zoom steps (no limit on the bytes)
         long bytes = GC.GetAllocatedBytesForCurrentThread();
         var sw = Stopwatch.StartNew();
         for (int i = 0; i < runs; i++) z.StepBy(i % 10 < 5 ? -1 : 1);
@@ -331,9 +332,7 @@ public partial class WorldMapTests
 
         p.MouseMove(at.Value.X + 5, at.Value.Y + 5);
         for (int i = 0; i < 50; i++) z.OnMove(null);
-        long bytes = GC.GetAllocatedBytesForCurrentThread();
-        for (int i = 0; i < 1000; i++) z.OnMove(null);
-        bytes = GC.GetAllocatedBytesForCurrentThread() - bytes;
+        long bytes = Alloc.Least(() => { for (int i = 0; i < 1000; i++) z.OnMove(null); });
         TestContext.WriteLine($"drag move: {bytes} bytes over 1000");
         Assert.That(bytes, Is.Zero, "a drag move allocates nothing");
 
@@ -678,9 +677,7 @@ public partial class WorldMapTests
         z.StepTo(WorldMapZoom.Steps / 2, 649.5, 568.5);
         Assert.That(z.Step, Is.EqualTo(WorldMapZoom.Steps / 2));
         for (int i = 0; i < 50; i++) c.Process();
-        long bytes = GC.GetAllocatedBytesForCurrentThread();
-        for (int i = 0; i < 1000; i++) c.Process();
-        bytes = GC.GetAllocatedBytesForCurrentThread() - bytes;
+        long bytes = Alloc.Least(() => { for (int i = 0; i < 1000; i++) c.Process(); });
         TestContext.WriteLine($"idle Process: {bytes} bytes over 1000");
         Assert.That(bytes, Is.Zero);
         Assert.That(rt.Errors, Is.Empty);

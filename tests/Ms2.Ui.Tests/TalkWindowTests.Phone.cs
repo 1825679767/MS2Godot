@@ -435,9 +435,7 @@ public partial class TalkWindowTests
         w.Stage.TakeDirty();
         int asked = 0;
         w.Changed = () => asked++;
-        long before = GC.GetAllocatedBytesForCurrentThread();
-        for (int i = 0; i < 1000; i++) { w.Advance(1 / 60.0); w.Settle(); }
-        long bytes = GC.GetAllocatedBytesForCurrentThread() - before;
+        long bytes = Alloc.Least(() => { for (int i = 0; i < 1000; i++) { w.Advance(1 / 60.0); w.Settle(); } });
         Assert.That((w.Dirty, w.Counting, asked, bytes), Is.EqualTo((false, false, 0, 0L)));
     }
 

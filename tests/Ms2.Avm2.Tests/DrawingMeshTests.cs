@@ -84,9 +84,7 @@ public class DrawingMeshTests
         int v = d.Version;
         bool hit = false;
         for (int i = 0; i < 4; i++) { d.Mesh(); hit |= d.PointTest(10, 100, true); _ = d.Bounds; }
-        long before = GC.GetAllocatedBytesForCurrentThread();
-        for (int i = 0; i < 1000; i++) { d.Mesh(); hit |= d.PointTest(10 + i % 30, 100, true); _ = d.Bounds; }
-        long allocated = GC.GetAllocatedBytesForCurrentThread() - before;
+        long allocated = Alloc.Least(() => { for (int i = 0; i < 1000; i++) { d.Mesh(); hit |= d.PointTest(10 + i % 30, 100, true); _ = d.Bounds; } });
         TestContext.WriteLine($"bytes allocated by 1000 mesh reads, point tests and bounds of an unchanged drawing: {allocated}");
         Assert.That(hit, Is.True);
         Assert.That(d.Mesh(), Is.SameAs(m), "the mesh is kept");

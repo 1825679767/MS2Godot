@@ -58,6 +58,23 @@ def main():
     run(d, *G, "add", "."); run(d, *G, "commit", "-qm", "v")
     rc, out = lint(d, "base")
     res.append(check("GetImage disposed by hand after a return fails, using var and no return pass", "V.cs:6: GetImage()" in out and "V.cs:13" not in out and "V.cs:19" not in out))
+    os.makedirs(d + "/tests/Shared"); os.makedirs(d + "/tests/Ms2.X.Tests")
+    open(d + "/tests/Shared/Alloc.cs", "w").write("static class Alloc { static long R() => GC.GetAllocatedBytesForCurrentThread(); }\n")
+    old = "class Old { void T() { long b = GC.GetAllocatedBytesForCurrentThread(); } }\n"
+    open(d + "/tests/Ms2.X.Tests/Old.cs", "w").write(old)
+    run(d, *G, "add", "."); run(d, *G, "commit", "-qm", "old test"); run(d, "git", "branch", "-f", "tbase")
+    T = ('class A\n{\n    void Bare()\n    {\n        long b = GC.GetAllocatedBytesForCurrentThread();\n        F();\n    }\n'
+         '    void Good()\n    {\n        long x = Alloc.Least(() =>\n        {\n            long b = GC.GetAllocatedBytesForCurrentThread();\n            F();\n        });\n    }\n'
+         '    void Named()\n    {\n        long Window()\n        {\n            long b = GC.GetAllocatedBytesForCurrentThread();\n            return b;\n        }\n        Assert.That(Alloc.Least(Window), Is.Zero);\n    }\n'
+         '    void Own()\n    {\n        // alloc-window: one call, a size limit\n        long a = 1;\n        long b = GC.GetAllocatedBytesForCurrentThread();\n    }\n'
+         '    void NoReason()\n    {\n        // alloc-window:\n        long b = GC.GetAllocatedBytesForCurrentThread();\n    }\n}\n')
+    open(d + "/tests/Ms2.X.Tests/A.cs", "w").write(T)
+    open(d + "/tests/Ms2.X.Tests/Old.cs", "w").write(old + "// touched\n")
+    run(d, *G, "add", "."); run(d, *G, "commit", "-qm", "tests")
+    rc, out = lint(d, "tbase")
+    if os.environ.get("SELFTEST_VERBOSE"): print(rc, out)
+    res.append(check("test read: bare window and an empty reason fail; Alloc.Least, a named window and a reason pass; old lines and Alloc.cs are not read",
+                     rc == 1 and "A.cs:5:" in out and "A.cs:34:" in out and out.count("GetAllocatedBytes") == 2 and "A.cs:12" not in out and "A.cs:20" not in out and "A.cs:28" not in out and "Old.cs" not in out))
     res.append(check("flags: unknown rc 2, --head without value rc 2", lint(d, "--bogus")[0] == 2 and lint(d, "--head")[0] == 2))
     res.append(check("bad ref rc 2", lint(d, "nonexistent-ref")[0] == 2))
     os.makedirs(d + "/game/sub"); res.append(check("--all from a subdirectory", subprocess.run([sys.executable, "-I", LINT, "--all"], cwd=d + "/game/sub", capture_output=True, text=True).returncode == 0))

@@ -2506,6 +2506,18 @@ public sealed partial class ShopController : UiController, Hud.IMessageBoxListen
         }
     }
 
+    /// <summary>What buying a product asks where the original does not ask: a cheap single one (<see cref="ShowPurchaseBill"/>) and one bought
+    /// back are sent with the click. Null for a product that has its own question, or that is only previewed.</summary>
+    public string BuyQuestion(ShopRow row)
+    {
+        if (row is not { Kind: not 1 } || info.ShopType != 4 && IsPreviewHudOn() || FindCurrentProduct(row.Serial) is not { Item: not null } p) return null;
+        if (group != 1 && (MaxBuyCount(p) > 1 || AsksToBuy(p, 1))) return null;
+        return $"{ItemName(p.Item)}  {Number(p.Record.Price)}\n{Common(0x28d)}";
+    }
+
+    /// <summary>What new products cost now, as the button tells it.</summary>
+    public string ResetPriceText => Number(resetPrice);
+
     /// <summary>A purchase is asked for once more when it costs anything but mesos, or many of them (uishopdialog.cpp:3136).</summary>
     bool AsksToBuy(Product p, int count) => p.Record.Currency != 0 || p.Record.Price * count >= Model.Tables.ShopBuyConfirmPrice;
 

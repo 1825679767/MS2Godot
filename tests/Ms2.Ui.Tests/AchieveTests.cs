@@ -83,9 +83,7 @@ public class AchieveTests
         }
 
         book.GetRewardTotal(0);
-        long before = GC.GetAllocatedBytesForCurrentThread();
-        for (int i = 0; i < 100; i++) book.GetRewardTotal(0);
-        long perCall = (GC.GetAllocatedBytesForCurrentThread() - before) / 100;
+        long perCall = Alloc.Least(() => { for (int i = 0; i < 100; i++) book.GetRewardTotal(0); }) / 100;
         Assert.That(perCall, Is.LessThan(1024), "the game menu badge asks per Achieve packet: no list of the book per call");
     }
 

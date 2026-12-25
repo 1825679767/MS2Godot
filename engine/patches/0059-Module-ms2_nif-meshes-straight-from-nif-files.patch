@@ -1,0 +1,1422 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: riyukuro <68317883+riyukuro@users.noreply.github.com>
+Date: Fri, 25 Dec 2026 02:31:46 -0600
+Subject: [PATCH 59/59] Module ms2_nif: meshes straight from nif files
+
+A game whose models are Gamebryo nif files (20.x and 30.x, NiMesh with data streams) can hand the engine the file's bytes: the
+module reads the block table and, for a mesh, its vertex, skin and index streams through the regions and the semantics the
+file names, in every component format, and applies the skin's bind to the points. A mesh made of it goes through the engine's
+own surface packing into an ArrayMesh, on whatever thread asks.
+
+What a file cannot hold up (a stream, region or element past its end) is refused with a text instead of being read. A mesh
+says how many vertices and which arrays it has without them being copied. The module is reached through
+ClassDB.class_call_static and plain function pointers, so no language binding changes. A build that never asks for it runs as
+before.
+
+Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>
+---
+ modules/ms2_nif/SCsub              |   8 +
+ modules/ms2_nif/config.py          |   6 +
+ modules/ms2_nif/ms2_nif_core.cpp   | 898 +++++++++++++++++++++++++++++
+ modules/ms2_nif/ms2_nif_core.h     | 116 ++++
+ modules/ms2_nif/ms2_nif_server.cpp | 154 +++++
+ modules/ms2_nif/ms2_nif_server.h   |  74 +++
+ modules/ms2_nif/register_types.cpp |  44 ++
+ modules/ms2_nif/register_types.h   |  36 ++
+ 8 files changed, 1336 insertions(+)
+ create mode 100644 modules/ms2_nif/SCsub
+ create mode 100644 modules/ms2_nif/config.py
+ create mode 100644 modules/ms2_nif/ms2_nif_core.cpp
+ create mode 100644 modules/ms2_nif/ms2_nif_core.h
+ create mode 100644 modules/ms2_nif/ms2_nif_server.cpp
+ create mode 100644 modules/ms2_nif/ms2_nif_server.h
+ create mode 100644 modules/ms2_nif/register_types.cpp
+ create mode 100644 modules/ms2_nif/register_types.h
+
+diff --git a/modules/ms2_nif/SCsub b/modules/ms2_nif/SCsub
+new file mode 100644
+index 0000000..719b37e
+--- /dev/null
++++ b/modules/ms2_nif/SCsub
+@@ -0,0 +1,8 @@
++#!/usr/bin/env python
++from misc.utility.scons_hints import *
++
++Import("env")
++Import("env_modules")
++
++env_ms2_nif = env_modules.Clone()
++env_ms2_nif.add_source_files(env.modules_sources, "*.cpp")
+diff --git a/modules/ms2_nif/config.py b/modules/ms2_nif/config.py
+new file mode 100644
+index 0000000..d22f945
+--- /dev/null
++++ b/modules/ms2_nif/config.py
+@@ -0,0 +1,6 @@
++def can_build(env, platform):
++    return True
++
++
++def configure(env):
++    pass
+diff --git a/modules/ms2_nif/ms2_nif_core.cpp b/modules/ms2_nif/ms2_nif_core.cpp
+new file mode 100644
+index 0000000..896fe06
+--- /dev/null
++++ b/modules/ms2_nif/ms2_nif_core.cpp
+@@ -0,0 +1,898 @@
++/**************************************************************************/
++/*  ms2_nif_core.cpp                                                      */
++/**************************************************************************/
++/*                         This file is part of:                          */
++/*                             GODOT ENGINE                               */
++/*                        https://godotengine.org                         */
++/**************************************************************************/
++/* Copyright (c) 2014-present Godot Engine contributors (see AUTHORS.md). */
++/* Copyright (c) 2007-2014 Juan Linietsky, Ariel Manzur.                  */
++/*                                                                        */
++/* Permission is hereby granted, free of charge, to any person obtaining  */
++/* a copy of this software and associated documentation files (the        */
++/* "Software"), to deal in the Software without restriction, including    */
++/* without limitation the rights to use, copy, modify, merge, publish,    */
++/* distribute, sublicense, and/or sell copies of the Software, and to     */
++/* permit persons to whom the Software is furnished to do so, subject to  */
++/* the following conditions:                                              */
++/*                                                                        */
++/* The above copyright notice and this permission notice shall be         */
++/* included in all copies or substantial portions of the Software.        */
++/*                                                                        */
++/* THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND,        */
++/* EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF     */
++/* MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. */
++/* IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY   */
++/* CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT,   */
++/* TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE      */
++/* SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.                 */
++/**************************************************************************/
++
++#include "ms2_nif_core.h"
++
++#include <algorithm>
++#include <cmath>
++#include <cstdio>
++#include <cstring>
++#include <type_traits>
++#include <vector>
++
++namespace ms2nif {
++
++struct Text {
++	const char *at = nullptr;
++	int32_t length = 0;
++	bool is(const char *other) const { return at && int32_t(strlen(other)) == length && memcmp(at, other, length) == 0; }
++	bool starts(const char *other) const { return at && int32_t(strlen(other)) <= length && memcmp(at, other, strlen(other)) == 0; }
++};
++
++struct Block {
++	int32_t type, offset, length;
++};
++
++struct File {
++	const uint8_t *bytes;
++	int64_t length;
++	FileInfo info;
++	std::vector<Text> types;
++	std::vector<Text> strings;
++	std::vector<Block> blocks;
++
++	Text string(uint32_t i) const { return i < strings.size() ? strings[i] : Text(); }
++	bool is(int32_t block, const char *type) const {
++		const Text &t = types[blocks[block].type];
++		// a stream's type name carries its usage and access after a byte 1
++		const int32_t n = int32_t(strlen(type));
++		return t.length >= n && memcmp(t.at, type, n) == 0 && (t.length == n || t.at[n] == 1);
++	}
++};
++
++// Reads forward; past the end it gives zeros and remembers it.
++struct Reader {
++	const uint8_t *bytes;
++	int64_t at, end;
++	bool ok = true;
++
++	bool has(int64_t n) {
++		if (ok && n >= 0 && n <= end - at) {
++			return true;
++		}
++		ok = false;
++		return false;
++	}
++	template <class T>
++	T get() {
++		T v{};
++		if (has(sizeof(T))) {
++			memcpy(&v, bytes + at, sizeof(T));
++			at += sizeof(T);
++		}
++		return v;
++	}
++	void skip(int64_t n) {
++		if (has(n)) {
++			at += n;
++		}
++	}
++	// a count of elements that take at least `size` bytes each
++	int32_t count(int32_t size) {
++		uint32_t n = get<uint32_t>();
++		if (!ok || int64_t(n) * size > end - at) {
++			ok = false;
++			return 0;
++		}
++		return int32_t(n);
++	}
++	Text text() {
++		int32_t n = count(1);
++		Text t{ reinterpret_cast<const char *>(bytes) + at, n };
++		skip(n);
++		return t;
++	}
++};
++
++static File *open_file(const uint8_t *bytes, int64_t length, FileInfo *info, char *error, int32_t error_size) {
++	auto fail = [&](const char *why) {
++		if (error && error_size > 0) {
++			snprintf(error, error_size, "%s", why);
++		}
++		return static_cast<File *>(nullptr);
++	};
++	if (!bytes || length <= 0) {
++		return fail("an empty file");
++	}
++	const uint8_t *line = static_cast<const uint8_t *>(memchr(bytes, '\n', size_t(std::min<int64_t>(length, 128))));
++	if (!line) {
++		return fail("no header line");
++	}
++	Reader r{ bytes, line - bytes + 1, length };
++	File f;
++	f.bytes = bytes;
++	f.length = length;
++	f.info = FileInfo();
++	f.info.version = r.get<uint32_t>();
++	if (r.get<uint8_t>() != 1) {
++		return fail("not little endian");
++	}
++	f.info.user_version = r.get<uint32_t>();
++	const uint32_t blocks = r.get<uint32_t>();
++	if (f.info.version < 0x14050000u) {
++		return fail("a version before 20.5");
++	}
++	if (f.info.version >= 0x14090001u) {
++		r.text(); // metadata
++	}
++	const int types = r.get<uint16_t>();
++	for (int i = 0; i < types && r.ok; i++) {
++		f.types.push_back(r.text());
++	}
++	if (!r.ok || int64_t(blocks) * 6 > r.end - r.at) {
++		return fail("cut short");
++	}
++	f.blocks.resize(blocks);
++	for (Block &b : f.blocks) {
++		b.type = r.get<uint16_t>() & 0x7fff;
++		if (b.type >= types) {
++			return fail("a block of no type");
++		}
++	}
++	for (Block &b : f.blocks) {
++		b.length = int32_t(r.get<uint32_t>());
++	}
++	const int32_t strings = r.count(4);
++	r.get<uint32_t>(); // the longest
++	f.strings.reserve(strings);
++	for (int32_t i = 0; i < strings && r.ok; i++) {
++		f.strings.push_back(r.text());
++	}
++	r.skip(int64_t(r.count(4)) * 4); // groups
++	for (Block &b : f.blocks) {
++		b.offset = int32_t(r.at);
++		if (b.length < 0) {
++			return fail("a block too long");
++		}
++		r.skip(b.length);
++	}
++	f.info.roots = r.count(4);
++	if (!r.ok || length > INT32_MAX) {
++		return fail("cut short");
++	}
++	f.info.blocks = int32_t(blocks);
++	f.info.types = types;
++	f.info.strings = strings;
++	if (info) {
++		*info = f.info;
++	}
++	return new File(std::move(f));
++}
++
++static int32_t block_at(const File *file, int32_t block, int32_t *offset, int32_t *length, int32_t *type) {
++	if (block < 0 || block >= int32_t(file->blocks.size())) {
++		return 0;
++	}
++	*offset = file->blocks[block].offset;
++	*length = file->blocks[block].length;
++	*type = file->blocks[block].type;
++	return 1;
++}
++
++// -------------------------------------------------------------------------------------------------------------- streams
++
++struct Region {
++	int32_t start, count;
++};
++
++// A component of a stream: `width` values of format `code` at `offset` in each record.
++struct Component {
++	Text name;
++	uint32_t index;
++	uint32_t format;
++	int32_t stream; // in the mesh's list
++	int32_t offset, width;
++};
++
++struct Stream {
++	const uint8_t *data = nullptr;
++	int32_t bytes = 0;
++	int32_t record = 0; // bytes of one element
++	int32_t count = 0;
++	bool readable = false; // by the processor
++	std::vector<Region> regions;
++	std::vector<uint32_t> formats;
++	std::vector<uint16_t> map; // submesh to region
++};
++
++static int format_size(uint32_t format) {
++	const int c = format & 0xff;
++	if ((c >= 0x01 && c <= 0x08) || (c >= 0x0D && c <= 0x10)) {
++		return 1;
++	}
++	if ((c >= 0x11 && c <= 0x18) || (c >= 0x1D && c <= 0x20) || (c >= 0x31 && c <= 0x34)) {
++		return 2;
++	}
++	if ((c >= 0x21 && c <= 0x28) || (c >= 0x35 && c <= 0x38)) {
++		return 4;
++	}
++	return 0;
++}
++
++static float half(uint16_t h) {
++	const uint32_t sign = uint32_t(h & 0x8000) << 16;
++	const uint32_t exponent = (h >> 10) & 31, fraction = h & 1023;
++	uint32_t bits;
++	if (exponent == 31) {
++		bits = sign | 0x7F800000u | (fraction << 13);
++	} else if (exponent) {
++		bits = sign | ((exponent + 112) << 23) | (fraction << 13);
++	} else {
++		const float v = float(fraction) * (1.0f / 16777216.0f);
++		return sign ? -v : v;
++	}
++	float v;
++	memcpy(&v, &bits, 4);
++	return v;
++}
++
++// A value outside of the type's range goes to the nearest one it has, no number to 0.
++template <class V>
++static V number(double v) {
++	if constexpr (std::is_same_v<V, float>) {
++		return float(v);
++	} else {
++		return v >= -2147483648.0 && v <= 2147483647.0 ? V(v) : v > 0 ? V(INT32_MAX) : v < 0 ? V(INT32_MIN) : V(0);
++	}
++}
++
++static int32_t plus(int32_t a, int32_t b) {
++	return int32_t(uint32_t(a) + uint32_t(b));
++}
++
++// Calls use(vertex, value 0..width-1 as V) over a component's values, the format decided once.
++template <class S, class V, class Use>
++static void each_as(const Stream &s, const Component &c, V (*to)(S), Use use) {
++	const uint8_t *p = s.data + c.offset;
++	for (int32_t i = 0; i < s.count; i++, p += s.record) {
++		for (int32_t k = 0; k < c.width; k++) {
++			S raw;
++			memcpy(&raw, p + k * sizeof(S), sizeof(S));
++			use(i, k, to(raw));
++		}
++	}
++}
++
++template <class V, class Use>
++static void each(const Stream &s, const Component &c, Use use) {
++	const int code = c.format & 0xff;
++	if (code >= 0x35 && code <= 0x38) {
++		each_as<float, V>(s, c, +[](float v) { return number<V>(v); }, use);
++	} else if (code >= 0x31 && code <= 0x34) {
++		each_as<uint16_t, V>(s, c, +[](uint16_t v) { return number<V>(half(v)); }, use);
++	} else if (code >= 0x01 && code <= 0x04) {
++		each_as<int8_t, V>(s, c, +[](int8_t v) { return V(v); }, use);
++	} else if (code <= 0x10) {
++		each_as<uint8_t, V>(s, c, +[](uint8_t v) { return V(v); }, use);
++	} else if (code <= 0x14) {
++		each_as<int16_t, V>(s, c, +[](int16_t v) { return V(v); }, use);
++	} else if (code <= 0x20) {
++		each_as<uint16_t, V>(s, c, +[](uint16_t v) { return V(v); }, use);
++	} else if (code <= 0x24) {
++		each_as<int32_t, V>(s, c, +[](int32_t v) { return V(v); }, use);
++	} else {
++		each_as<uint32_t, V>(s, c, +[](uint32_t v) { return number<V>(v); }, use);
++	}
++}
++
++struct Mesh {
++	std::vector<float> floats[PART_WEIGHTS + 1];
++	std::vector<int32_t> joints, index;
++	Info info;
++};
++
++struct Layout {
++	int32_t primitive = 0, submeshes = 0;
++	std::vector<Stream> streams;
++	std::vector<Component> components;
++
++	// the last one of a name, as a later stream takes the place of an earlier one
++	const Component *find(const char *name, uint32_t index = 0) const {
++		const Component *found = nullptr;
++		for (const Component &c : components) {
++			if (c.index == index && c.name.is(name)) {
++				found = &c;
++			}
++		}
++		return found;
++	}
++	const Component *find2(const char *first, const char *second) const {
++		const Component *c = find(first);
++		return c ? c : find(second);
++	}
++	// each submesh's part of the first stream that holds `name`; empty: the stream is taken whole
++	std::vector<Region> regions(const char *name, int32_t total) const {
++		std::vector<Region> out;
++		if (submeshes < 1) {
++			return out;
++		}
++		for (const Component &c : components) {
++			if (c.index != 0 || !c.name.is(name)) {
++				continue;
++			}
++			const Stream &s = streams[c.stream];
++			if (int32_t(s.map.size()) < submeshes || s.regions.empty()) {
++				return out;
++			}
++			for (int32_t i = 0; i < submeshes; i++) {
++				if (s.map[i] >= s.regions.size()) {
++					return {};
++				}
++				const Region &g = s.regions[s.map[i]];
++				if (g.start < 0 || g.count < 0 || int64_t(g.start) + g.count > total) {
++					return {};
++				}
++				out.push_back(g);
++			}
++			return out;
++		}
++		return out;
++	}
++};
++
++// Submeshes may share elements, but a damaged file could name one large region many thousand times.
++static bool too_many(const std::vector<Region> &regions, int32_t total) {
++	int64_t sum = 0;
++	for (const Region &g : regions) {
++		sum += g.count;
++	}
++	return sum > int64_t(total) * 8;
++}
++
++static constexpr int32_t MAX_STREAMS = 256, MAX_FORMATS = 256, MAX_REGIONS = 65536, MAX_VERTICES = 1 << 24;
++
++static const char *read_layout(const File &f, int32_t block, Layout &o) {
++	if (block < 0 || block >= int32_t(f.blocks.size()) || !f.is(block, "NiMesh")) {
++		return "not an NiMesh";
++	}
++	const Block &b = f.blocks[block];
++	Reader r{ f.bytes, b.offset, int64_t(b.offset) + b.length };
++	r.get<uint32_t>(); // name
++	r.skip(int64_t(r.count(4)) * 4); // extra data
++	r.skip(4 + 2 + 52); // controller, flags, transform
++	r.skip(int64_t(r.count(4)) * 4); // properties
++	r.skip(4); // collision object
++	r.skip(int64_t(r.count(8)) * 8); // materials: names and their extra data
++	r.skip(4 + 1); // the active one, whether it needs an update
++	o.primitive = int32_t(r.get<uint32_t>());
++	o.submeshes = r.get<uint16_t>();
++	r.skip(1 + 16); // instancing, bound
++	const int32_t refs = r.count(15);
++	if (refs > MAX_STREAMS) {
++		return "too many streams";
++	}
++	o.streams.resize(refs);
++	for (int32_t i = 0; i < refs && r.ok; i++) {
++		Stream &s = o.streams[i];
++		const int32_t at = r.get<int32_t>();
++		r.skip(1);
++		s.map.resize(r.get<uint16_t>());
++		for (uint16_t &m : s.map) {
++			m = r.get<uint16_t>();
++		}
++		const int32_t semantics = r.count(8);
++		const size_t first = o.components.size();
++		for (int32_t k = 0; k < semantics; k++) {
++			Component c{};
++			c.name = f.string(r.get<uint32_t>());
++			c.index = r.get<uint32_t>();
++			c.stream = i;
++			o.components.push_back(c);
++		}
++		if (!r.ok || at < 0 || at >= int32_t(f.blocks.size()) || !f.is(at, "NiDataStream")) {
++			return "a stream that is none";
++		}
++		const Block &d = f.blocks[at];
++		Reader q{ f.bytes, d.offset, int64_t(d.offset) + d.length };
++		s.bytes = int32_t(q.get<uint32_t>());
++		q.skip(4); // cloning
++		const int32_t regions = q.count(8);
++		if (regions > MAX_REGIONS) {
++			return "a stream of too many regions";
++		}
++		s.regions.resize(regions);
++		for (Region &g : s.regions) {
++			g.start = int32_t(q.get<uint32_t>());
++			g.count = int32_t(q.get<uint32_t>());
++		}
++		const int32_t formats = q.count(4);
++		if (formats > MAX_FORMATS) {
++			return "a stream of too many components";
++		}
++		s.formats.resize(formats);
++		for (uint32_t &v : s.formats) {
++			v = q.get<uint32_t>();
++		}
++		s.data = f.bytes + q.at;
++		if (!q.has(s.bytes) || int32_t(s.formats.size()) < semantics) {
++			return "a stream cut short";
++		}
++		for (size_t k = 0; k < s.formats.size(); k++) {
++			const int size = format_size(s.formats[k]), width = (s.formats[k] >> 16) & 0xff, whole = (s.formats[k] >> 8) & 0xff;
++			if (size == 0 || (size * width != whole && size != whole)) {
++				return "a component format this does not read";
++			}
++			if (int32_t(k) < semantics) {
++				Component &c = o.components[first + k];
++				c.format = s.formats[k];
++				c.width = width;
++				c.offset = s.record;
++			}
++			s.record += size * width;
++		}
++		s.count = s.record ? s.bytes / s.record : 0;
++		// "NiDataStream\1usage\1access": bit 0 of the access lets the processor read it
++		const Text &t = f.types[d.type];
++		int seen = 0, access = 0;
++		for (int32_t k = 0; k < t.length; k++) {
++			if (t.at[k] == 1) {
++				seen++;
++			} else if (seen == 2) {
++				access = (access * 10 + (t.at[k] - '0')) & 0xffff; // only the lowest bit counts
++			}
++		}
++		s.readable = seen >= 2 && (access & 1);
++	}
++	return r.ok ? nullptr : "cut short";
++}
++
++static void read_floats(const Layout &l, const Component *c, std::vector<float> &out) {
++	if (!c) {
++		return;
++	}
++	const Stream &s = l.streams[c->stream];
++	out.resize(size_t(s.count) * c->width);
++	float *o = out.data();
++	const int32_t w = c->width;
++	each<float>(s, *c, [o, w](int32_t i, int32_t k, float v) { o[int64_t(i) * w + k] = v; });
++}
++
++// Two values a vertex, or none: whoever takes the part counts on its size.
++static void read_uv(const Layout &l, const Component *c, int32_t vertices, std::vector<float> &out) {
++	if (c && c->width == 2 && l.streams[c->stream].count >= vertices) {
++		read_floats(l, c, out);
++		out.resize(size_t(vertices) * 2);
++	}
++}
++
++// Three values a vertex, made unit length; a zero vector stays.
++static void read_directions(const Layout &l, const Component *c, int32_t vertices, std::vector<float> &out) {
++	if (!c || c->width != 3 || l.streams[c->stream].count < vertices) {
++		return;
++	}
++	read_floats(l, c, out);
++	out.resize(size_t(vertices) * 3);
++	for (int32_t v = 0; v < vertices; v++) {
++		float *d = &out[size_t(v) * 3];
++		const double x = d[0], y = d[1], z = d[2];
++		double n = std::sqrt(x * x + y * y + z * z);
++		if (n == 0) {
++			n = 1;
++		}
++		d[0] = float(x / n);
++		d[1] = float(y / n);
++		d[2] = float(z / n);
++	}
++}
++
++static void to_root(const Request &q, std::vector<float> &v, bool direction) {
++	const double *r = q.rotation;
++	for (size_t i = 0; i + 2 < v.size(); i += 3) {
++		const double x = v[i], y = v[i + 1], z = v[i + 2];
++		double o[3];
++		for (int k = 0; k < 3; k++) {
++			o[k] = q.scale * (r[k * 3] * x + r[k * 3 + 1] * y + r[k * 3 + 2] * z) + q.position[k];
++		}
++		if (direction) {
++			for (int k = 0; k < 3; k++) {
++				o[k] -= q.position[k];
++			}
++			double n = std::sqrt(o[0] * o[0] + o[1] * o[1] + o[2] * o[2]);
++			if (n == 0) {
++				n = 1;
++			}
++			for (int k = 0; k < 3; k++) {
++				o[k] /= n;
++			}
++		}
++		for (int k = 0; k < 3; k++) {
++			v[i + k] = float(o[k]);
++		}
++	}
++}
++
++// The faces, submesh by submesh: an index counts from its submesh's first vertex. A strip is unrolled to triangles with the
++// winding kept, those without an area left out.
++static bool read_index(const Layout &l, const std::vector<Region> &vertex_regions, std::vector<int32_t> &out) {
++	const Component *c = l.find("INDEX");
++	if (!c || c->width != 1) {
++		return false;
++	}
++	const Stream &s = l.streams[c->stream];
++	std::vector<int32_t> raw(s.count);
++	int32_t *w = raw.data();
++	each<int32_t>(s, *c, [w](int32_t i, int32_t, int32_t v) { w[i] = v; });
++	std::vector<Region> regions = l.regions("INDEX", s.count), base = vertex_regions;
++	if (too_many(regions, s.count)) {
++		return false;
++	}
++	const bool strips = l.primitive == 1;
++	if (regions.empty() || base.empty() || regions.size() != base.size()) {
++		if (!strips) {
++			out = std::move(raw);
++			return true;
++		}
++		if (regions.empty()) {
++			regions.push_back({ 0, s.count });
++		}
++		base.assign(regions.size(), { 0, 0 });
++	}
++	for (size_t m = 0; m < regions.size(); m++) {
++		const int32_t *in = raw.data() + regions[m].start;
++		const int32_t n = regions[m].count, add = base[m].start;
++		if (!strips) {
++			for (int32_t i = 0; i < n; i++) {
++				out.push_back(plus(in[i], add));
++			}
++			continue;
++		}
++		for (int32_t i = 0; i + 2 < n; i++) {
++			const int32_t odd = i & 1, x = plus(in[i + odd], add), y = plus(in[i + 1 - odd], add), z = plus(in[i + 2], add);
++			if (x != y && y != z && x != z) {
++				out.push_back(x);
++				out.push_back(y);
++				out.push_back(z);
++			}
++		}
++	}
++	return true;
++}
++
++static const char *read_skin(const Layout &l, const Request &q, const std::vector<Region> &vertex_regions, int32_t vertices, Mesh &o, Info &info) {
++	std::vector<int32_t> bones;
++	if (const Component *c = l.find("BONE_PALETTE")) {
++		const Stream &s = l.streams[c->stream];
++		bones.resize(size_t(s.count) * c->width);
++		int32_t *w = bones.data();
++		const int32_t width = c->width;
++		each<int32_t>(s, *c, [w, width](int32_t i, int32_t k, int32_t v) { w[int64_t(i) * width + k] = v; });
++		for (int32_t &b : bones) {
++			if (b < 0 || b >= q.joint_count) {
++				return "a palette with a bone the skin has not";
++			}
++			b = q.joints[b];
++		}
++	} else {
++		bones.assign(q.joints, q.joints + q.joint_count);
++	}
++	const Component *ci = l.find("BLENDINDICES"), *cw = l.find("BLENDWEIGHT");
++	if (!ci || !cw || l.streams[ci->stream].count < vertices || l.streams[cw->stream].count < vertices) {
++		return "a skin without joints or weights";
++	}
++	// a vertex's joints count from its submesh's part of the palette
++	std::vector<Region> part;
++	const std::vector<Region> palettes = l.regions("BONE_PALETTE", int32_t(bones.size()));
++	const Region all{ 0, int32_t(bones.size()) };
++	if (!palettes.empty() && !vertex_regions.empty()) {
++		part.assign(vertices, all);
++		std::vector<int32_t> owner(vertices, -1);
++		for (int32_t m = 0; m < l.submeshes; m++) {
++			for (int32_t v = vertex_regions[m].start, e = v + vertex_regions[m].count; v < e; v++) {
++				if (owner[v] >= 0 && (palettes[owner[v]].start != palettes[m].start || palettes[owner[v]].count != palettes[m].count)) {
++					info.flags |= INFO_SHARED_VERTICES;
++				}
++				owner[v] = m;
++				part[v] = palettes[m];
++			}
++		}
++	}
++	std::vector<int32_t> raw;
++	raw.resize(size_t(l.streams[ci->stream].count) * ci->width);
++	{
++		int32_t *w = raw.data();
++		const int32_t width = ci->width;
++		each<int32_t>(l.streams[ci->stream], *ci, [w, width](int32_t i, int32_t k, int32_t v) { w[int64_t(i) * width + k] = v; });
++	}
++	std::vector<float> weights;
++	read_floats(l, cw, weights);
++	o.joints.resize(size_t(vertices) * 4);
++	std::vector<float> &out = o.floats[PART_WEIGHTS];
++	out.resize(size_t(vertices) * 4);
++	const int32_t iw = ci->width, ww = cw->width;
++	for (int32_t v = 0; v < vertices; v++) {
++		double w[4] = { 0, 0, 0, 0 }, sum3 = 0;
++		for (int32_t k = 0; k < ww && k < 4; k++) {
++			w[k] = weights[size_t(v) * ww + k];
++			sum3 += w[k];
++		}
++		if (ww == 3) {
++			const double rest = 1.0 - sum3;
++			w[3] = rest < 0 ? 0 : rest > 1 ? 1 : rest;
++		}
++		const Region &p = part.empty() ? all : part[v];
++		int32_t j[4];
++		for (int k = 0; k < 4; k++) {
++			int32_t at = k < iw ? raw[size_t(v) * iw + k] : 0;
++			if (at < 0 || at >= p.count) {
++				w[k] = 0;
++				at = 0;
++			}
++			if (!(w[k] >= 1e-6) || !std::isfinite(w[k])) {
++				w[k] = 0;
++			}
++			j[k] = w[k] == 0 ? 0 : bones[p.start + at];
++		}
++		double sum = w[0] + w[1] + w[2] + w[3];
++		if (sum <= 0) {
++			w[0] = 1;
++			sum = 1;
++		}
++		for (int k = 0; k < 4; k++) {
++			o.joints[size_t(v) * 4 + k] = j[k];
++			out[size_t(v) * 4 + k] = float(w[k] / sum);
++		}
++	}
++	return nullptr;
++}
++
++// Takes the faces with a vertex that is not finite out; their vertices go to one that is used, out of the mesh's box.
++static bool drop_invalid(Mesh &o, bool lines) {
++	std::vector<float> &p = o.floats[PART_POSITION];
++	std::vector<uint8_t> bad;
++	for (size_t i = 0; i < p.size(); i++) {
++		if (!std::isfinite(p[i])) {
++			if (bad.empty()) {
++				bad.assign(p.size() / 3, 0);
++			}
++			bad[i / 3] = 1;
++		}
++	}
++	if (bad.empty()) {
++		return true;
++	}
++	for (size_t v = 0; v < bad.size(); v++) {
++		if (bad[v]) {
++			p[v * 3] = p[v * 3 + 1] = p[v * 3 + 2] = 0;
++		}
++	}
++	const size_t n = lines ? 2 : 3;
++	size_t kept = 0;
++	int32_t good = -1;
++	for (size_t i = 0; i + n <= o.index.size(); i += n) {
++		bool drop = false;
++		for (size_t k = 0; k < n; k++) {
++			drop |= bad[o.index[i + k]] != 0;
++		}
++		if (drop) {
++			continue;
++		}
++		good = o.index[i];
++		for (size_t k = 0; k < n; k++) {
++			o.index[kept++] = o.index[i + k];
++		}
++	}
++	o.index.resize(kept);
++	if (good >= 0) {
++		for (size_t v = 0; v < bad.size(); v++) {
++			if (bad[v]) {
++				memcpy(&p[v * 3], &p[size_t(good) * 3], 12);
++			}
++		}
++	}
++	return kept > 0;
++}
++
++static Mesh *mesh_read(const File *file, const Request *request, Info *info, char *error, int32_t error_size) {
++	*info = Info();
++	auto fail = [&](const char *why) {
++		if (error && error_size > 0) {
++			snprintf(error, error_size, "%s", why);
++		}
++		return static_cast<Mesh *>(nullptr);
++	};
++	Layout l;
++	if (const char *why = read_layout(*file, request->block, l)) {
++		return fail(why);
++	}
++	if (l.primitive < 0 || l.primitive > 2) {
++		return fail("not triangles, strips or lines");
++	}
++	const bool skinned = request->flags & REQUEST_SKINNED;
++	const char *position = skinned ? (l.find("POSITION_BP") ? "POSITION_BP" : "POSITION") : (l.find("POSITION") ? "POSITION" : "POSITION_BP");
++	const Component *cp = l.find(position);
++	if (!cp || cp->width != 3) {
++		return fail("no positions");
++	}
++	const int32_t vertices = l.streams[cp->stream].count;
++	if (vertices > MAX_VERTICES) {
++		return fail("too many vertices");
++	}
++	Mesh o;
++	auto pick = [&](const char *plain, const char *bind) { return skinned ? l.find2(bind, plain) : l.find2(plain, bind); };
++	read_floats(l, cp, o.floats[PART_POSITION]);
++	read_directions(l, pick("NORMAL", "NORMAL_BP"), vertices, o.floats[PART_NORMAL]);
++	read_directions(l, pick("TANGENT", "TANGENT_BP"), vertices, o.floats[PART_TANGENT]);
++	read_directions(l, pick("BINORMAL", "BINORMAL_BP"), vertices, o.floats[PART_BINORMAL]);
++	for (uint32_t k = 0; k < 4; k++) {
++		read_uv(l, l.find("TEXCOORD", k), vertices, o.floats[PART_UV0 + k]);
++	}
++	if (const Component *c = l.find("COLOR")) {
++		if (c->width >= 3 && l.streams[c->stream].count >= vertices) {
++			std::vector<float> raw;
++			read_floats(l, c, raw);
++			float top = 0;
++			for (float v : raw) {
++				top = std::max(top, v);
++			}
++			// bytes come as 0 to 255, floats as 0 to 1
++			const double scale = top > 1 ? 1.0 / 255 : 1.0;
++			std::vector<float> &out = o.floats[PART_COLOR];
++			out.resize(size_t(vertices) * 4);
++			for (int32_t v = 0; v < vertices; v++) {
++				for (int32_t k = 0; k < 4; k++) {
++					out[size_t(v) * 4 + k] = k < c->width ? float(double(raw[size_t(v) * c->width + k]) * scale) : 1.0f;
++				}
++			}
++		}
++	}
++	const std::vector<Region> regions = l.regions(position, vertices);
++	if (too_many(regions, vertices)) {
++		return fail("submeshes that overlap");
++	}
++	if (!read_index(l, regions, o.index)) {
++		return fail("no index");
++	}
++	for (int32_t i : o.index) {
++		if (i < 0 || i >= vertices) {
++			return fail("an index past the vertices");
++		}
++	}
++	if (skinned) {
++		if (const char *why = read_skin(l, *request, regions, vertices, o, *info)) {
++			return fail(why);
++		}
++	}
++	if (request->flags & REQUEST_TO_ROOT) {
++		to_root(*request, o.floats[PART_POSITION], false);
++		for (int k = PART_NORMAL; k <= PART_BINORMAL; k++) {
++			to_root(*request, o.floats[k], true);
++		}
++	}
++	if (l.primitive == 2) {
++		info->flags |= INFO_LINES;
++	}
++	if (!drop_invalid(o, l.primitive == 2)) {
++		info->flags |= INFO_EMPTY;
++	}
++	// a per-vertex stream cut into submeshes otherwise than the positions
++	if (!regions.empty()) {
++		for (size_t i = 0; i < l.streams.size() && !(info->flags & INFO_OTHER_REGIONS); i++) {
++			const Stream &s = l.streams[i];
++			bool vertex = s.record > 0 && s.count == vertices;
++			for (const Component &c : l.components) {
++				if (c.stream == int32_t(i) && (c.name.is("INDEX") || c.name.is("BONE_PALETTE"))) {
++					vertex = false;
++				}
++			}
++			for (size_t m = 0; vertex && m < regions.size(); m++) {
++				if (m >= s.map.size() || s.map[m] >= s.regions.size() || s.regions[s.map[m]].start != regions[m].start || s.regions[s.map[m]].count != regions[m].count) {
++					info->flags |= INFO_OTHER_REGIONS;
++					break;
++				}
++			}
++		}
++	}
++	for (const Component &c : l.components) {
++		if (c.index == 0 && c.name.is("POSITION")) {
++			if (c.format == 0x00030437u && l.streams[c.stream].readable) {
++				info->flags |= INFO_READABLE;
++			}
++			break;
++		}
++	}
++	info->vertices = vertices;
++	for (int k = 0; k <= PART_WEIGHTS; k++) {
++		info->counts[k] = int32_t(o.floats[k].size());
++	}
++	info->counts[PART_JOINTS] = int32_t(o.joints.size());
++	info->counts[PART_INDEX] = int32_t(o.index.size());
++	o.info = *info;
++	return new Mesh(std::move(o));
++}
++
++static const void *mesh_part(const Mesh *mesh, int32_t part) {
++	if (part == PART_JOINTS) {
++		return mesh->joints.data();
++	}
++	if (part == PART_INDEX) {
++		return mesh->index.data();
++	}
++	return part >= 0 && part <= PART_WEIGHTS ? mesh->floats[part].data() : nullptr;
++}
++
++static void mesh_joints(const Mesh *mesh, uint8_t *used, int32_t count) {
++	const std::vector<float> &w = mesh->floats[PART_WEIGHTS];
++	const std::vector<int32_t> &j = mesh->joints;
++	bool any = false;
++	for (size_t i = 0; i < j.size(); i++) {
++		if (w[i] != 0 && j[i] >= 0 && j[i] < count) {
++			used[j[i]] = 1;
++			any = true;
++		}
++	}
++	if (!any && !j.empty() && j[0] >= 0 && j[0] < count) {
++		used[j[0]] = 1;
++	}
++}
++
++static void mesh_boxes(const Mesh *mesh, const int32_t *map, int32_t map_count, float *boxes, uint8_t *any) {
++	const std::vector<float> &p = mesh->floats[PART_POSITION], &w = mesh->floats[PART_WEIGHTS];
++	const std::vector<int32_t> &j = mesh->joints;
++	const auto grow = [&](int32_t entry, const float *v) {
++		float *b = boxes + size_t(entry) * 6;
++		if (!any[entry]) {
++			any[entry] = 1;
++			for (int k = 0; k < 3; k++) {
++				b[k] = b[k + 3] = v[k];
++			}
++			return;
++		}
++		for (int k = 0; k < 3; k++) {
++			b[k] = std::min(b[k], v[k]);
++			b[k + 3] = std::max(b[k + 3], v[k]);
++		}
++	};
++	for (size_t v = 0; v * 3 + 2 < p.size(); v++) {
++		if (j.empty()) {
++			grow(map[0], &p[v * 3]);
++			continue;
++		}
++		for (size_t i = v * 4; i < v * 4 + 4; i++) {
++			if (w[i] > 0 && j[i] >= 0 && j[i] < map_count) {
++				grow(map[j[i]], &p[v * 3]);
++			}
++		}
++	}
++}
++
++const Api *api() {
++	static const Api a = {
++		2, int32_t(sizeof(Request)), open_file, [](File *f) { delete f; }, block_at, mesh_read, mesh_part, [](const Mesh *m, Info *i) { *i = m->info; }, [](Mesh *m) { delete m; }, mesh_joints, mesh_boxes
++	};
++	return &a;
++}
++
++} // namespace ms2nif
++
++#ifdef MS2_NIF_ALONE
++extern "C" __attribute__((visibility("default"))) const ms2nif::Api *ms2_nif_api() {
++	return ms2nif::api();
++}
++#endif
+diff --git a/modules/ms2_nif/ms2_nif_core.h b/modules/ms2_nif/ms2_nif_core.h
+new file mode 100644
+index 0000000..350d7cf
+--- /dev/null
++++ b/modules/ms2_nif/ms2_nif_core.h
+@@ -0,0 +1,116 @@
++/**************************************************************************/
++/*  ms2_nif_core.h                                                        */
++/**************************************************************************/
++/*                         This file is part of:                          */
++/*                             GODOT ENGINE                               */
++/*                        https://godotengine.org                         */
++/**************************************************************************/
++/* Copyright (c) 2014-present Godot Engine contributors (see AUTHORS.md). */
++/* Copyright (c) 2007-2014 Juan Linietsky, Ariel Manzur.                  */
++/*                                                                        */
++/* Permission is hereby granted, free of charge, to any person obtaining  */
++/* a copy of this software and associated documentation files (the        */
++/* "Software"), to deal in the Software without restriction, including    */
++/* without limitation the rights to use, copy, modify, merge, publish,    */
++/* distribute, sublicense, and/or sell copies of the Software, and to     */
++/* permit persons to whom the Software is furnished to do so, subject to  */
++/* the following conditions:                                              */
++/*                                                                        */
++/* The above copyright notice and this permission notice shall be         */
++/* included in all copies or substantial portions of the Software.        */
++/*                                                                        */
++/* THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND,        */
++/* EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF     */
++/* MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. */
++/* IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY   */
++/* CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT,   */
++/* TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE      */
++/* SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.                 */
++/**************************************************************************/
++
++#pragma once
++
++// Reads the geometry of a nif file (NIF 20.5 and later, NiMesh with data streams) straight from the file's bytes: only the
++// block table is walked, and a mesh's streams are turned into vertex, index and skin arrays in one pass. What a mesh is drawn
++// with (properties, controllers, tags) is the game's to read. Nothing here uses the engine, so the file can be built and
++// tested alone. A File keeps no copy: the bytes must live as long as it does. A File never changes, so any number of threads
++// may read meshes from it.
++
++#include <cstdint>
++
++namespace ms2nif {
++
++struct File;
++struct Mesh;
++
++enum RequestFlags {
++	REQUEST_SKINNED = 1, // the mesh has a skin: the bind pose streams first, joints and weights read
++	REQUEST_TO_ROOT = 2, // positions and directions go through to_root
++};
++
++struct Request {
++	int32_t block; // the NiMesh
++	int32_t flags;
++	double rotation[9], position[3], scale; // to_root: row-major for column vectors
++	const int32_t *joints; // the number each bone of the skin has for the game
++	int32_t joint_count;
++	int32_t reserved;
++};
++
++enum MeshParts {
++	PART_POSITION = 0, // 3 floats a vertex
++	PART_NORMAL, // 3, unit length
++	PART_TANGENT, // 3
++	PART_BINORMAL, // 3
++	PART_UV0, // 2
++	PART_UV1,
++	PART_UV2,
++	PART_UV3,
++	PART_COLOR, // 4, 0 to 1
++	PART_WEIGHTS, // 4, sum 1
++	PART_JOINTS, // 4 int32
++	PART_INDEX, // int32: triangles (or lines) in the file's winding
++	PART_COUNT,
++};
++
++enum InfoFlags {
++	INFO_LINES = 1,
++	INFO_EMPTY = 2, // no face is left once those with a vertex that is no number are dropped
++	INFO_OTHER_REGIONS = 4, // a stream has other submesh regions than the positions
++	INFO_SHARED_VERTICES = 8, // submeshes share vertices under different bone palettes
++	INFO_READABLE = 16, // positions as three floats in a stream the processor may read
++};
++
++struct Info {
++	int32_t vertices, flags;
++	int32_t counts[PART_COUNT]; // elements (floats or int32) of each part, 0: the mesh has none
++	int32_t reserved;
++};
++
++struct FileInfo {
++	int32_t blocks, types, strings, roots;
++	uint32_t version, user_version;
++};
++
++struct Api {
++	int32_t version;
++	int32_t request_size;
++	// Null when the file is not one this reads, with the reason in `error`.
++	File *(*open)(const uint8_t *bytes, int64_t length, FileInfo *info, char *error, int32_t error_size);
++	void (*close)(File *file);
++	// A block's place in the file, its length and its type's number; false when there is no such block.
++	int32_t (*block)(const File *file, int32_t block, int32_t *offset, int32_t *length, int32_t *type);
++	Mesh *(*mesh_read)(const File *file, const Request *request, Info *info, char *error, int32_t error_size);
++	const void *(*mesh_part)(const Mesh *mesh, int32_t part);
++	void (*mesh_info)(const Mesh *mesh, Info *info);
++	void (*mesh_free)(Mesh *mesh);
++	// Marks in used[0..count) the joints a vertex has a weight on; the first vertex' first joint when none has.
++	void (*mesh_joints)(const Mesh *mesh, uint8_t *used, int32_t count);
++	// Grows the box (lowest x, y, z, highest x, y, z) of each entry by the vertices it moves: a vertex belongs to map[joint] for each
++	// joint it has a weight on, every vertex of a mesh without a skin to map[0]. any[entry] tells that a box holds something.
++	void (*mesh_boxes)(const Mesh *mesh, const int32_t *map, int32_t map_count, float *boxes, uint8_t *any);
++};
++
++const Api *api();
++
++} // namespace ms2nif
+diff --git a/modules/ms2_nif/ms2_nif_server.cpp b/modules/ms2_nif/ms2_nif_server.cpp
+new file mode 100644
+index 0000000..18628c7
+--- /dev/null
++++ b/modules/ms2_nif/ms2_nif_server.cpp
+@@ -0,0 +1,154 @@
++/**************************************************************************/
++/*  ms2_nif_server.cpp                                                    */
++/**************************************************************************/
++/*                         This file is part of:                          */
++/*                             GODOT ENGINE                               */
++/*                        https://godotengine.org                         */
++/**************************************************************************/
++/* Copyright (c) 2014-present Godot Engine contributors (see AUTHORS.md). */
++/* Copyright (c) 2007-2014 Juan Linietsky, Ariel Manzur.                  */
++/*                                                                        */
++/* Permission is hereby granted, free of charge, to any person obtaining  */
++/* a copy of this software and associated documentation files (the        */
++/* "Software"), to deal in the Software without restriction, including    */
++/* without limitation the rights to use, copy, modify, merge, publish,    */
++/* distribute, sublicense, and/or sell copies of the Software, and to     */
++/* permit persons to whom the Software is furnished to do so, subject to  */
++/* the following conditions:                                              */
++/*                                                                        */
++/* The above copyright notice and this permission notice shall be         */
++/* included in all copies or substantial portions of the Software.        */
++/*                                                                        */
++/* THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND,        */
++/* EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF     */
++/* MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. */
++/* IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY   */
++/* CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT,   */
++/* TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE      */
++/* SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.                 */
++/**************************************************************************/
++
++#include "ms2_nif_server.h"
++
++#include "core/object/class_db.h"
++
++static Vector3 vector_at(const float *p_from, int p_vertex) {
++	return Vector3(p_from[p_vertex * 3], p_from[p_vertex * 3 + 1], p_from[p_vertex * 3 + 2]);
++}
++
++template <typename T>
++static Vector<T> copy_of(const float *p_from, int p_count) {
++	static_assert(sizeof(T) % sizeof(float) == 0);
++	Vector<T> v;
++	v.resize(p_count);
++	memcpy((void *)v.ptrw(), p_from, sizeof(T) * p_count);
++	return v;
++}
++
++int64_t MS2NifServer::get_api() {
++	static const ServerApi a = { ms2nif::api(), int32_t(sizeof(SurfaceRequest)), 0 };
++	return int64_t(&a);
++}
++
++Ref<ArrayMesh> MS2NifServer::make_mesh(int64_t p_request) {
++	const SurfaceRequest *q = reinterpret_cast<const SurfaceRequest *>(p_request);
++	ERR_FAIL_COND_V(!q || !q->mesh, Ref<ArrayMesh>());
++	const ms2nif::Api *a = ms2nif::api();
++	ms2nif::Info info;
++	a->mesh_info(q->mesh, &info);
++	const int nv = info.vertices;
++	if (nv == 0 || info.counts[ms2nif::PART_INDEX] < 3) {
++		return Ref<ArrayMesh>();
++	}
++	// null: the mesh has no such part, or one of another size than its vertices ask for
++	const auto part = [&](int p_part, int p_width) { return info.counts[p_part] == nv * p_width ? static_cast<const float *>(a->mesh_part(q->mesh, p_part)) : nullptr; };
++	const float *position = part(ms2nif::PART_POSITION, 3);
++	ERR_FAIL_NULL_V(position, Ref<ArrayMesh>());
++
++	Array arrays;
++	arrays.resize(Mesh::ARRAY_MAX);
++	static_assert(sizeof(Vector3) == 12 && sizeof(Vector2) == 8 && sizeof(Color) == 16);
++	arrays[Mesh::ARRAY_VERTEX] = copy_of<Vector3>(position, nv);
++	const float *normal = part(ms2nif::PART_NORMAL, 3), *tangent = part(ms2nif::PART_TANGENT, 3), *binormal = part(ms2nif::PART_BINORMAL, 3);
++	if (normal) {
++		arrays[Mesh::ARRAY_NORMAL] = copy_of<Vector3>(normal, nv);
++	}
++	{
++		PackedFloat32Array t;
++		t.resize(nv * 4);
++		float *w = t.ptrw();
++		for (int i = 0; i < nv; i++, w += 4) {
++			const Vector3 n = normal ? vector_at(normal, i) : Vector3(0, 1, 0);
++			Vector3 at;
++			w[3] = 1;
++			if (tangent) {
++				at = vector_at(tangent, i);
++				if (normal && binormal && n.cross(at).dot(vector_at(binormal, i)) < 0) {
++					w[3] = -1;
++				}
++			} else {
++				at = n.cross(Math::abs(n.y) < 0.9f ? Vector3(0, 1, 0) : Vector3(1, 0, 0)).normalized();
++			}
++			w[0] = at.x;
++			w[1] = at.y;
++			w[2] = at.z;
++		}
++		arrays[Mesh::ARRAY_TANGENT] = t;
++	}
++	if (const float *uv = part(ms2nif::PART_UV0, 2)) {
++		arrays[Mesh::ARRAY_TEX_UV] = copy_of<Vector2>(uv, nv);
++	}
++	if (const float *uv = (q->flags & SURFACE_UV2) ? part(ms2nif::PART_UV1, 2) : nullptr) {
++		arrays[Mesh::ARRAY_TEX_UV2] = copy_of<Vector2>(uv, nv);
++	}
++	if (const float *color = (q->flags & SURFACE_COLOR) ? part(ms2nif::PART_COLOR, 4) : nullptr) {
++		arrays[Mesh::ARRAY_COLOR] = copy_of<Color>(color, nv);
++	}
++	if (q->flags & (SURFACE_SKIN | SURFACE_ON_BONE)) {
++		PackedInt32Array bones;
++		PackedFloat32Array weights;
++		bones.resize(nv * 4);
++		weights.resize(nv * 4);
++		int32_t *b = bones.ptrw();
++		float *w = weights.ptrw();
++		if (q->flags & SURFACE_SKIN) {
++			const float *weight = part(ms2nif::PART_WEIGHTS, 4);
++			ERR_FAIL_COND_V(info.counts[ms2nif::PART_JOINTS] != nv * 4 || !weight, Ref<ArrayMesh>());
++			const int32_t *joints = static_cast<const int32_t *>(a->mesh_part(q->mesh, ms2nif::PART_JOINTS));
++			for (int i = 0; i < nv * 4; i++) {
++				ERR_FAIL_INDEX_V(joints[i], q->joint_count, Ref<ArrayMesh>());
++				b[i] = q->joint_map[joints[i]];
++			}
++			memcpy(w, weight, sizeof(float) * nv * 4);
++		} else {
++			ERR_FAIL_COND_V(q->joint_count < 1, Ref<ArrayMesh>());
++			memset(b, 0, sizeof(int32_t) * nv * 4);
++			memset(w, 0, sizeof(float) * nv * 4);
++			for (int i = 0; i < nv; i++) {
++				b[i * 4] = q->joint_map[0];
++				w[i * 4] = 1;
++			}
++		}
++		arrays[Mesh::ARRAY_BONES] = bones;
++		arrays[Mesh::ARRAY_WEIGHTS] = weights;
++	}
++	{
++		PackedInt32Array index;
++		index.resize(info.counts[ms2nif::PART_INDEX]);
++		int32_t *w = index.ptrw();
++		memcpy(w, a->mesh_part(q->mesh, ms2nif::PART_INDEX), sizeof(int32_t) * index.size());
++		for (int i = 0; i + 2 < index.size(); i += 3) {
++			SWAP(w[i + 1], w[i + 2]);
++		}
++		arrays[Mesh::ARRAY_INDEX] = index;
++	}
++	Ref<ArrayMesh> mesh;
++	mesh.instantiate();
++	mesh->add_surface_from_arrays(Mesh::PRIMITIVE_TRIANGLES, arrays);
++	return mesh->get_surface_count() ? mesh : Ref<ArrayMesh>();
++}
++
++void MS2NifServer::_bind_methods() {
++	ClassDB::bind_static_method("MS2NifServer", D_METHOD("get_api"), &MS2NifServer::get_api);
++	ClassDB::bind_static_method("MS2NifServer", D_METHOD("make_mesh", "request"), &MS2NifServer::make_mesh);
++}
+diff --git a/modules/ms2_nif/ms2_nif_server.h b/modules/ms2_nif/ms2_nif_server.h
+new file mode 100644
+index 0000000..277c527
+--- /dev/null
++++ b/modules/ms2_nif/ms2_nif_server.h
+@@ -0,0 +1,74 @@
++/**************************************************************************/
++/*  ms2_nif_server.h                                                      */
++/**************************************************************************/
++/*                         This file is part of:                          */
++/*                             GODOT ENGINE                               */
++/*                        https://godotengine.org                         */
++/**************************************************************************/
++/* Copyright (c) 2014-present Godot Engine contributors (see AUTHORS.md). */
++/* Copyright (c) 2007-2014 Juan Linietsky, Ariel Manzur.                  */
++/*                                                                        */
++/* Permission is hereby granted, free of charge, to any person obtaining  */
++/* a copy of this software and associated documentation files (the        */
++/* "Software"), to deal in the Software without restriction, including    */
++/* without limitation the rights to use, copy, modify, merge, publish,    */
++/* distribute, sublicense, and/or sell copies of the Software, and to     */
++/* permit persons to whom the Software is furnished to do so, subject to  */
++/* the following conditions:                                              */
++/*                                                                        */
++/* The above copyright notice and this permission notice shall be         */
++/* included in all copies or substantial portions of the Software.        */
++/*                                                                        */
++/* THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND,        */
++/* EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF     */
++/* MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. */
++/* IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY   */
++/* CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT,   */
++/* TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE      */
++/* SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.                 */
++/**************************************************************************/
++
++#pragma once
++
++#include "ms2_nif_core.h"
++
++#include "core/object/object.h"
++#include "scene/resources/mesh.h"
++
++// Hands the nif reader of ms2_nif_core to the game and makes the meshes it reads into engine meshes: the vertex arrays go from
++// the file to the renderer without passing through the game. Every call may come from any thread.
++// Not exposed: a game reaches it by ClassDB.class_call_static, so the language bindings need nothing of it.
++class MS2NifServer : public Object {
++	GDCLASS(MS2NifServer, Object);
++
++public:
++	enum SurfaceFlags {
++		SURFACE_UV2 = 1, // the second uv set as UV2
++		SURFACE_COLOR = 2, // the vertex colours as COLOR
++		SURFACE_SKIN = 4, // bones and weights: a vertex' joint is joint_map[joint]
++		SURFACE_ON_BONE = 8, // every vertex moves with bone joint_map[0]
++	};
++
++	struct SurfaceRequest {
++		const ms2nif::Mesh *mesh;
++		const int32_t *joint_map;
++		int32_t joint_count;
++		int32_t flags;
++	};
++
++	struct ServerApi {
++		const ms2nif::Api *core;
++		int32_t surface_request_size;
++		int32_t reserved;
++	};
++
++protected:
++	static void _bind_methods();
++
++public:
++	static int64_t get_api();
++	// The mesh of a SurfaceRequest at that address: one surface without a material, null when it has no face. The faces are turned
++	// round, as this engine takes the other winding for a front; a mesh without tangents gets some frame, as a shader that
++	// reads one needs it.
++	static Ref<ArrayMesh> make_mesh(int64_t p_request);
++};
+diff --git a/modules/ms2_nif/register_types.cpp b/modules/ms2_nif/register_types.cpp
+new file mode 100644
+index 0000000..4c7e90d
+--- /dev/null
++++ b/modules/ms2_nif/register_types.cpp
+@@ -0,0 +1,44 @@
++/**************************************************************************/
++/*  register_types.cpp                                                    */
++/**************************************************************************/
++/*                         This file is part of:                          */
++/*                             GODOT ENGINE                               */
++/*                        https://godotengine.org                         */
++/**************************************************************************/
++/* Copyright (c) 2014-present Godot Engine contributors (see AUTHORS.md). */
++/* Copyright (c) 2007-2014 Juan Linietsky, Ariel Manzur.                  */
++/*                                                                        */
++/* Permission is hereby granted, free of charge, to any person obtaining  */
++/* a copy of this software and associated documentation files (the        */
++/* "Software"), to deal in the Software without restriction, including    */
++/* without limitation the rights to use, copy, modify, merge, publish,    */
++/* distribute, sublicense, and/or sell copies of the Software, and to     */
++/* permit persons to whom the Software is furnished to do so, subject to  */
++/* the following conditions:                                              */
++/*                                                                        */
++/* The above copyright notice and this permission notice shall be         */
++/* included in all copies or substantial portions of the Software.        */
++/*                                                                        */
++/* THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND,        */
++/* EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF     */
++/* MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. */
++/* IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY   */
++/* CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT,   */
++/* TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE      */
++/* SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.                 */
++/**************************************************************************/
++
++#include "register_types.h"
++
++#include "ms2_nif_server.h"
++
++#include "core/object/class_db.h"
++
++void initialize_ms2_nif_module(ModuleInitializationLevel p_level) {
++	if (p_level == MODULE_INITIALIZATION_LEVEL_SCENE) {
++		GDREGISTER_INTERNAL_CLASS(MS2NifServer);
++	}
++}
++
++void uninitialize_ms2_nif_module(ModuleInitializationLevel p_level) {
++}
+diff --git a/modules/ms2_nif/register_types.h b/modules/ms2_nif/register_types.h
+new file mode 100644
+index 0000000..da2c715
+--- /dev/null
++++ b/modules/ms2_nif/register_types.h
+@@ -0,0 +1,36 @@
++/**************************************************************************/
++/*  register_types.h                                                      */
++/**************************************************************************/
++/*                         This file is part of:                          */
++/*                             GODOT ENGINE                               */
++/*                        https://godotengine.org                         */
++/**************************************************************************/
++/* Copyright (c) 2014-present Godot Engine contributors (see AUTHORS.md). */
++/* Copyright (c) 2007-2014 Juan Linietsky, Ariel Manzur.                  */
++/*                                                                        */
++/* Permission is hereby granted, free of charge, to any person obtaining  */
++/* a copy of this software and associated documentation files (the        */
++/* "Software"), to deal in the Software without restriction, including    */
++/* without limitation the rights to use, copy, modify, merge, publish,    */
++/* distribute, sublicense, and/or sell copies of the Software, and to     */
++/* permit persons to whom the Software is furnished to do so, subject to  */
++/* the following conditions:                                              */
++/*                                                                        */
++/* The above copyright notice and this permission notice shall be         */
++/* included in all copies or substantial portions of the Software.        */
++/*                                                                        */
++/* THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND,        */
++/* EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF     */
++/* MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. */
++/* IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY   */
++/* CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT,   */
++/* TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE      */
++/* SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.                 */
++/**************************************************************************/
++
++#pragma once
++
++#include "modules/register_module_types.h"
++
++void initialize_ms2_nif_module(ModuleInitializationLevel p_level);
++void uninitialize_ms2_nif_module(ModuleInitializationLevel p_level);
+-- 
+2.56.1
+

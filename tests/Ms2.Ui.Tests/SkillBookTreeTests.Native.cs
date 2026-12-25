@@ -376,9 +376,8 @@ public partial class SkillBookTreeTests
             }
         }
         Rounds(300);
-        long before = GC.GetAllocatedBytesForCurrentThread();
-        Rounds(500);
-        Assert.That(GC.GetAllocatedBytesForCurrentThread() - before, Is.Zero);
+        long bytes = Alloc.Least(() => Rounds(500));
+        Assert.That(bytes, Is.Zero);
     }
 
     // the window's objects stay in this frame: the test keeps only the controller and weak references

@@ -258,6 +258,12 @@ public abstract class MailWindowState : IMailListWindow
         Tell(Act switch { MailAct.Take => "onRecieveAll", MailAct.Reply => "onReply", _ => "onBuyAd" }, MailTexts.IdText(OpenId));
     }
 
+    /// <summary>Asks for the menu of a letter's sender and leaves the letter closed.</summary>
+    public void AskSender(long id, double x, double y)
+    {
+        if (IndexOf(id) is >= 0 and var row) Tell("onRClickMailSender", MailTexts.IdText(id), rows[row].Sender, x, y);
+    }
+
     /// <summary>The menu of a letter's sender, at a place of the stage; the letter opens too.</summary>
     public void PickSender(int row, double x, double y)
     {

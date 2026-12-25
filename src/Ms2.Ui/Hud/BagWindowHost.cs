@@ -10,7 +10,7 @@ namespace Ms2.Ui.Hud;
 /// player holds the search text field, which keeps the runtime's editing, clipboard and input method. What the window reports
 /// reaches <see cref="InventoryController"/> as the movie's callbacks do, so the bag's rules and its packets are the same ones.
 /// </summary>
-public sealed class BagWindowHost : NativeWindowHost
+public sealed partial class BagWindowHost : NativeWindowHost
 {
     public const double StageWidth = 1680, StageHeight = 768;
     const uint TextColor = 0xffffff;
@@ -18,7 +18,7 @@ public sealed class BagWindowHost : NativeWindowHost
     public readonly BagWindow Window;
     public AsTextField Search { get; private set; }
     /// <summary>The slot whose item is dragged, -1 for none.</summary>
-    public int DragSlot => DragBinding == null ? -1 : int.Parse(DragBinding.AsSpan(InventoryController.BagName.Length + 1));
+    public int DragSlot => DragBinding == null ? -1 : SlotOf(DragBinding);
 
     readonly InventoryController controller;
 
@@ -101,7 +101,8 @@ public sealed class BagWindowHost : NativeWindowHost
 
     /// <summary>The slot an item is dragged to is lit, as in the movie.</summary>
     protected override bool HoversInDrag => true;
-    protected override void Dragged(string binding) => Window.SetDragged(binding == null ? -1 : DragSlot);
+    protected override void Dragged(string binding) => Window.SetDragged(binding == null ? -1 : SlotOf(binding));
+    static int SlotOf(string binding) => int.Parse(binding.AsSpan(InventoryController.BagName.Length + 1));
 
     void OnHover(BagHit from, BagHit to)
     {

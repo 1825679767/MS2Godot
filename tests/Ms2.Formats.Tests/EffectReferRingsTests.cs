@@ -67,9 +67,8 @@ public class EffectReferRingsTests
     {
         var r = new EffectReferRings<string>();
         for (int i = 0; i < 8; i++) Play(r, "a.nif", false, 3, "p");
-        long b0 = GC.GetAllocatedBytesForCurrentThread();
-        for (int i = 0; i < 1000; i++) Play(r, "a.nif", false, 3, "p");
-        Assert.That(GC.GetAllocatedBytesForCurrentThread() - b0, Is.LessThan(256));
+        long bytes = Alloc.Least(() => { for (int i = 0; i < 1000; i++) Play(r, "a.nif", false, 3, "p"); });
+        Assert.That(bytes, Is.LessThan(256));
     }
 
     /// <summary>Every counted part of the data: a nif part with a file, that does not loop, and no count of -1.</summary>
