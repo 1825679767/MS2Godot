@@ -36,6 +36,7 @@ static class PhoneUi
         (PhoneMenuWindow.LayoutWidth, Array.Empty<string>()),
         (PhoneMailWindow.LayoutWidth, PhoneMailWindow.Pictures), (PhoneMailSendWindow.LayoutWidth, PhoneMailSendWindow.Pictures),
         (PhoneTradeWindow.LayoutWidth, PhoneTradeWindow.Pictures),
+        (PhonePartySearchWindow.LayoutWidth, PhonePartySearchWindow.Pictures), (PhonePartyRegisterWindow.LayoutWidth, PhonePartyRegisterWindow.Pictures),
     };
 
     static readonly Dictionary<double, Task<PhoneArt>> started = new();

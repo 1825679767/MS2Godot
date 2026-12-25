@@ -681,6 +681,7 @@ public sealed class GameStrings
         ["$s_ms2godot_trade_take_back"] = "Take back",
         ["$s_ms2godot_trade_is_in"] = "This item is in the trade already.",
         ["$s_ms2godot_trade_open_bag"] = "Open the bag",
+        ["$s_ms2godot_party_listed"] = "Remove your listing first to change it.",
         ["$s_ms2godot_shop_not_now"] = "Not possible now.",
         ["$s_ms2godot_shop_locked"] = "This item is locked.",
         ["$s_ms2godot_shop_wait"] = "One moment, please.",

@@ -256,6 +256,7 @@ public sealed class PartySearchDialogController : UiController, IMessageBoxListe
     public bool EnterKey() => Native != null ? !IsClosed && Native.EnterKey() : Host?.Entity != null && Rt.ToBoolean(Host.Invoke("onProcessKey", (object)"onEnterKey"));
 
     static readonly (int Label, int Sort)[] Sorts = { (0xb29, 0xc), (0xb2a, 0xb), (0xb2b, 0x16), (0xb2c, 0x15) };
+    public static int SortCount => Sorts.Length;
     /// <summary>The kind the server knows a sort's row by.</summary>
     public static int SortKind(int row) => Sorts[row].Sort;
 

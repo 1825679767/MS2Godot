@@ -32,14 +32,17 @@ public abstract class PartyRegisterState : IPartyRegisterWindow
     /// <summary>The player's listing is shown: nothing in it can be changed, only removed.</summary>
     public bool Listed { get; private set; }
 
-    public NativeTextField Input { get; private set; }
-    public string Title { get { if (Input is { Focused: true } f) FinishTyping(f); return Input?.Text ?? ""; } }
+    /// <summary>The title's line.</summary>
+    public ITextLine Line { get; private set; }
+    /// <summary>What is written, as it is.</summary>
+    public string Written => Line?.Text ?? "";
+    public string Title { get { if (Line is { Focused: true }) Finish(); return Written; } }
     /// <summary>What is being composed in the field becomes text.</summary>
-    public Action<NativeTextField> FinishTyping = static _ => { };
+    protected virtual void Finish() { }
 
-    public void TakeField(NativeTextField field)
+    public void TakeField(ITextLine field)
     {
-        Input = field;
+        Line = field;
         field.Changed += () => Mark(RegisterDirty.Title);
         field.FocusChanged += _ => Mark(RegisterDirty.Title);
     }
@@ -48,7 +51,7 @@ public abstract class PartyRegisterState : IPartyRegisterWindow
     {
         Counts = [.. counts.Select(c => c.ToString(CultureInfo.InvariantCulture))];
         (Chosen, AutoJoin, Listed) = (chosen, autoJoin, listed);
-        Input?.SetText(title ?? "");
+        Line?.SetText(title ?? "");
         Mark(RegisterDirty.All);
     }
 
@@ -76,9 +79,9 @@ public abstract class PartyRegisterState : IPartyRegisterWindow
     /// <summary>The keys are the game's again; what is written stays in the field.</summary>
     protected void EndTyping()
     {
-        if (Input is not { Focused: true } f) return;
-        FinishTyping(f);
-        f.Focus(false);
+        if (Line is not { Focused: true } line) return;
+        Finish();
+        line.Focus(false);
     }
 
     public virtual bool StepBack() => false;
@@ -104,6 +107,11 @@ public sealed class PartyRegisterWindow : PartyRegisterState, IDrawnWindow
     public const double ListY = 266, RowHeight = 26;
     /// <summary>The title's text in its field.</summary>
     public const double TextX = 5, TextY = 4, TextWidth = 350, TextHeight = 22;
+
+    public NativeTextField Input => (NativeTextField)Line;
+    /// <summary>What is being composed in the field becomes text.</summary>
+    public Action<NativeTextField> FinishTyping = static _ => { };
+    protected override void Finish() => FinishTyping(Input);
 
     public Action WindowDrag, WindowDrop;
     public Action Changed { get; set; }

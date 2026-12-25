@@ -156,7 +156,7 @@ public partial class HudScene
         if (modify) return true;                // with an own listing the register button is disabled: the window only shows it and removes
         if (partySearchRegister.Native is PartyRegisterState own)
         {
-            own.Input.SetText(title);
+            own.Line.SetText(title);
             if (own.AutoJoin != autoJoin) own.PickAutoJoin();
             own.PickDo();
             return true;

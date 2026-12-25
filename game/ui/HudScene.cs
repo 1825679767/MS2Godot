@@ -715,6 +715,7 @@ public partial class HudScene : Node, IUiStageHost
         RelayoutPhoneShop();
         RelayoutPhoneMail();
         RelayoutPhoneTrade();
+        RelayoutPhonePartySearch();
         optionDialog?.RefreshScaleRange();      // an open Interface tab: the UI scale slider's range follows the window
         damageEffect?.Align(window);
         playerNameTag?.Resize(window);
@@ -1981,7 +1982,7 @@ public partial class HudScene : Node, IUiStageHost
             UpperHpBar = TargetBar,
             TickMs = () => (uint)Time.GetTicksMsec(),
             IsClassicBanners = () => Settings.ClassicSystemBanners,
-            SaidByWindow = text => SayInPhoneShop(text) || SayInPhoneTrade(text),
+            SaidByWindow = text => SayInPhoneShop(text) || SayInPhoneTrade(text) || SayInPhonePartySearch(text),
         };
         SystemText.SystemSound += Ms2.Ui.UiSound.PlayName;   // PlaySystemSound (the emergency line's "emergency_notice")
         SystemText.MessageShown += GameTts.SpeakNotice;      // opt-in accessibility TTS across all system notice paths

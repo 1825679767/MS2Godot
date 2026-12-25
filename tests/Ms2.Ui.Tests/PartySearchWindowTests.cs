@@ -15,7 +15,7 @@ public partial class PartySearchWindowTests
 {
     const long Me = 12;
 
-    sealed class Finder
+    sealed partial class Finder
     {
         public readonly PartyBook Book = new();
         public readonly List<IOutPacket> Sent = new();
@@ -83,8 +83,8 @@ public partial class PartySearchWindowTests
         public void Click(int row, PartySpot spot) => ClickAt(InRow(row, spot));
         public void RightClick(int row, PartySpot spot) { var (x, y) = InRow(row, spot); Pc.RightDown(x, y); Pc.RightUp(x, y); }
         public void Click(RegisterSpot spot) { var (x, y) = Middle(PartyRegisterWindow.Box(spot)); PcMade.MouseDown(x, y); PcMade.MouseUp(x, y, false); }
-        public void Type(string text) { W.Search.Focus(true); Host.Player.TypeInto(W.Search.Field, text); }
-        public void TypeTitle(string text) { Made.Input.SetText(""); Made.Input.Focus(true); RegisterHost.Player.TypeInto(Made.Input.Field, text); }
+        public void Type(string text) { Pc.Search.Focus(true); Host.Player.TypeInto(Pc.Search.Field, text); }
+        public void TypeTitle(string text) { PcMade.Input.SetText(""); PcMade.Input.Focus(true); RegisterHost.Player.TypeInto(PcMade.Input.Field, text); }
     }
 
     static PartyRecruit Listing(int i, long id = 0) => new()
@@ -419,7 +419,7 @@ public partial class PartySearchWindowTests
         f.Take();
         Assert.That((f.Made.Listed, f.Made.Title, f.Made.AutoJoin, f.Made.Chosen), Is.EqualTo((true, "mine", false, 1)));
         f.Click(RegisterSpot.Title); f.Click(RegisterSpot.Counts); f.Click(RegisterSpot.Check);
-        Assert.That((f.Made.Input.Focused, f.PcMade.ListOpen, f.Made.AutoJoin), Is.EqualTo((false, false, false)));
+        Assert.That((f.PcMade.Input.Focused, f.PcMade.ListOpen, f.Made.AutoJoin), Is.EqualTo((false, false, false)));
         f.Click(RegisterSpot.Do);
         Assert.That((f.Take().Length, f.Boxes.Count), Is.EqualTo((0, 1)));
         f.R.OnMessageBox(null, 1, f.Boxes[0].Extra);
@@ -458,9 +458,9 @@ public partial class PartySearchWindowTests
                 if (focus) f.RegisterHost.Set(f.RegisterHost.Child("m_inputTitle"), "focused", true);
                 for (int i = 0; i < 3; i++) f.RegisterHost.Player.Tick();
             }
-            else if (focus) f.TypeTitle("my raid"); else f.Made.Input.SetText("my raid");
+            else if (focus) f.TypeTitle("my raid"); else f.PcMade.Input.SetText("my raid");
             f.R.Key(enter);
-            bool focused = movie ? Rt.ToBoolean(f.RegisterHost.Get(f.RegisterHost.Child("m_inputTitle"), "focused")) : f.Made.Input.Focused;
+            bool focused = movie ? Rt.ToBoolean(f.RegisterHost.Get(f.RegisterHost.Child("m_inputTitle"), "focused")) : f.PcMade.Input.Focused;
             return $"sent {f.Take().Length} boxes {f.Boxes.Count} closes {f.R.IsClosed || f.R.CloseRuns} focused {focused}";
         }
         Assert.Multiple(() =>

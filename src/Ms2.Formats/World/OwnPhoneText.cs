@@ -1,7 +1,7 @@
 namespace Ms2.Formats.World;
 
 /// <summary>
-/// Our own texts of the npc shop's and the trade's phone pages and of the menu after a held finger, in the languages beside English
+/// Our own texts of the phone pages of the npc shop, the trade and the party search, and of the menu after a held finger, in the languages beside English
 /// (<see cref="GameStrings.OwnFlashText"/>) and Korean (<see cref="OwnKoreanText"/>), by string folder. A language's table takes them
 /// where neither its data nor a translation file has the key.
 /// </summary>
@@ -16,6 +16,7 @@ public static class OwnPhoneText
         "shop_restocks", "shop_time_days", "shop_time_hours", "shop_time_minutes", "shop_locked",
         "trade_open", "trade_changed", "trade_they_changed", "trade_mine_locked", "trade_both_first",
         "trade_mesos", "trade_put_in", "trade_take_back", "trade_is_in", "trade_open_bag",
+        "party_listed",
     };
 
     public static readonly IReadOnlyDictionary<string, IReadOnlyDictionary<string, string>> Languages = new Dictionary<string, IReadOnlyDictionary<string, string>>
@@ -29,7 +30,8 @@ public static class OwnPhoneText
             "Neue Waren: {0} T {1} Std", "Neue Waren: {0} Std {1} Min", "Neue Waren: {0} Min", "Dieser Gegenstand ist gesperrt.",
             "Noch nicht gesperrt", "Geändert. Sieh nach", "Das andere Angebot hat sich geändert und die Sperren sind auf. Bitte sieh noch einmal nach.",
             "Dein Angebot ist gesperrt.", "Erst müssen beide Seiten ihr Angebot sperren.", "Wie viele Mesos?", "Hineinlegen",
-            "Zurücknehmen", "Dieser Gegenstand liegt schon im Handel.", "Tasche öffnen"),
+            "Zurücknehmen", "Dieser Gegenstand liegt schon im Handel.", "Tasche öffnen",
+            "Entferne zuerst deinen Eintrag, um ihn zu ändern."),
         ["pt"] = Rows(
             "Merets", "Mais", "Escolha um item", "Este", "Equipado",
             "Só no equipado", "Prévia", "Mostrar no chat", "Guia", "Ação principal",
@@ -39,7 +41,8 @@ public static class OwnPhoneText
             "Novos itens: {0} d {1} h", "Novos itens: {0} h {1} min", "Novos itens: {0} min", "Este item está bloqueado.",
             "Ainda não travado", "Mudou. Veja de novo", "A outra oferta mudou e as travas foram desfeitas. Confira de novo.",
             "Sua oferta está travada.", "Primeiro os dois lados precisam travar.", "Quantos mesos?", "Colocar",
-            "Retirar", "Este item já está na troca.", "Abrir a bolsa"),
+            "Retirar", "Este item já está na troca.", "Abrir a bolsa",
+            "Remova o seu anúncio primeiro para alterá-lo."),
         ["fr"] = Rows(
             "Merets", "Plus", "Choisis un objet", "Celui-ci", "Équipé",
             "Seulement sur l'objet équipé", "Aperçu", "Montrer dans le chat", "Guide", "Action principale",
@@ -49,7 +52,8 @@ public static class OwnPhoneText
             "Nouveautés : {0} j {1} h", "Nouveautés : {0} h {1} min", "Nouveautés : {0} min", "Cet objet est verrouillé.",
             "Pas encore verrouillé", "Changé. Vérifie", "L'autre offre a changé et les verrous sont levés. Vérifie-la à nouveau.",
             "Ton offre est verrouillée.", "Les deux côtés doivent d'abord verrouiller leur offre.", "Combien de mesos ?", "Déposer",
-            "Reprendre", "Cet objet est déjà dans l'échange.", "Ouvrir le sac"),
+            "Reprendre", "Cet objet est déjà dans l'échange.", "Ouvrir le sac",
+            "Retire d'abord ton annonce pour la modifier."),
         ["es"] = Rows(
             "Merets", "Más", "Elige un objeto", "Este", "Equipado",
             "Solo en el equipado", "Vista previa", "Mostrar en el chat", "Guía", "Acción principal",
@@ -59,7 +63,8 @@ public static class OwnPhoneText
             "Novedades: {0} d {1} h", "Novedades: {0} h {1} min", "Novedades: {0} min", "Este objeto está bloqueado.",
             "Aún sin bloquear", "Ha cambiado. Revísala", "La otra oferta ha cambiado y los bloqueos se han quitado. Revísala de nuevo.",
             "Tu oferta está bloqueada.", "Primero ambos lados deben bloquear su oferta.", "¿Cuántos mesos?", "Poner",
-            "Retirar", "Este objeto ya está en el intercambio.", "Abrir la bolsa"),
+            "Retirar", "Este objeto ya está en el intercambio.", "Abrir la bolsa",
+            "Retira primero tu anuncio para cambiarlo."),
         ["cn"] = Rows(
             "梅瑞特", "更多", "请选择道具", "此道具", "已装备",
             "仅限已装备的道具", "预览", "发送到聊天", "指南", "主要操作",
@@ -69,7 +74,8 @@ public static class OwnPhoneText
             "新商品：{0}天{1}小时后", "新商品：{0}小时{1}分钟后", "新商品：{0}分钟后", "此道具已锁定。",
             "尚未锁定", "已变更，请重新确认", "对方的物品已变更，锁定已解除。请重新确认。",
             "我的物品已锁定。", "双方都需要先锁定。", "要放入多少金币？", "放入",
-            "取回", "此道具已在交易中。", "打开背包"),
+            "取回", "此道具已在交易中。", "打开背包",
+            "请先删除登记再修改。"),
         ["jp"] = Rows(
             "メレット", "その他", "アイテムを選んでください", "このアイテム", "装備中",
             "装備中のものだけ", "プレビュー", "チャットに表示", "ガイド", "メイン操作",
@@ -79,7 +85,8 @@ public static class OwnPhoneText
             "新商品：{0}日{1}時間後", "新商品：{0}時間{1}分後", "新商品：{0}分後", "このアイテムはロックされています。",
             "まだロックしていません", "変更あり。再確認してください", "相手の内容が変わり、ロックが外れました。もう一度確認してください。",
             "自分の内容はロック中です。", "先に両方がロックする必要があります。", "メルをいくら入れますか？", "入れる",
-            "戻す", "このアイテムはすでに取引に入っています。", "カバンを開く"),
+            "戻す", "このアイテムはすでに取引に入っています。", "カバンを開く",
+            "変更するには、先に登録を削除してください。"),
     };
 
     static Dictionary<string, string> Rows(params string[] words)

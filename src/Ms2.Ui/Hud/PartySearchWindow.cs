@@ -114,42 +114,44 @@ public abstract class PartySearchState : IPartySearchWindow
         if ((uint)row >= (uint)Sorts.Count || row == Sort) return;
         Sort = row;
         Mark(PartyDirty.Sort | PartyDirty.List);
-        asked = SearchText;
-        Report("onChangeSortMemeberSearch", [PartySearchDialogController.SortKind(row), asked]);
+        Sought = SearchText;
+        Report("onChangeSortMemeberSearch", [PartySearchDialogController.SortKind(row), Sought]);
     }
 
-    public NativeTextField Search { get; private set; }
-    public void TakeField(NativeTextField field)
+    /// <summary>The search's line.</summary>
+    public ITextLine Line { get; private set; }
+    public void TakeField(ITextLine field)
     {
-        Search = field;
+        Line = field;
         field.Changed += () => Mark(PartyDirty.Search);
         field.FocusChanged += _ => Mark(PartyDirty.Search);
     }
     public string SearchText
     {
-        get => Search?.Text ?? "";
-        set { Search?.SetText(value ?? ""); asked = value ?? ""; Mark(PartyDirty.Search); }
+        get => Line?.Text ?? "";
+        set { Line?.SetText(value ?? ""); Sought = value ?? ""; Mark(PartyDirty.Search); }
     }
     /// <summary>What is being composed in the field becomes text.</summary>
-    public Action<NativeTextField> FinishTyping = static _ => { };
+    protected virtual void Finish() { }
 
-    string asked = "";
+    /// <summary>The text the listings were last asked for with.</summary>
+    public string Sought { get; private set; } = "";
     /// <summary>The same search again waits for its answer; another one can be asked for meanwhile.</summary>
-    public bool CanSearch => !Searching || SearchText != asked;
+    public bool CanSearch => !Searching || SearchText != Sought;
 
-    public void PickSearch() { FinishTyping(Search); if (CanSearch) Ask("onClickSearch"); }
+    public void PickSearch() { Finish(); if (CanSearch) Ask("onClickSearch"); }
     public void PickRefresh() { if (!Searching) Ask("onClickRefresh"); }
     void Ask(string how)
     {
-        asked = SearchText;
+        Sought = SearchText;
         Mark(PartyDirty.Search);
-        Report(how, [asked]);
+        Report(how, [Sought]);
     }
 
     public virtual bool StepBack() => false;
     public virtual bool EnterKey()
     {
-        if (Search is not { Focused: true }) return false;
+        if (Line is not { Focused: true }) return false;
         PickSearch();
         return true;
     }
@@ -190,6 +192,11 @@ public sealed class PartySearchWindow : PartySearchState, IDrawnWindow
     public const double SortListY = 184, SortRowHeight = 26;
     /// <summary>The search's text in its field.</summary>
     public const double TextX = 5, TextY = 4, TextWidth = 207, TextHeight = 22;
+
+    public NativeTextField Search => (NativeTextField)Line;
+    /// <summary>What is being composed in the field becomes text.</summary>
+    public Action<NativeTextField> FinishTyping = static _ => { };
+    protected override void Finish() => FinishTyping(Search);
 
     public Action WindowDrag, WindowDrop;
     public Action<PartyHit, PartyHit> Hovered;
