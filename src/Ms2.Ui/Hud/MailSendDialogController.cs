@@ -167,7 +167,7 @@ public sealed class MailSendDialogController : UiController
     /// <summary>vfunc_79: Mail (0x54) mode 0x14 with the error code 1 (no such receiver) or 0x19 (to oneself): the receiver is selected.</summary>
     public void OnMailError(int code)
     {
-        Answered();
+        if (!MailBook.RefusesTaking(code)) Answered();
         if (code is not (1 or 0x19) || Host?.Entity == null) return;
         if (Native != null) Native.SelectReceiver(); else Host.Invoke("selectRecvName");
     }

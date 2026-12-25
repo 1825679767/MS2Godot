@@ -241,6 +241,19 @@ public class MailWindowTests
         }
     }
 
+    /// <summary>The refusal of a letter that is sent is no answer to a request of the list.</summary>
+    [Test, GameData]
+    public void ARefusedLetterIsNoAnswerToATake()
+    {
+        var b = new Box(phone, M(101, 1, 5, read: 1, meso: 50));
+        b.Pick(1);
+        b.W.PickAct();
+        b.Answer(new MailMessage.Error(0, 1));
+        Assert.That(b.W.Waiting, Is.True);
+        b.Answer(new MailMessage.Error(0, 0x10));
+        Assert.That(b.W.Waiting, Is.False);
+    }
+
     // ---- writing
 
     sealed class Page

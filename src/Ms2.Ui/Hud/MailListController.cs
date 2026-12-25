@@ -113,7 +113,7 @@ public sealed class MailListController : UiController
         Native?.SetWaiting(false);
     }
 
-    void Refused(int code) => Answered();
+    void Refused(int code) { if (!MailBook.RefusesSending(code)) Answered(); }
 
     bool AnyLeft(IReadOnlyList<long> ids, Func<MailInfo, bool> still)
     {
