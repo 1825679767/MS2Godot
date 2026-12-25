@@ -1054,8 +1054,13 @@ public sealed class GuideEventController : UiController, IGuideEventPane
             };
             if (p == null) return null;
             if (AtMenu && Pane.foldedMenu != null) return p;       // the offset is from an entry's corner, not from the icon
-            return (p.Value.X + dialog.Offset.X, p.Value.Y + dialog.Offset.Y);
+            double size = AtMenu ? menuScale : 1;
+            return (p.Value.X + dialog.Offset.X * size, p.Value.Y + dialog.Offset.Y * size);
         }
+
+        /// <summary>Ours: how much larger the touch controls draw the menu entry of the last <see cref="GameMenuPathPosition"/>; the
+        /// arrow's offset, from the entry's corner to its edge, grows with it.</summary>
+        double menuScale = 1;
 
         /// <summary>GetHouseMarkPosition (@0x14195f270, uiguideeventarrow.cpp:819-834): FUN_141274f80 gate first, then the mark's projected stage point.</summary>
         (double X, double Y)? HouseMarkPosition()
@@ -1125,6 +1130,8 @@ public sealed class GuideEventController : UiController, IGuideEventPane
         {
             if (Pane.foldedMenu is { } folded) return folded;
             var (x, y, _) = root.Position;
+            menuScale = 1;
+            double inside = 1;      // the size of what cur stands in (ours: 1 but for the touch controls)
             GuideNode last = null;
             var cur = root;
             var path = dialog.ChildPath;
@@ -1136,15 +1143,18 @@ public sealed class GuideEventController : UiController, IGuideEventPane
                     if (moved.Fail) return null;        // the movie's answer was no object (:920-921)
                     x += moved.X + moved.HalfWidth;
                     y += moved.Y;
+                    menuScale = 1;                      // a list keeps the client's size
                     break;                              // the walk ends at the moved entry (:929)
                 }
+                inside = menuScale;
                 cur = cur.Child(name);
                 if (cur == null || !cur.Visible) return null;
                 var p = cur.Position;
-                x += p.X; y += p.Y;
+                x += p.X * inside; y += p.Y * inside;
+                menuScale *= cur.Scale;
                 last = cur;
             }
-            if (last != null) x += last.WidthCeil / 2;
+            if (last != null) x += last.WidthCeil / 2 * inside;
             return (x, y);
         }
 
