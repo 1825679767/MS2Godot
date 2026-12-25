@@ -15,8 +15,8 @@ using Ms2Godot.Ui.Native;
 namespace Ms2Godot.Tests;
 
 /// <summary>
-/// Display check (res://tests/option_native.tscn, with --options-file and a user folder of its own, XDG_DATA_HOME; args after `--`: --part pages|align|window|phone, --plant UNITS, --window-ui=native|classic,
-/// --size WxH, --text PERCENT, --shot-dir DIR): the options window of a HudScene without a session.
+/// Display check (res://tests/option_native.tscn, with --options-file and a user folder of its own, XDG_DATA_HOME; args after `--`: --part pages|align|window|phone, several with a comma, --plant UNITS,
+/// --window-ui=native|classic, --size WxH, --text PERCENT, --shot-dir DIR): the options window of a HudScene without a session.
 /// pages: every page opens and is drawn, from its top to its end; with --shot-dir a picture of each view.
 /// align: where the texts of the native window stand, measured by their pixels at three interface sizes; with --plant every place it
 /// measures at is moved, and it must fail.
@@ -24,7 +24,7 @@ namespace Ms2Godot.Tests;
 /// phone: the same in the layout for a phone (its density and safe edges from MS2_TOUCH_DPI and MS2_TOUCH_SAFE), taken through what
 /// fingers do there. Each picture is measured (<see cref="PhoneMeasure"/>): what is not in the middle, not in line, cut, too near or
 /// too small fails the check by its name.
-/// Quits with 0 when every step holds.
+/// align and phone run once for each size of the texts (--text 100,150). Quits with 0 when every step holds.
 /// </summary>
 public partial class OptionNativeCheck : Node
 {
@@ -46,9 +46,10 @@ public partial class OptionNativeCheck : Node
         var size = new Vector2I(1280, 720);
         foreach (var a in args.SkipWhile(a => a != "--size").Skip(1).Take(1))
             if (a.Split('x') is [var w, var h]) size = new Vector2I(int.Parse(w), int.Parse(h));
-        Settings.TextSize = int.Parse(args.SkipWhile(a => a != "--text").Skip(1).FirstOrDefault() ?? "100");
+        int[] texts = (args.SkipWhile(a => a != "--text").Skip(1).FirstOrDefault() ?? "100").Split(',').Select(int.Parse).ToArray();
+        Settings.TextSize = texts[0];
         ScreenMode.ApplyRequest(new WindowRequest(false, false, size.X, size.Y));
-        GetTree().Root.CallDeferred(Node.MethodName.AddChild, new OptionNativeDriver { Name = "OptionNativeDriver", Wanted = size });
+        GetTree().Root.CallDeferred(Node.MethodName.AddChild, new OptionNativeDriver { Name = "OptionNativeDriver", Wanted = size, Texts = texts });
         GetTree().CallDeferred(SceneTree.MethodName.ChangeSceneToFile, "res://ui/hud.tscn");
     }
 }
@@ -59,6 +60,8 @@ public partial class OptionNativeDriver : Node
     readonly List<string> fails = new();
     string shotDir, part = "pages";
     public Vector2I Wanted;
+    public int[] Texts;
+    readonly List<Task> saves = new();
     HudScene hud;
     int shot;
 
@@ -96,7 +99,20 @@ public partial class OptionNativeDriver : Node
         if (shotDir == null) return;
         await ToSignal(RenderingServer.Singleton, RenderingServer.SignalName.FramePostDraw);
         using var image = GetViewport().GetTexture().GetImage();
-        image?.SavePng(Path.Combine(shotDir, $"{++shot:00}-{name}.png"));
+        Save(image, $"{++shot:00}-{name}");
+    }
+
+    /// <summary>Writes the picture beside the run: packing a large one takes longer than the step it shows.</summary>
+    void Save(Image image, string name)
+    {
+        if (image == null || shotDir == null) return;
+        int w = image.GetWidth(), h = image.GetHeight();
+        var (format, bytes, path) = (image.GetFormat(), image.GetData(), Path.Combine(shotDir, name + ".png"));
+        saves.Add(Task.Run(() =>
+        {
+            using var copy = Image.CreateFromData(w, h, false, format, bytes);
+            if (copy.SavePng(path) != Error.Ok) throw new IOException("no picture " + path);
+        }));
     }
 
     public override void _Ready()
@@ -120,11 +136,24 @@ public partial class OptionNativeDriver : Node
             hud = GetTree().CurrentScene as HudScene;
             Check(hud != null, "the HUD is up");
             await Frames(60);
-            if (hud != null) await (part switch { "pages" => Pages(), "phone" => Phone(), "align" => Align(), "window" => Switching(), _ => throw new ArgumentException("no part " + part) });
+            if (hud == null) return;
+            GetViewport().Disable3D = true;      // nothing here looks at the field
+            foreach (string one in part.Split(','))
+                foreach (int text in one is "align" or "phone" ? Texts : Texts[..1])
+                {
+                    Settings.TextSize = text;
+                    GD.Print($"option native: {one}, texts {text}");
+                    await (one switch { "pages" => Pages(), "phone" => Phone(), "align" => Align(), "window" => Switching(), _ => throw new ArgumentException("no part " + one) });
+                    await Frames(10);
+                }
+            await Task.WhenAll(saves);
         }
         catch (Exception e) { Check(false, e.ToString()); }
-        GD.Print($"option native {part}: " + (fails.Count == 0 ? "OK" : $"FAIL {fails.Count}"));
-        GetTree().Quit(fails.Count == 0 ? 0 : 1);
+        finally
+        {
+            GD.Print($"option native {part}: " + (fails.Count == 0 ? "OK" : $"FAIL {fails.Count}"));
+            GetTree().Quit(fails.Count == 0 ? 0 : 1);
+        }
     }
 
     /// <summary>The pages' numbers: those of both windows are the same.</summary>

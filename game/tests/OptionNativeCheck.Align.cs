@@ -36,6 +36,7 @@ public partial class OptionNativeDriver
         if (Window == null) return;
         Input.ParseInputEvent(new InputEventMouseMotion { Position = new Vector2(1, 1), GlobalPosition = new Vector2(1, 1) });
         if (MouseCursorLayer.Instance is { } cursor) cursor.Visible = false;
+        float unit = 0;
         foreach (int scale in new[] { 100, 150, 200 })
         {
             UiScale.SetExtraScale(scale);
@@ -45,6 +46,13 @@ public partial class OptionNativeDriver
             Check(screen.Encloses(close), $"at {scale} the close button {close} is not on the screen {screen}");
             var whole = On(new OptionBox(0, 0, OptionWindow.Width, OptionWindow.ApplyBox.Bottom));
             if (whole.Size.X <= screen.Size.X && whole.Size.Y <= screen.Size.Y) Check(screen.Grow(1).Encloses(whole), $"at {scale} the window {whole} is not whole on the screen {screen}");
+            float now = On(1, 0).X - On(0, 0).X;
+            if (Math.Abs(now - unit) < .001f)
+            {
+                GD.Print($"option native align at {scale}: the screen allows no larger a window, it is measured already");
+                continue;
+            }
+            unit = now;
             measured = 0;
             foreach (int n in Numbers())
             {
@@ -58,7 +66,7 @@ public partial class OptionNativeDriver
                     string at = $"{scale} page{n}-{Math.Min(y, last):0}";
                     int before = fails.Count;
                     Measure(at, image);
-                    if (shotDir != null && (fails.Count > before || y == 0)) image.SavePng(Path.Combine(shotDir, at.Replace(' ', '-') + ".png"));
+                    if (shotDir != null && (fails.Count > before || y == 0)) Save(image, $"{Settings.TextSize}-{at.Replace(' ', '-')}");
                     if (y >= last) break;
                 }
             }
@@ -66,6 +74,8 @@ public partial class OptionNativeDriver
             Check(measured > 100, $"at {scale} only {measured} texts were measured");
         }
         UiScale.SetExtraScale(100);
+        Host.Movie.Close();
+        Check(await Until(() => View.Movie == null, 200), "the dialog closes");
     }
 
     void Measure(string when, Image image)

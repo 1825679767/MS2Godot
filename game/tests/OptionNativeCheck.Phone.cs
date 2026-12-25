@@ -70,7 +70,7 @@ public partial class OptionNativeDriver
         for (int i = 0; i < 300 && Page.Counting && Page.Note.Hidden; i++) await Frames(1);
         await ToSignal(RenderingServer.Singleton, RenderingServer.SignalName.FramePostDraw);
         using var image = GetViewport().GetTexture().GetImage();
-        if (shotDir != null) image.SavePng(Path.Combine(shotDir, $"{++shot:00}-{name}.png"));
+        Save(image, $"{++shot:00}-{name}");
         var c = PhoneMeasure.Of(Page, Canvas.Set.Ink, Canvas.Set.Art, image);
         GD.Print($"option native {name}: {c.Buttons} buttons, {c.Texts} texts, {c.Pictures} pictures, {c.Rows} rows, {c.Faults.Count} faults");
         foreach (var f in c.Faults) Check(false, $"{name}: {f}");
@@ -90,7 +90,6 @@ public partial class OptionNativeDriver
     {
         var have = ScreenMode.PixelSize(GetWindow());
         Check((int)have.X == Wanted.X && (int)have.Y == Wanted.Y, $"the window is {have}, not {Wanted}");
-        GetViewport().Disable3D = true;
         // a finger has no cursor, and this one would lie over what is measured
         if (MouseCursorLayer.Instance is { } cursor) cursor.Visible = false;
         bool original = Settings.OriginalInventory;
