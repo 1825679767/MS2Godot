@@ -77,6 +77,27 @@ public partial class GuildWindowTests
         Assert.That(wrong, Is.Empty, string.Join("\n", wrong));
     }
 
+    /// <summary>The game measures the overview's notice with its font each time it is asked how high it is; a frame does not ask.</summary>
+    [Test, GameData]
+    public void ARestingFocusDoesNotMeasureTheNotice()
+    {
+        var b = PadBox(RichGuild());
+        int asked = 0;
+        b.W.TextHeight = (_, _) => { asked++; return 300; };
+        b.Tab(GuildPage.Info);
+        var f = PadWalk.On(b.Host);
+        PadWalk.Rest(f);
+        asked = 0;
+        PadWalk.CostsNothing(f);
+        Assert.That(asked, Is.Zero);
+        b.W.PickDonate();
+        f.Tick(0, 0, 0, 0.016);
+        PadWalk.Rest(f);
+        asked = 0;
+        PadWalk.CostsNothing(f);
+        Assert.That(asked, Is.Zero);
+    }
+
     static void Found(Box b, int count, int from = 0) => b.Book.Apply(new GuildMessage(0x57)
     {
         SearchCount = count, Results = Enumerable.Range(from, count).Select(i => new GuildSearchEntry { GuildId = 50 + i, Name = "Guild" + i, MemberCount = 5, Capacity = 60, MasterId = 70 + i, MasterName = "M" + i }).ToList(),

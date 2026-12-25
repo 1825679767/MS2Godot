@@ -37,7 +37,7 @@ public sealed partial class GuildWindow
 
     void Area(PadParts into, GuildArea area, bool foot)
     {
-        var l = ListNow;
+        var l = rowsLaid;
         for (int i = 0; i < parts.Count; i++)
         {
             var p = parts[i];

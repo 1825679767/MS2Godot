@@ -225,9 +225,10 @@ public sealed partial class GuildWindow : GuildWindowState, IDrawnWindow
         if (Menu != GuildMenu.None) LayMenu();
     }
 
+    Rows rowsLaid;      // the page's list as it was laid out last: a page of text measures it anew each time it is asked
     void PlaceBars()
     {
-        var l = ListNow;
+        var l = rowsLaid = ListNow;
         ListBar = l.BarHeight > 0;
         List.Unit = l.Text ? TextStep : 1;
         List.Place(l.BarX, l.BarY, BarWidth, Arrow, Math.Max(0, l.BarHeight - 2 * Arrow));
