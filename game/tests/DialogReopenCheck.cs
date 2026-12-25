@@ -473,12 +473,14 @@ public partial class DialogReopenDriver : Node
                 CheckOneBag("quick opens, settled");
                 Call("CloseAllDialogs"); wait = 0; stage = 50;
                 return;
-            // paused: the queue still drains
+            // paused: the queue still drains. From here on the original windows: the client's own have few nodes, which are
+            // freed in the frame of the release, so nothing would wait in the queue
             case 50:
                 if (++wait < 40 || SpreadFree.Pending > 0) return;
+                Settings.OriginalInventory = true;
                 Call("ToggleWorldMap"); wait = 0; stage = 51;
                 return;
-            // the world map, whose nodes take the queue many frames (the native bag has few nodes: they are freed in the frame it is
+            // the world map, whose nodes take the queue many frames (a window with few nodes is freed in the frame it is
             // released, before a pause can start). The close runs a tween first, which a pause holds: the game pauses once
             // the map is released
             case 51:

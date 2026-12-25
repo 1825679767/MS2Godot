@@ -147,13 +147,15 @@ public partial class HudScene
         WatchPhoneMenu();
         var quests = PhoneQuests;
         var skills = PhoneSkills;
-        if (phoneBag == null && quests == null && skills == null && PhoneCommunity == null && PhoneCommunityQuery == null) return;
+        var map = PhoneMapPage?.Window;
+        if (phoneBag == null && quests == null && skills == null && map == null && PhoneCommunity == null && PhoneCommunityQuery == null) return;
         var layout = PhoneUi.ScreenOf(GetWindow()).Layout;
         if (phoneBag != null && layout != phoneBag.M.Screen.Layout) RelayoutPhoneBag();
         if (quests != null && layout != quests.M.Screen.Layout) RelayoutPhoneQuests();
         if (skills != null && layout != skills.M.Screen.Layout) RelayoutPhoneSkills();
         if (PhoneCommunity is { } community && layout != community.M.Screen.Layout) RelayoutPhoneCommunity();
         if (PhoneCommunityQuery is { } question && layout != question.M.Screen.Layout) RelayoutPhoneCommunityQuery();
+        if (map != null && layout != map.M.Screen.Layout) RelayoutPhoneMap();
     }
 
     /// <summary>The bag is about to be opened anew: the character's half of the one that is open goes with it.</summary>
@@ -185,9 +187,14 @@ public partial class HudScene
         return m;
     }
 
-    /// <summary>The window has another size: the phone bag is laid out for one screen, so it opens anew for the new one.</summary>
+    /// <summary>The window has another size: the phone bag is laid out for one screen, so it opens anew for the new one, at the same
+    /// place and with the same search.</summary>
     void RelayoutPhoneBag()
     {
-        if (phoneBag != null && inventory is { IsClosed: false }) ShowInventory();
+        if (phoneBag == null || inventory is not { IsClosed: false }) return;
+        var state = phoneBag.State;
+        ShowInventory();
+        if (phoneBag != null) phoneBag.State = state;
+        else if (inventory is { IsClosed: false } c) c.ShowTab(state.Tab);      // the desktop's stands in for it now
     }
 }

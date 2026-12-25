@@ -68,14 +68,14 @@ public abstract partial class PhoneWindow
     }
 
     /// <summary>Buttons one over the other, over an area: they end above its last row, at its right side.</summary>
-    protected void ShowMenu(string name, PhoneArea over, IReadOnlyList<PhoneKit.Cell> cells, int width = 0)
+    protected void ShowMenu(string name, PhoneArea over, IReadOnlyList<PhoneKit.Cell> cells, int width = 0, int right = 0)
     {
         OpenPopup(name, over.Box, () =>
         {
             int w = Math.Min(width > 0 ? width : M.S(500), over.Box.W), pitch = M.Button + M.Gap;
             int bottom = FootTop - M.Gap, room = bottom - Inside.Y - M.Gap;
             int whole = Math.Min(cells.Count, Math.Max(1, (room - M.Gap) / pitch)), h = whole * pitch + M.Gap;
-            var inside = PopupPanel(over.Box.Right - M.Gap - w, bottom - h, w, h);
+            var inside = PopupPanel((right > 0 ? right : over.Box.Right - M.Gap) - w, bottom - h, w, h);
             var to = cells.Count > whole ? Popup.List.Parts : Popup.Parts;
             bool list = cells.Count > whole;
             var lined = new List<PhonePart>();

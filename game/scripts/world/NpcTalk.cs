@@ -820,7 +820,12 @@ public sealed partial class NpcTalk : Node
         side.SendNext += _ => subMode = 0;              // SendNpcTalkMode2 (uitalkcinematic.cpp:1675)
         // UITalkManager::GetTalkNpc (uitalkcinematic.cpp:1778) is FindNpcById each time; ShowPage's voice (:467) and the page's
         // emoticon (:1559-1563) need that npc and do nothing when it has left
-        side.PageShown += () => { if (TalkNpcNow() is { } npc) TalkPageShown?.Invoke(npc, subMode); };
+        bool shownBefore = sameTalk;
+        side.PageShown += () =>
+        {
+            if (shownBefore) { shownBefore = false; return; }      // the page of a window that was laid out again
+            if (TalkNpcNow() is { } npc) TalkPageShown?.Invoke(npc, subMode);
+        };
         side.TalkReset += () =>
         {
             // UITalkManager::ResetTalk (uitalkcinematic.cpp:1507) finds the npc again by id (FindNpcById, :1523) and plays its end
@@ -849,7 +854,7 @@ public sealed partial class NpcTalk : Node
         wasScripted = player.ScriptDriven;
         player.ScriptDriven = true;
         player.Input2 = Vector2.Zero;
-        if (SpecialNpcTalk.SoundNpc(npc, packetNpc) is { } soundNpc) Sound(soundNpc.Row.SoundStart, soundNpc.Position);   // CNpc::PlayStartSound (FUN_141b1ff80, FUN_141b200d0: only with the npc found)
+        if (!sameTalk && SpecialNpcTalk.SoundNpc(npc, packetNpc) is { } soundNpc) Sound(soundNpc.Row.SoundStart, soundNpc.Position);   // CNpc::PlayStartSound (FUN_141b1ff80, FUN_141b200d0: only with the npc found)
         // a local player with its name, level and job group: the reward slots' item tooltips and the complete talk's rewards
         PadShotKeys();
         var model = StreamerView.Model(TalkCinematicController.FieldModel(tables, PlayerName, PlayerLevel(), PlayerStats().JobGroup));
@@ -1509,6 +1514,7 @@ public sealed partial class NpcTalk : Node
         if (window != null) player.Input2 = Vector2.Zero;
         if (window != null && side != null) FastTalk(delta);
         if (openAgain != null) OpenAgain(openAgain);
+        else WatchPhoneScreen(delta);
         EndTalkIfNpcGone();
     }
 

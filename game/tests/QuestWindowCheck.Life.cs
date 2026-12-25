@@ -35,6 +35,15 @@ public partial class QuestWindowDriver
             Check(Movie == null, $"original windows {original}: the open window still closes");
         }
 
+        // the same journal opens again in the frame its native window went: the original must not be laid out by that one
+        Settings.OriginalInventory = false;
+        await OpenFresh(false);
+        Settings.OriginalInventory = true;
+        Call("OpenQuestLog", 0); await Seconds(1);
+        Check(Log is { Native: null, IsClosed: false } && Movie?.Host.Child("m_questList") != null, "the original opens over the native window's journal");
+        await CloseWindow();
+        Check(Movie == null, "the original that took the native window's place closes");
+
         Settings.OriginalInventory = false;
         await CheckIdle();
 
@@ -53,19 +62,11 @@ public partial class QuestWindowDriver
         Check(last.Textures <= first.Textures + (4 << 20), "textures of closed windows are kept");
     }
 
-    /// <summary>What a frame allocates in which nothing else happens: the lowest tenth of single frames.</summary>
+    /// <summary>What a frame allocates in which nothing else happens (<see cref="IdleFrames"/>).</summary>
     async Task<long> BytesAFrame(int frames)
     {
         await Seconds(0.6);
-        var each = new long[frames];
-        for (int i = 0; i < frames; i++)
-        {
-            long at = GC.GetAllocatedBytesForCurrentThread();
-            await Frames(1);
-            each[i] = GC.GetAllocatedBytesForCurrentThread() - at;
-        }
-        Array.Sort(each);
-        return each[frames / 10];
+        return await IdleFrames.Bytes(this, frames);
     }
 
     async Task CheckIdle()

@@ -45,6 +45,9 @@ public partial class MouseCursorLayer : CanvasLayer
     /// <summary>The idle hide (<see cref="CursorIdleHide"/>): the cursor is hidden for lack of mouse input, the time of the last
     /// mouse input and its position, and the check's timer.</summary>
     bool idleHidden;
+    /// <summary>The player uses a finger: a phone has no cursor, and the drawn hand would stay where the finger left. The next move
+    /// or button of a real mouse, or of the pad's cursor, shows it again.</summary>
+    bool fingerUsed = TouchDisplay.Device;
     ulong lastMouseMs;
     Vector2 lastMousePos = new(float.NaN, float.NaN);
     Godot.Timer idleTimer;
@@ -260,7 +263,7 @@ public partial class MouseCursorLayer : CanvasLayer
         int type = system ? controller.GetCursorType() : -1;
         if (system && (type < 0 || type >= shapes.Length || shapes[type] == null)) system = false;   // a type with no art: the movie
         if (system) seenRevision = controller.Revision;
-        var m = SystemCursorShapes.Mode(active, ready, PopupShown, system, type, MovieLayerHost.Layers.MoviesHidden, idleHidden);
+        var m = SystemCursorShapes.Mode(active, ready, PopupShown, system, type, MovieLayerHost.Layers.MoviesHidden, idleHidden || fingerUsed);
         if (movie != null) movie.Visible = m.Movie;
         var mode = m.HideOs ? Input.MouseModeEnum.Hidden : Input.MouseModeEnum.Visible;
         if (Input.MouseMode != mode) Input.MouseMode = mode;
@@ -425,6 +428,9 @@ public partial class MouseCursorLayer : CanvasLayer
     /// or on the field alike; the event goes on too.</summary>
     public override void _Input(InputEvent e)
     {
+        // the engine sends a mouse for the first finger too, before the touch itself
+        if (e is InputEventScreenTouch or InputEventScreenDrag) UseFinger(true);
+        else if (fingerUsed && e is InputEventMouse && e.Device != InputEvent.DeviceIdEmulation) UseFinger(false);
         // idle hide: a motion to a new place, any button or the wheel is the mouse in use (pad and key events are not)
         if (e is InputEventMouseButton || (e is InputEventMouseMotion m0 && m0.Position != lastMousePos))
         {
@@ -440,6 +446,13 @@ public partial class MouseCursorLayer : CanvasLayer
         }
         if (e is not InputEventMouseMotion mm) return;
         TakeMouse(mm.Position);
+    }
+
+    void UseFinger(bool finger)
+    {
+        if (finger == fingerUsed) return;
+        fingerUsed = finger;
+        ApplyMode();
     }
 
     /// <summary>The mouse at <paramref name="at"/> in the window (NaN: it has not moved yet), in stage units, to the movie.</summary>

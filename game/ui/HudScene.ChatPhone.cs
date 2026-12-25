@@ -2,6 +2,7 @@ using Godot;
 using Ms2.Formats.Options;
 using Ms2.Ui;
 using Ms2.Ui.Hud;
+using Ms2.Ui.Items;
 using Ms2.Ui.Touch;
 
 namespace Ms2Godot.Ui;
@@ -28,6 +29,14 @@ public partial class HudScene
         bool touch = TouchOptions.Wanted(Settings.TouchMode, TouchDisplay.Device);
         if (!touch) return false;
         return TouchOptions.CompactChat(Settings.TouchCompactChat, touch, TouchDisplay.Read(GetWindow()).ShortSideMm);
+    }
+
+    /// <summary>An item of the bag is linked into the chat's typed line. The phone's bag fills the screen behind that chat, whose
+    /// see-through page cannot be read over it: the bag closes first, so the line keeps the keys. Beside a window that takes its items it stays.</summary>
+    void LinkFromBag(Item item)
+    {
+        if (phoneChat != null && phoneBag != null && inventory is { IsClosed: false, ItemsGoTo: 0 }) inventory.Close();
+        ChatLog.LinkItem(item);
     }
 
     /// <summary>The phone's pictures are flattened on a worker while the rest of the display is made.</summary>

@@ -30,6 +30,7 @@ static class PhoneUi
     static readonly (int Width, string[] Pictures)[] Windows =
     {
         (PhoneBagWindow.LayoutWidth, PhoneBagWindow.Pictures), (PhoneQuestWindow.LayoutWidth, PhoneQuestWindow.Pictures),
+        (PhoneMapWindow.LayoutWidth, PhoneMapWindow.Pictures),
         (PhoneSkillWindow.LayoutWidth, PhoneSkillWindow.Pictures), (TalkPhoneWindow.ReferenceWidth, TalkPhoneWindow.Icons.ToArray()),
         (PhoneCommunityWindow.LayoutWidth, PhoneCommunityWindow.Pictures),
         (PhoneMenuWindow.LayoutWidth, Array.Empty<string>()),

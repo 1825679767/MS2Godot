@@ -115,6 +115,7 @@ public sealed class GuideEventController : UiController, IGuideEventPane
     public void Process()
     {
         if (!Loaded) return;
+        HoldTips();
         ChooseMenuArrow();
         foreach (var a in arrows.Values) a.Push();          // vfunc_1 per arrow: updateArrow, or hideArrow when the lookup fails
         ArrangeBalloons();
@@ -182,6 +183,7 @@ public sealed class GuideEventController : UiController, IGuideEventPane
         }
         tip = 0;
         tipQueue.Clear();
+        tipsHeld = false;
         guide = 0;
         expiry = 0;
         tutorialLine = summaryLine = 0;           // a Layout while hidden lays the emptied panes out unscaled
@@ -322,11 +324,11 @@ public sealed class GuideEventController : UiController, IGuideEventPane
     public void QueueOrShowTextTip(int entityId, int textId)
     {
         if (!Loaded) return;
-        if (IsTextTipShowing) tipQueue.Enqueue((entityId, textId));
+        if (tipsHeld || TipsWait() || IsTextTipShowing) tipQueue.Enqueue((entityId, textId));
         else
         {
             Host.Invoke(Host.Entity, "showTextTip", GetGuideText((uint)textId));
-            tip = entityId;
+            (tip, tipText) = (entityId, textId);
             SystemSound?.Invoke(TextTipSound);
         }
     }
@@ -334,7 +336,11 @@ public sealed class GuideEventController : UiController, IGuideEventPane
     /// <summary>AdvanceTextTip (@0x14195b600): the next queued tip, or the showing one closes.</summary>
     public void AdvanceTextTip(int id)
     {
-        if (id != 0 && tip != id) return;
+        if (id != 0 && tip != id)
+        {
+            if (tipsHeld || TipsWait()) DropWaiting(id);
+            return;
+        }
         if (tipQueue.Count != 0)
         {
             var (next, textId) = tipQueue.Dequeue();
@@ -347,6 +353,50 @@ public sealed class GuideEventController : UiController, IGuideEventPane
             tip = 0;
         }
         lastTip = tip;
+    }
+
+    /// <summary>
+    /// DEVIATION from the client, for fingers: true while a page stands that the text tip would lie over (its words are tiny on a
+    /// phone, its close button too small for a finger, and it takes the taps of what is under it). The tips wait then: one that shows
+    /// is put away, a new one is queued, and one whose guide event ends meanwhile is dropped. The rest show once the page is gone.
+    /// </summary>
+    public Func<bool> TipsWait = static () => false;
+
+    /// <summary>How long the tips wait after the page: the guide steps every 250 ms (<see cref="GuideManager.Tick"/>), and the events
+    /// that end with the page take their tips along.</summary>
+    public const uint TipsWaitMs = 1000;
+
+    bool tipsHeld;
+    uint tipsHeldAt;                                // the last tick the page stood
+    int tipText;                                    // the showing tip's text id
+
+    void HoldTips()
+    {
+        if (TipsWait())
+        {
+            (tipsHeld, tipsHeldAt) = (true, NowMs());
+            if (tip == 0) return;
+            if (IsTextTipShowing)
+            {
+                var rest = tipQueue.ToArray();
+                tipQueue.Clear();
+                tipQueue.Enqueue((tip, tipText));
+                foreach (var t in rest) tipQueue.Enqueue(t);
+                Host.Invoke("removeTextTip");
+            }
+            tip = 0;
+        }
+        else if (tipsHeld && NowMs() - tipsHeldAt >= TipsWaitMs)
+        {
+            tipsHeld = false;
+            if (tipQueue.TryDequeue(out var next)) QueueOrShowTextTip(next.Id, next.TextId);
+        }
+    }
+
+    void DropWaiting(int id)
+    {
+        for (int i = tipQueue.Count; i > 0; i--)
+            if (tipQueue.Dequeue() is var t && t.Id != id) tipQueue.Enqueue(t);
     }
 
     /// <summary>IsTextTipShowing (@0x14195b8c0).</summary>
@@ -398,6 +448,11 @@ public sealed class GuideEventController : UiController, IGuideEventPane
     /// <summary>Ours: where the one icon is that the whole game menu is folded into (a phone's compact controls), the upper edge's
     /// middle in stage units; null while the menu shows. An arrow to one of its entries points there until the menu is open.</summary>
     public Func<(double X, double Y)?> FoldedMenuPos;
+    /// <summary>Ours: the words on the arrow to the folded menu for a finger, "" or null for the client's own, which are a mouse's.</summary>
+    public Func<string> FoldedMenuWords;
+    /// <summary>Ours: the box of the list a menu icon has open under a finger, in stage units; null for none. An arrow at another icon would
+    /// lie on its rows, so it waits until the list is closed.</summary>
+    public Func<(double X, double Y, double W, double H)?> OpenMenuList;
     /// <summary>Ours: a phone's layout is up, so the menu's arrows show one at a time (<see cref="ChooseMenuArrow"/>).</summary>
     public Func<bool> OneMenuArrow;
     /// <summary>Ours: what a dialog arrow points at is put away (a phone's compact controls), so the arrow hides.</summary>
@@ -499,6 +554,8 @@ public sealed class GuideEventController : UiController, IGuideEventPane
     PaneDialogArrow menuArrow;
     (double X, double Y)? menuPlace, foldedMenu;
     bool oneMenuArrow;
+    /// <summary>An entry's arrow stands beside the list, this far at most.</summary>
+    const double ListSide = 40;
     /// <summary>The guide's own words for an arrow to the folded menu: "Click menu", in some data "Mouse over and open the menu" alone.</summary>
     const uint ClickMenuText = 600, OpenMenuText = 5;
 
@@ -517,9 +574,23 @@ public sealed class GuideEventController : UiController, IGuideEventPane
         {
             if (a is not PaneDialogArrow { AtMenu: true } d) continue;
             if (d.OpensMenu && foldedMenu == null) Reword(d);
+            if (d.ForFinger && !oneMenuArrow) Say(d, GetGuideText((uint)d.Arrow.TextId), false);
             if (oneMenuArrow && (menuArrow == null || d.IsBefore(menuArrow)) && d.OwnPosition() is { } place) (menuArrow, menuPlace) = (d, place);
         }
         if (foldedMenu != null && menuArrow is { OpensMenu: false }) Reword(menuArrow);
+        else if (menuArrow is { OpensMenu: false } shown && shown.Arrow.TextId is (int)ClickMenuText or (int)OpenMenuText && !shown.ForFinger && FoldedMenuWords?.Invoke() is { Length: > 0 } words)
+            Say(shown, words, true);      // the arrow at a group of the open menu
+        if (foldedMenu == null && oneMenuArrow && menuPlace is { } at && OpenMenuList?.Invoke() is { } list
+            && !(at.X > list.X - ListSide && at.X < list.X + list.W + ListSide && at.Y >= list.Y && at.Y <= list.Y + list.H)) (menuArrow, menuPlace) = (null, null);
+    }
+
+    void Say(PaneArrow a, string text, bool finger)
+    {
+        if (!Loaded) return;
+        (a.ForFinger, a.Flipped) = (finger, false);
+        Host.Invoke("removeArrow", (uint)a.Id);
+        a.Info = InfoOf(a, text);
+        DrawArrow(a);
     }
 
     /// <summary>The balloon is built again with the words for the folded menu, or with its own.</summary>
@@ -527,8 +598,9 @@ public sealed class GuideEventController : UiController, IGuideEventPane
     {
         if (!Loaded) return;
         a.OpensMenu = !a.OpensMenu;
-        a.Flipped = false;
-        var text = GetGuideText(ClickMenuText);
+        a.Flipped = a.ForFinger = false;
+        var text = FoldedMenuWords?.Invoke() ?? "";
+        if (text.Length == 0) text = GetGuideText(ClickMenuText);
         if (text.Length == 0) text = GetGuideText(OpenMenuText);
         if (!a.OpensMenu || text.Length == 0) text = GetGuideText((uint)a.Arrow.TextId);
         Host.Invoke("removeArrow", (uint)a.Id);
@@ -848,6 +920,8 @@ public sealed class GuideEventController : UiController, IGuideEventPane
         public double OwnOff, OwnLen;
         /// <summary>The arrow stands over the folded menu's icon and says to open it (<see cref="ChooseMenuArrow"/>).</summary>
         public bool OpensMenu;
+        /// <summary>It stands at the open menu with a finger's words in place of the mouse's.</summary>
+        public bool ForFinger;
         /// <summary>The number of the add that made the arrow.</summary>
         public int Order;
         int OwnDirection => OpensMenu ? 2 : Arrow.Direction;

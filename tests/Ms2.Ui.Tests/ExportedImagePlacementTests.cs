@@ -113,4 +113,37 @@ public class ExportedImagePlacementTests
             Assert.That((size.W, size.H), Is.EqualTo(((int)Math.Round(f.W), (int)Math.Round(f.H))), n);
         }
     }
+
+    /// <summary>
+    /// The minimap's strings that are a picture: a quest's guide shows its icon as an IMG tag (s_minimap_icon_quest_*, the keys of
+    /// NpcQuestMarks.GuideKeys). Each such row of each language is one picture and no letter, and the minimap has the picture.
+    /// </summary>
+    [Test]
+    [GameData]
+    public void EveryMinimapStringWithAPictureNamesOneTheMinimapHas()
+    {
+        var wrong = new List<string>();
+        var kinds = new[] { "epic", "world", "repeat", "event" };
+        var asked = kinds.SelectMany(k => new[] { "completable_" + k, "ablenow_" + k }).Append("progress").Append("ableupper").Select(k => "s_minimap_icon_quest_" + k).ToHashSet();
+        int languages = 0;
+        foreach (var entry in Packs().List("Xml").Where(e => e.StartsWith("string/") && e.EndsWith("/stringcommon.xml")))
+        {
+            languages++;
+            var missing = new HashSet<string>(asked);
+            foreach (var k in Ms2.Formats.Text.XmlRows.Elements(Packs().Read("Xml", entry), "key"))
+            {
+                string id = k.GetAttribute("id"), value = k.GetAttribute("value");
+                if (id?.StartsWith("s_minimap_") != true || value?.Contains("<img", StringComparison.OrdinalIgnoreCase) != true) continue;
+                missing.Remove(id);
+                var (text, formats) = HtmlText.Parse(value);
+                var images = formats.Where(f => f.Image != null).Select(f => f.Image.Src).ToList();
+                if (images.Count != 1 || text.Length != 1) wrong.Add($"{entry} {id}: {images.Count} pictures in {text.Length} characters");
+                foreach (var src in images)
+                    if (Find("uiminimapdialog", src).Kind == Found.Nothing) wrong.Add($"{entry} {id}: no picture {src}");
+            }
+            wrong.AddRange(missing.Select(id => $"{entry}: {id} is no picture"));
+        }
+        Assert.That(languages, Is.GreaterThan(0));
+        Assert.That(wrong, Is.Empty);
+    }
 }

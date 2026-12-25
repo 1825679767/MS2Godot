@@ -553,6 +553,9 @@ public sealed class GameStrings
         ["$s_ms2godot_community_more"] = "More",
         ["$s_ms2godot_community_choose"] = "Choose a player from the list",
         // the quest journal for touch
+        ["$s_ms2godot_guide_tap_menu"] = "Tap menu",
+        ["$s_ms2godot_touch_main"] = "Main action",
+        ["$s_ms2godot_touch_other"] = "Other action",
         ["$s_ms2godot_quest_track"] = "Track",
         ["$s_ms2godot_quest_tracked"] = "Tracked",
         ["$s_ms2godot_quest_always_tracked"] = "This quest is always tracked",
@@ -560,6 +563,14 @@ public sealed class GameStrings
         ["$s_ms2godot_quest_of"] = "{0} of {1}",
         ["$s_ms2godot_quest_chapter"] = "{0} of {1} quests",
         ["$s_ms2godot_quest_ready"] = "Ready to hand in",
+        // the world map for touch
+        ["$s_ms2godot_map_show"] = "Show: {0}",
+        ["$s_ms2godot_map_locate"] = "My location",
+        ["$s_ms2godot_map_finds"] = "Search results",
+        ["$s_ms2godot_map_taxi"] = "Take the taxi",
+        ["$s_ms2godot_map_air_taxi"] = "Air taxi ({0})",
+        ["$s_ms2godot_map_boss"] = "Boss rewards",
+        ["$s_ms2godot_map_portal"] = "Enter portal",
         // the Language tab in the field: the HUD is built once per session, so the language waits for character select
         ["$s_ms2godot_language_next_scene"] = "The new language is used from the next time you go to character select.",
         // login and character select, while the chosen language's tables are written (the first time only)

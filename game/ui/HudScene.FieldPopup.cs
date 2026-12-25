@@ -1,6 +1,8 @@
+using System;
 using System.Collections.Generic;
 using Godot;
 using Ms2.Ui.Hud;
+using Ms2.Ui.Touch;
 
 namespace Ms2Godot.Ui;
 
@@ -33,21 +35,43 @@ public partial class HudScene
         GetViewport().SetInputAsHandled();
     }
 
-    /// <summary>OnRightMouseDown at a window position; true when a menu was opened.</summary>
-    bool OnFieldRightMouseDown(Vector2 at)
+    /// <summary>OnRightMouseDown at a window position; true when a menu was opened. <paramref name="tapped"/> is given for a finger that
+    /// was held there: the player a tap there means, 0 for none (<see cref="TouchRoute.Held"/>).</summary>
+    bool OnFieldRightMouseDown(Vector2 at, int? tapped = null)
     {
         if (!FieldPopupAllowed(out var me, out var camera)) return false;
         var space = me.GetWorld3D().DirectSpaceState;
         var from = camera.ProjectRayOrigin(at);
         var to = from + camera.ProjectRayNormal(at) * 20000f;
-        var menu = EnsurePopupMenu();
-        PlaceFieldPopup(menu, camera);
+        // made only for something that has a menu: a new movie is a window more, and takes the finger off the touch stick
+        PopupMenuController Menu()
+        {
+            var made = EnsurePopupMenu();
+            PlaceFieldPopup(made, camera);
+            return made;
+        }
+        bool Pc(ulong id) => tapped is { } t ? OpenHeldPopup(Menu, me, id, t) : OpenFieldPcPopup(Menu, me, id);
         var dir = camera.ProjectRayNormal(at);
         if (popupPick.Run(space, from, to, id => camera.UnprojectPosition(InstancePosition(id)).DistanceTo(at),
-                id => OpenFieldPcPopup(menu, me, id) || OpenFieldPetPopup(menu, id), () => OpenFieldBannerPopup(menu, from, dir, at),
-                id => OpenFieldPcPopup(menu, me, id))) return true;
-        menu.ClosePopup();                                          // ClosePopupMenu (:3690)
+                id => Pc(id) || OpenFieldPetPopup(Menu, id),
+                () => tapped is > 0 and var beside && OpenPlayerPopup(Menu, beside) || OpenFieldBannerPopup(Menu, from, dir, at), Pc)) return true;
+        popupMenu?.ClosePopup();                                    // ClosePopupMenu (:3690)
         return false;
+    }
+
+    /// <summary>A held finger's ray met a body: the menu of the player a tap there means, else the body's own. False for no player's body
+    /// and for a player the screen does not show.</summary>
+    bool OpenHeldPopup(Func<PopupMenuController> menu, Player me, ulong id, int tapped)
+    {
+        int met = 0;
+        if (me.GetInstanceId() != id)
+        {
+            if (Ms2Godot.Net.LiveSession.Instance is not { } live || live.PopupTargetOf(id, (_, _) => "") is not { } t) return false;
+            met = live.PcUnseen(t.ObjectId) ? 0 : t.ObjectId;
+            if (met == 0 && tapped == 0) return false;
+        }
+        int player = TouchRoute.Held(met, tapped);
+        return player == 0 ? OpenFieldPcPopup(menu, me, id) : OpenPlayerPopup(menu, player);
     }
 
     bool FieldPopupAllowed(out Player me, out Camera3D camera)
@@ -65,7 +89,7 @@ public partial class HudScene
     static Vector3 InstancePosition(ulong id) => GodotObject.InstanceFromId(id) is Node3D n ? n.GlobalPosition : default;
 
     /// <summary>FUN_141a8ab90 for a PC: the own PC (GetTargetKind 1) or another player's (2); false for anything else.</summary>
-    bool OpenFieldPcPopup(PopupMenuController menu, Player me, ulong id)
+    bool OpenFieldPcPopup(Func<PopupMenuController> menu, Player me, ulong id)
     {
         var live = Ms2Godot.Net.LiveSession.Instance;
         if (me.GetInstanceId() == id)
@@ -73,7 +97,7 @@ public partial class HudScene
             var self = hudModel.Player;
             var p = me.GlobalPosition;
             long own = live?.CharacterId ?? 0;
-            menu.OpenOnFieldPc((long)id, 1, new PopupMenuTarget
+            menu().OpenOnFieldPc((long)id, 1, new PopupMenuTarget
             {
                 World = new System.Numerics.Vector3(p.X, -p.Z, p.Y), Name = self.Name ?? "", CharacterId = own, AccountId = live?.OwnAccountId ?? 0,
                 Level = (ushort)self.Level, Alive = !(live?.Me.Dead ?? self.HpCur <= 0), JobGroup = self.JobGroup,
@@ -84,7 +108,16 @@ public partial class HudScene
         }
         if (live?.PopupTargetOf(id, (cid, picture) => Ms2Godot.Net.ProfileImageService.Images.Path(cid, picture, true)) is not { } t)
             return false;
-        OpenOtherPlayerPopup(menu, t.ObjectId, t.Target);
+        OpenOtherPlayerPopup(menu(), t.ObjectId, t.Target);
+        return true;
+    }
+
+    /// <summary>The menu of another player by its object id; false when it is not in the field.</summary>
+    bool OpenPlayerPopup(Func<PopupMenuController> menu, int objectId)
+    {
+        if (Ms2Godot.Net.LiveSession.Instance?.PopupTargetOf(objectId, (cid, picture) => Ms2Godot.Net.ProfileImageService.Images.Path(cid, picture, true)) is not { } target)
+            return false;
+        OpenOtherPlayerPopup(menu(), objectId, target);
         return true;
     }
 
@@ -96,12 +129,12 @@ public partial class HudScene
 
     /// <summary>FUN_141a8ab90 for a pet (GetTargetKind 5): false when the collider is no pet's or another pet's owner is not
     /// in the field (FindPCById fails).</summary>
-    bool OpenFieldPetPopup(PopupMenuController menu, ulong id)
+    bool OpenFieldPetPopup(Func<PopupMenuController> menu, ulong id)
     {
         var live = Ms2Godot.Net.LiveSession.Instance;
         if (live?.PetPopupOf(id, hudModel.Player.Name, npcId => hudModel.Tables.StringTableText(Ms2.Ui.Items.PetActor.PetNameTable, npcId)) is not { } p)
             return false;
-        menu.OpenOnFieldPet(p.ObjectId, p.Own, p.Target, p.Pet);
+        menu().OpenOnFieldPet(p.ObjectId, p.Own, p.Target, p.Pet);
         return true;
     }
 
@@ -109,7 +142,7 @@ public partial class HudScene
     /// under the ray takes the click, its banner id given to PopUpMenuForBanner (@0x141a8b020, :3814-3827,
     /// <see cref="PopupMenuController.PopUpMenuForBanner"/>), which checks the field scene (0x620000c) and
     /// CUgcManager::GetRegistBanner itself. False when no banner was hit.</summary>
-    bool OpenFieldBannerPopup(PopupMenuController menu, Vector3 rayOrigin, Vector3 rayDir, Vector2 at)
+    bool OpenFieldBannerPopup(Func<PopupMenuController> menu, Vector3 rayOrigin, Vector3 rayDir, Vector2 at)
     {
         int bannerId = 0;
         bool picked = GetTree().GetFirstNodeInGroup(Field.Group) is Field field && field.Banners != null
@@ -117,7 +150,7 @@ public partial class HudScene
             : Ms2Godot.Net.LiveSession.Instance?.BannerRegistry is { Count: > 0 } reg
               && TryPickRegistryBanner(reg, rayOrigin, rayDir, out bannerId);
         if (!picked) return false;
-        return menu.PopUpMenuForBanner(bannerId, at.X / u, at.Y / u, MovieLayerHost.Layers.InFieldScene,
+        return menu().PopUpMenuForBanner(bannerId, at.X / u, at.Y / u, MovieLayerHost.Layers.InFieldScene,
             ugc?.GetRegisteredBanner(bannerId), hudModel.HasLocalPlayer ? hudModel.Player : null);
     }
 

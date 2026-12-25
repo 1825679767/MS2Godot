@@ -32,6 +32,19 @@ public static class UiScale
     /// movie lays it out again on this, as on the window's size_changed.</summary>
     public static event Action Changed;
 
+    static float minStageHeight = Ms2.Formats.Options.GameOption.Interface.MinStageHeight;
+
+    /// <summary>The character list and creation stand in a panel as high as the design, so on their screens the larger UI scale stops
+    /// where the stage would get lower than that: the panel's title and its buttons would leave the screen. Every scene says which it is.</summary>
+    public static bool SetLobby(bool on)
+    {
+        float next = on ? Ms2.Formats.Options.GameOption.Interface.DesignHeight : Ms2.Formats.Options.GameOption.Interface.MinStageHeight;
+        if (next == minStageHeight) return false;
+        minStageHeight = next;
+        Changed?.Invoke();
+        return true;
+    }
+
     /// <summary>Updates <see cref="ExtraScalePercent"/> (clamped 100..200); fires <see cref="Changed"/> when it changed.</summary>
     public static bool SetExtraScale(int percent)
     {
@@ -97,7 +110,7 @@ public static class UiScale
 
     /// <summary>Height-aware GetMovieScale for <paramref name="window"/>.</summary>
     public static float MovieScale(Vector2 window) =>
-        Ms2.Formats.Options.GameOption.Interface.ScaledViewportFactor(window.X, window.Y, EffectiveOption(window), extraScalePercent);
+        Ms2.Formats.Options.GameOption.Interface.ScaledViewportFactor(window.X, window.Y, EffectiveOption(window), extraScalePercent, minStageHeight);
 
     /// <summary>What a movie's setStageSize gets from vfunc_43: the client size (DAT_143af62d4 / DAT_143af62d8) and
     /// GFxManager::GetMovieScale, both as they are at the call.</summary>
@@ -112,7 +125,7 @@ public static class UiScale
 
     /// <summary>Scale at which movies are drawn for an explicit UI scale option.</summary>
     public static float For(Vector2 window, float option) =>
-        1f / Ms2.Formats.Options.GameOption.Interface.ScaledViewportFactor(window.X, window.Y, option, extraScalePercent);
+        1f / Ms2.Formats.Options.GameOption.Interface.ScaledViewportFactor(window.X, window.Y, option, extraScalePercent, minStageHeight);
 
     /// <summary>Stage size in stage units, the space movies place themselves in (using <see cref="OptionScale"/>).</summary>
     public static Vector2 Stage(Vector2 window) => Stage(window, EffectiveOption(window));

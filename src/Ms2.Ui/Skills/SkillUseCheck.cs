@@ -12,6 +12,8 @@ public sealed class UseCheckWorld
     public bool HoldBusy;
     /// <summary>GetRidee is set.</summary>
     public bool Riding;
+    /// <summary>PCBase::FUN_1416769f0: the item uid of the summoned pet, 0 without one.</summary>
+    public long SummonedPet;
     /// <summary>PCBase::FUN_141675ed0 (pcbase.cpp:4328): the hit report's entity is water (kind 8); the ridee's when riding.</summary>
     public bool OnWater;
     /// <summary>AdditionalCliList::FUN_140970a00 (additionalcli_2.cpp:557): the buffs' m_motion.m_nNoFly.</summary>
@@ -71,10 +73,12 @@ public static class SkillUseCheck
         if (w.StateId is StateGrabTarget or StatePlayInstrument) return Result.Refused;
         if (w.HoldBusy) return Result.Refused;
         var d = r.Skill;
-        if (d.IsUnrideOnUse && w.Riding)
+        // the global client stays on the mount for the item of the pet that is out, which sends the pet away
+        bool ownPet = d.IsGms2Row && r.ItemUid != 0 && r.ItemUid == w.SummonedPet;
+        if (d.IsUnrideOnUse && w.Riding && !ownPet)
         {
             if (w.OnWater) rideOff = new RideOffAction(0, 0);
-            else if (d.IsItemKind && r.ItemUid != 0) rideOff = new RideOffUseGlideItem(0, r.ItemUid, r.HasSequence, r.Key);
+            else if (d.RidesOffWithItem && r.ItemUid != 0) rideOff = new RideOffUseGlideItem(0, r.ItemUid, r.HasSequence, r.Key);
             else rideOff = new RideOffUseSkill(0, (int)d.Id, r.HasSequence, r.Key);
             return Result.RideOff;
         }

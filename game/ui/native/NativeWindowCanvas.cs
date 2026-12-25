@@ -19,7 +19,7 @@ public abstract partial class NativeWindowCanvas : Node2D, INativeContent
     protected double Fps { get; }
 
     /// <summary>A part with states: the animation of its state runs from the state's label to the frame it rests at.</summary>
-    protected sealed class Part
+    protected internal sealed class Part
     {
         public DrawLayer Layer;
         public Action<Part> Draw;
@@ -27,6 +27,8 @@ public abstract partial class NativeWindowCanvas : Node2D, INativeContent
         public int Index, First, Rest, Frame;
         public double Time;
         public bool Runs;
+        /// <summary>Whose pictures it shows, null for the canvas's own.</summary>
+        public NativePictures Of;
     }
 
     readonly NativeWindowHost shell;
@@ -97,8 +99,7 @@ public abstract partial class NativeWindowCanvas : Node2D, INativeContent
         Make();
         drawn.Changed = Wake;
         SetNotifyTransform(true);
-        textPercent = Settings.TextSize;
-        text.Follow(this);
+        Follow();
         drawn.MarkAll();
         Flush();
         Filled = true;
@@ -119,10 +120,13 @@ public abstract partial class NativeWindowCanvas : Node2D, INativeContent
         Tell(e.Message);
     }
 
+    /// <summary>What the window's pictures lack, null for nothing.</summary>
+    protected virtual string Lacks => pics.Broken;
+
     /// <summary>A picture the data lacks was found only when it was drawn: the owner hears of it once, after this frame's work.</summary>
     void TellMissing()
     {
-        if (pics.Broken is { } what) Tell(what);
+        if (Lacks is { } what) Tell(what);
     }
 
     void Tell(string what)
@@ -132,10 +136,34 @@ public abstract partial class NativeWindowCanvas : Node2D, INativeContent
         Callable.From(() => tell(what)).CallDeferred();
     }
 
+    /// <summary>The screen pixels per unit under which the letters are made larger, up to the most the text size option gives, so
+    /// that a window drawn smaller than its own size stays readable; 0: they shrink with the window.</summary>
+    protected virtual float LeastUnit => 0;
+    /// <summary>How much larger than their own size the letters are to be, in percent; an option or a small window asks for it.</summary>
+    internal int TextPercent => textPercent;
+    /// <summary>The canvas is drawn at another size: its letters are <paramref name="by"/> times larger for <see cref="LeastUnit"/>.</summary>
+    protected virtual void LettersGrown(float by) { }
+
+    bool Follow()
+    {
+        bool changed = text.Follow(this);
+        int percent = Settings.TextSize;
+        if (LeastUnit > 0)
+        {
+            int least = Math.Clamp((int)Math.Ceiling(100 * LeastUnit / text.Unit), 100, TextSizePolicy.MaxPercent);
+            LettersGrown(least / 100f);
+            percent = Math.Max(percent, least);
+        }
+        if (percent == textPercent) return changed;
+        textPercent = percent;
+        grown.Clear();
+        return true;
+    }
+
     public override void _Notification(int what)
     {
         // drawn again by the engine: also when the screen pixels per unit change without the canvas moving
-        if (what == NotificationTransformChanged || what == NotificationDraw) { if (Filled && text.Follow(this)) drawn.MarkAll(); }
+        if (what == NotificationTransformChanged || what == NotificationDraw) { if (Filled && Follow()) drawn.MarkAll(); }
         else if (what == NotificationVisibilityChanged) { if (Filled && IsVisibleInTree()) Wake(); }
         else if (what == NotificationPredelete) Free_();
     }
@@ -160,9 +188,8 @@ public abstract partial class NativeWindowCanvas : Node2D, INativeContent
     public virtual void TextChanged()
     {
         if (!Filled) return;
-        textPercent = Settings.TextSize;
         grown.Clear();
-        text.Follow(this);
+        Follow();
         drawn.MarkAll();
     }
 
@@ -198,7 +225,7 @@ public abstract partial class NativeWindowCanvas : Node2D, INativeContent
     // ---- canvas items
 
     /// <summary>A layer over the ones made before it. One <paramref name="inside"/> another moves, fades and is cut with that.</summary>
-    protected DrawLayer NewLayer(bool additive = false, DrawLayer inside = null)
+    protected internal DrawLayer NewLayer(bool additive = false, DrawLayer inside = null)
     {
         var l = new DrawLayer(inside?.Id ?? GetCanvasItem(), layers.Count, additive ? add : null);
         layers.Add(l);
@@ -206,7 +233,7 @@ public abstract partial class NativeWindowCanvas : Node2D, INativeContent
     }
 
     /// <summary>A layer that moves, shows and fades with <paramref name="under"/>.</summary>
-    protected DrawLayer NewLayer(DrawLayer under, bool additive = false)
+    protected internal DrawLayer NewLayer(DrawLayer under, bool additive = false)
     {
         var l = new DrawLayer(under.Id, layers.Count, additive ? add : null);
         layers.Add(l);
@@ -239,19 +266,19 @@ public abstract partial class NativeWindowCanvas : Node2D, INativeContent
         return f;
     }
 
-    protected Part NewPart(string symbol, int index, Action<Part> draw, DrawLayer layer = null) => new() { Layer = layer ?? NewLayer(), Symbol = symbol, Index = index, Draw = draw };
+    protected internal Part NewPart(string symbol, int index, Action<Part> draw, DrawLayer layer = null) => new() { Layer = layer ?? NewLayer(), Symbol = symbol, Index = index, Draw = draw };
 
     // ---- states
 
     /// <summary>Shows a part in a state: the state's animation from its start when the state is new (from its end when the window
     /// is filled the first time), and the part drawn again in any case.</summary>
-    protected void Show(Part p, string state)
+    protected internal void Show(Part p, string state)
     {
         if (p.State != state)
         {
             bool first = p.State == null || !Filled;
             p.State = state;
-            (p.First, p.Rest) = pics.State(p.Symbol, state);
+            (p.First, p.Rest) = (p.Of ?? pics).State(p.Symbol, state);
             p.Frame = first ? p.Rest : p.First;
             p.Time = 0;
             if (p.Frame < p.Rest && !p.Runs) { p.Runs = true; running.Add(p); }
@@ -260,7 +287,7 @@ public abstract partial class NativeWindowCanvas : Node2D, INativeContent
         p.Draw(p);
     }
 
-    protected static void Hide(Part p) { p.Layer.Clear(); p.State = null; p.Rest = p.Frame; }
+    protected internal static void Hide(Part p) { p.Layer.Clear(); p.State = null; p.Rest = p.Frame; }
 
     void Animate(double delta)
     {
@@ -337,11 +364,12 @@ public abstract partial class NativeWindowCanvas : Node2D, INativeContent
     protected float WrappedHeight(PictureText t, string s) => text.Rich(StyleOf(t), Plain(s), t.Rect.Size.X, static _ => default).Height;
 
     /// <summary><see cref="DrawText"/>, the letters made smaller when the text is wider than <paramref name="room"/>, but not smaller
-    /// than the movies make them (then it is cut at its field); <paramref name="middle"/>: halfway down its field.</summary>
-    protected void DrawTextWithin(DrawLayer l, PictureText t, string s, Vector2 at, float room, Color? color = null, bool middle = false)
+    /// than the movies make them (then it is cut at its field); <paramref name="middle"/>: halfway down its field;
+    /// <paramref name="most"/>: the largest share of its size.</summary>
+    protected internal void DrawTextWithin(DrawLayer l, PictureText t, string s, Vector2 at, float room, Color? color = null, bool middle = false, float most = 1)
     {
         var style = StyleOf(t);
-        float width = string.IsNullOrEmpty(s) ? 0 : text.WholeWidth(style, s, t.Scale.Y), size = Smaller(style, width, room, t.Scale.Y);
+        float width = string.IsNullOrEmpty(s) ? 0 : text.WholeWidth(style, s, t.Scale.Y), size = Math.Min(most, Smaller(style, width, room, t.Scale.Y));
         if (size == 1) { DrawText(l, middle ? Middle(t) : t, s, at, color); return; }
         var field = new Rect2(t.Rect.Position + at, t.Rect.Size);
         var item = width * size <= room + .1f ? l.Id : l.Cut(TextPainter.TextRect(field, t.Scale));
@@ -468,14 +496,21 @@ public abstract partial class NativeWindowCanvas : Node2D, INativeContent
     /// <summary>A text with markup, and the pictures it names, in a picture's field. A line the text size option made too large
     /// for its field is drawn smaller again, and what still has no room is cut at the field. <paramref name="middle"/>: halfway
     /// down the field. <paramref name="shrinks"/>: the movie's field makes any text smaller until it fits
-    /// (TextFieldEx.setTextAutoSize "shrink"). <paramref name="bottom"/>: its last line stands on the field's lower edge.</summary>
-    protected void DrawRich(DrawLayer l, PictureText t, string html, Vector2 at, Color? color = null, bool middle = false, bool shrinks = false, bool bottom = false)
+    /// (TextFieldEx.setTextAutoSize "shrink"). <paramref name="freely"/>: such a text breaks where its letters stay largest.
+    /// <paramref name="bottom"/>: its last line stands on the field's lower edge.</summary>
+    protected internal void DrawRich(DrawLayer l, PictureText t, string html, Vector2 at, Color? color = null, bool middle = false, bool shrinks = false, bool freely = false, bool bottom = false)
     {
         if (string.IsNullOrEmpty(html)) return;
         var style = StyleOf(t);
         // the block is laid out in the field's own units
         var own = t.Rect.Size / t.Scale;
         var (block, size) = LaidOut(style, html, own.X, own - new Vector2(4, 4), shrinks);
+        for (float wide = own.X; freely && size < 1 && block.Count > 1;)
+        {
+            var (fewer, larger) = LaidOut(style, html, wide *= 1.1f, own - new Vector2(4, 4), true);
+            if (larger > size) (block, size) = (fewer, larger);
+            if (fewer.Count == 1 || wide > 8 * own.X) break;
+        }
         DrawBlock(l, t, style, block, size, at, color, middle ? null : bottom ? Math.Max(0, own.Y - 4 - block.Height * size) : 0);
     }
 
@@ -527,6 +562,9 @@ public abstract partial class NativeWindowCanvas : Node2D, INativeContent
         float fits = (float)AsTextField.TextAutoSizeScale("shrink", block.Width, block.Height, room.X, room.Y, block.LineHeight);
         return shrinks ? fits : Math.Clamp(fits, 1 / style.Grown, 1);
     }
+
+    /// <summary>How much larger the text size of now makes a text.</summary>
+    protected internal float Grown(PictureText t) => StyleOf(t).Grown;
 
     /// <summary>The width a text takes in a picture's field at the text size of now, before the field makes it smaller.</summary>
     protected internal float TextWidth(PictureText t, string s) => string.IsNullOrEmpty(s) ? 0 : text.Width(StyleOf(t), s, t.Scale.Y);

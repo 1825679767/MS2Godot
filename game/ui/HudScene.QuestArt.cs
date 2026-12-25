@@ -43,6 +43,9 @@ public partial class HudScene
     /// native one turns out to lack a part.</summary>
     MovieDialog OpenQuestMovie(QuestDialogController c)
     {
+        // the controller stays for every open, and a window closed in this very frame lets go of it only with its nodes: the movie
+        // must not find that one in the place of its own clip
+        c.Native = null;
         if (OpenQuestPhone(c) is { } phone) return phone;
         var art = QuestArt();
         var native = art == null ? null : new QuestWindowHost(c);

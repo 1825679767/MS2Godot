@@ -17,6 +17,22 @@ public partial class HudTests
         return h;
     }
 
+    /// <summary>A phone's HUD lifts the news line over the skill windows; the bar may be loaded before that or after it.</summary>
+    [Test, GameData]
+    public void TheNativeBarLiftsItsNewsLineToo([Values] bool beforeTheLoad)
+    {
+        var c = new MainPlayerInfoController { Send = _ => { } };
+        if (beforeTheLoad) c.MessageLift = 40;
+        LoadNativeBar(c, Model(), new MoviePlaces(Load(new MainPlayerInfoController { Send = _ => { } }, Model())));
+        var info = c.Native.Info;
+        info.TakeMarks();
+        bool Drawn() => (info.TakeMarks() & NativeMainInfo.Marks.Message) != 0;
+        c.MessageLift = 40;
+        Assert.That((info.MessageLift, Drawn()), Is.EqualTo((40.0, !beforeTheLoad)));
+        c.MessageLift = 0;
+        Assert.That((info.MessageLift, Drawn()), Is.EqualTo((0.0, true)));
+    }
+
     [Test, GameData]
     public void TheNativeBarStandsWhereTheMoviesStands([Values] bool prestige, [Values(1366, 1837, 1920, 3840)] int wide)
     {
