@@ -406,9 +406,7 @@ public class PhoneGuildWindowTests
             if (p.Guild.Tabs[p.Guild.Category].Name != tab) p.Tab(tab);
             p.W.Settle();
             for (int i = 0; i < 200; i++) { p.Now += 0.05; p.Host.Advance(0.05); p.W.Settle(); }
-            long before = GC.GetAllocatedBytesForCurrentThread();
-            for (int i = 0; i < 100; i++) p.W.Settle();
-            Assert.That(GC.GetAllocatedBytesForCurrentThread() - before, Is.LessThan(2000), tab);
+            Assert.That(Alloc.Least(() => { for (int i = 0; i < 100; i++) p.W.Settle(); }), Is.Zero, tab);
         }
     }
 }
