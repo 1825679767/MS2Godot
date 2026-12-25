@@ -1,7 +1,7 @@
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: riyukuro <68317883+riyukuro@users.noreply.github.com>
 Date: Fri, 25 Dec 2026 02:11:28 -0600
-Subject: [PATCH] Module ms2_pose: character poses from keyframe files,
+Subject: [PATCH 58/59] Module ms2_pose: character poses from keyframe files,
  evaluated each frame
 
 A game that animates many characters from Gamebryo keyframe files (kf) can hand the engine the file's bytes: a clip keeps the
@@ -20,11 +20,11 @@ Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>
  modules/ms2_pose/config.py           |    6 +
  modules/ms2_pose/ms2_pose_core.cpp   | 1322 ++++++++++++++++++++++++++
  modules/ms2_pose/ms2_pose_core.h     |  141 +++
- modules/ms2_pose/ms2_pose_server.cpp |  287 ++++++
+ modules/ms2_pose/ms2_pose_server.cpp |  288 ++++++
  modules/ms2_pose/ms2_pose_server.h   |  126 +++
  modules/ms2_pose/register_types.cpp  |   47 +
  modules/ms2_pose/register_types.h    |   36 +
- 8 files changed, 1973 insertions(+)
+ 8 files changed, 1974 insertions(+)
  create mode 100644 modules/ms2_pose/SCsub
  create mode 100644 modules/ms2_pose/config.py
  create mode 100644 modules/ms2_pose/ms2_pose_core.cpp
@@ -1537,10 +1537,10 @@ index 0000000..5ee705b
 +} // namespace ms2pose
 diff --git a/modules/ms2_pose/ms2_pose_server.cpp b/modules/ms2_pose/ms2_pose_server.cpp
 new file mode 100644
-index 0000000..7a96bb1
+index 0000000..b5a4e30
 --- /dev/null
 +++ b/modules/ms2_pose/ms2_pose_server.cpp
-@@ -0,0 +1,287 @@
+@@ -0,0 +1,288 @@
 +/**************************************************************************/
 +/*  ms2_pose_server.cpp                                                   */
 +/**************************************************************************/
@@ -1705,21 +1705,22 @@ index 0000000..7a96bb1
 +	if (w == width && h == height) {
 +		return true;
 +	}
-+	RenderingDevice *rd = RD::get_singleton();
-+	ERR_FAIL_NULL_V(rd, false);
-+	RD::TextureFormat f;
-+	f.format = RD::DATA_FORMAT_R32G32B32A32_SFLOAT;
-+	f.width = w;
-+	f.height = h;
-+	f.usage_bits = RD::TEXTURE_USAGE_SAMPLING_BIT | RD::TEXTURE_USAGE_CAN_UPDATE_BIT;
-+	RID made = rd->texture_create(f, RD::TextureView());
-+	ERR_FAIL_COND_V(made.is_null(), false);
-+	_finish_tasks();
-+	const RID old = texture_rd;
-+	texture_rd = made;
-+	texture->set_texture_rd_rid(made);
-+	if (old.is_valid()) {
-+		RS::get_singleton()->call_on_render_thread(callable_mp_static(+[](RID p_old) { RD::get_singleton()->free_rid(p_old); }).bind(old));
++	// without a device (a run that draws nothing) the bodies have their places all the same: no texture, and no frame poses them
++	if (RenderingDevice *rd = RD::get_singleton()) {
++		RD::TextureFormat f;
++		f.format = RD::DATA_FORMAT_R32G32B32A32_SFLOAT;
++		f.width = w;
++		f.height = h;
++		f.usage_bits = RD::TEXTURE_USAGE_SAMPLING_BIT | RD::TEXTURE_USAGE_CAN_UPDATE_BIT;
++		RID made = rd->texture_create(f, RD::TextureView());
++		ERR_FAIL_COND_V(made.is_null(), false);
++		_finish_tasks();
++		const RID old = texture_rd;
++		texture_rd = made;
++		texture->set_texture_rd_rid(made);
++		if (old.is_valid()) {
++			RS::get_singleton()->call_on_render_thread(callable_mp_static(+[](RID p_old) { RD::get_singleton()->free_rid(p_old); }).bind(old));
++		}
 +	}
 +	width = w;
 +	height = h;
