@@ -22,8 +22,9 @@ public partial class HudScene
     // the windows that can have the focus now, and those of the frame before
     readonly List<IPadWindow> padWindows = new(), padWindowsBefore = new();
     IPadWindow padFocusReturn;      // the window a question took the focus from
-    // the window that gave its mark up for a page of the original's, which takes only the pad's cursor, and whether that is open still
-    (IPadWindow Window, System.Func<bool> Open) padFocusAside;
+    // the window that gave its mark up for a page of the original's, which takes only the pad's cursor, the place it was on, and whether
+    // the page is open still
+    (IPadWindow Window, PadPart At, System.Func<bool> Open) padFocusAside;
     MovieDialog padFocusMovie;      // the dialog of the focused window
     bool padInUse, padFocusResting;
     Vector2I padFocusMouse;
@@ -141,9 +142,15 @@ public partial class HudScene
         if (padFocusAside.Window != null && question == null && !padFocusAside.Open())
         {
             // the page is gone: back to where the mark was, unless the player or a new window has it elsewhere
-            var back = padFocusAside.Window;
+            var (back, at, _) = padFocusAside;
             padFocusAside = default;
-            if (padFocus.Window == null && opened == null && padWindows.Contains(back)) { padFocus.Enter(back, padInUse); return; }
+            if (padFocus.Window == null && opened == null && padWindows.Contains(back))
+            {
+                padFocus.Enter(back, padInUse);
+                // another window that was open meanwhile made it forget the place
+                if (!padFocus.At.Is(at.Kind, at.Index)) padFocus.StandOn(at.Kind, at.Index);
+                return;
+            }
         }
         var now = padFocus.Window;
         if (question != null)
@@ -169,7 +176,7 @@ public partial class HudScene
     internal void PadFocusAside(System.Func<bool> open)
     {
         if (padFocus.Window is not { TakesAll: false } window) return;
-        padFocusAside = (window, open);
+        padFocusAside = (window, padFocus.At, open);
         padFocus.Leave();
         PadInput.Shared.WindowFocus = false;
         SyncPadFocusView();
@@ -177,7 +184,8 @@ public partial class HudScene
 
     IPadWindow LastPadWindow()
     {
-        for (int i = padWindows.Count - 1; i >= 0; i--) if (padWindows[i].EntersByItself) return padWindows[i];
+        // nor does it go to one that lies under a page of the original's
+        for (int i = padWindows.Count - 1; i >= 0; i--) if (padWindows[i].EntersByItself && padWindows[i] != padFocusAside.Window) return padWindows[i];
         return null;
     }
 

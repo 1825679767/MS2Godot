@@ -318,6 +318,12 @@ public partial class PadWindowsDriver : Node
         hud.PadFocusAside(() => open);
         await Seconds(0.5);
         Check(Focus.Window == null && View is not { Visible: true }, "a page over the bag has no mark beside it: " + Where);
+        await Press(Down);
+        Check(await Until(In<SkillWindowHost>), "another window opened over them has the focus: " + Where);
+        await Seconds(0.8);
+        await Press(East);
+        await Seconds(1);
+        Check(Focus.Window == null && View is not { Visible: true }, "closed, it leaves none in the bag under the page: " + Where);
         open = false;
         await Seconds(0.5);
         Check(In<BagWindowHost>() && Focus.At.Is(at.Kind, at.Index), $"the page closed, the mark is back at {at.Kind}.{at.Index}: {Where}");
