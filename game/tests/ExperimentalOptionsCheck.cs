@@ -1154,6 +1154,12 @@ public partial class ExperimentalOptionsDriver : Node
         await NightModeOnMaster("reset", false);
         LimiterOnMaster("reset", true);
         PathTracingStays("reset", false);
+        // the reset took "Original windows" off, and the open dialog's window with it: the steps go on in the original one
+        await Close("reset", o);
+        allOff.Remove("original_inventory");      // on from here, by OpenDialog
+        o = await OpenDialog("after reset");
+        if (o == null) { Done(null); return; }
+        c = o.Host.Movie;
         // the loud sound limiter row: off takes the limiter from Master and stores false, on puts it back last
         await To(o, "master_limiter");
         if (c.IsSelected(Control("master_limiter")) != true) Fail("reset: the loud sound limiter row shows off, want its default on");
@@ -1164,7 +1170,7 @@ public partial class ExperimentalOptionsDriver : Node
         c.SetSelected(Control("master_limiter"), true);
         c.OnCallback("OnSave", System.Array.Empty<object>());
         LimiterOnMaster("limiter on again", true);
-        await Close("reset", o);
+        await Close("after reset", o);
 
         // the login scene's own dialog (simple mode): Graphics with our entries, Sound, Language and Accessibility stay usable
         o = await OpenDialog("simple", scene: GameFlow.SceneIdFor(GameFlow.State.Login));

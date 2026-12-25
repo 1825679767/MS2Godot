@@ -1,0 +1,156 @@
+using System;
+using System.Diagnostics;
+using System.Linq;
+using System.Threading.Tasks;
+using Godot;
+using Ms2.Ui.Hud;
+using Ms2Godot.Ui;
+
+namespace Ms2Godot.Tests;
+
+/// <summary>The part with what happens to the desktop's window while it is open, and what its opening costs.</summary>
+public partial class OptionNativeDriver
+{
+    async Task Mouse(Vector2 at, bool down)
+    {
+        Input.ParseInputEvent(new InputEventMouseMotion { Position = at, GlobalPosition = at, ButtonMask = down ? 0 : MouseButtonMask.Left });
+        Input.ParseInputEvent(new InputEventMouseButton { ButtonIndex = MouseButton.Left, Position = at, GlobalPosition = at, Pressed = down, ButtonMask = down ? MouseButtonMask.Left : 0 });
+        await Frames(2);
+    }
+
+    async Task Press(OptionBox b, double along = .5)
+    {
+        var at = On(b.X + b.Width * along, b.Y + b.Height / 2);
+        await Mouse(at, true);
+        await Mouse(at, false);
+    }
+
+    OptionControl RowOf(string name) => Window?.Rows.FirstOrDefault(c => c.Name == name);
+
+    /// <summary>Opens the page of a row and brings it into the view.</summary>
+    async Task<OptionControl> Reach(string name)
+    {
+        foreach (int n in Numbers())
+        {
+            if (!Host.ShowTab(n) || Window.OnKeys || RowOf(name) is not { } c) continue;
+            Window.Scroll.MoveTo((int)Math.Max(0, c.Y - 200));
+            await Frames(3);
+            return c;
+        }
+        Check(false, name + " is on no page");
+        return null;
+    }
+
+    int PageNow => Host.Movie.Dialog.Tab;
+
+    /// <summary>
+    /// The option "Original windows" pressed and applied in the window itself brings the original one, on the same page, and the other way
+    /// round; closing and opening in one frame leaves one open window; an open list closes with Escape first; a larger text keeps the place;
+    /// ten openings of each window with what they cost.
+    /// </summary>
+    async Task Switching()
+    {
+        await Open();
+        if (await Reach("m_originalInventory") is not { } original) return;
+        int page = PageNow;
+        await Press(Window.BoxOf(original), .05);
+        Check(original.Selected && Window.Form.ApplyEnabled, "a click ticks \"Original windows\"");
+        Check(Window != null && Native, "nothing changes before Apply");
+        await Press(OptionWindow.ApplyBox);
+        await Frames(20);
+        Check(!Native && View.Movie != null && Window == null && Host is { IsClosed: false }, "Apply brings the original window at once");
+        Check(PageNow == page, $"the original window shows page {PageNow}, not {page}");
+        await Shot("original");
+        await Reopened("original");
+        Host.ShowTab(page);
+        await Frames(5);
+        Settings.OriginalInventory = false;
+        View.DrawingChanged();
+        await Frames(20);
+        Check(Window != null && Host is { IsClosed: false }, "without the option the new window is back at once");
+        Check(PageNow == page, $"the new window shows page {PageNow}, not {page}");
+        await Reopened("native");
+
+        // a list that is open: its place, and that Escape takes it first
+        var (name, number) = Window.Form.Groups.SelectMany(g => g.Sheets).Where(s => s.Listed).Select(s => Host.ShowTab(s.Index) && !Window.OnKeys
+            ? (Window.Rows.FirstOrDefault(c => c is { Shown: true, Dimmed: false, Kind: OptionKind.Drop } && c.Items.Count > 1)?.Name, s.Index) : (null, 0)).First(x => x.Item1 != null);
+        Host.ShowTab(number);
+        var drop = await Reach(name);
+        await Press(Window.BoxOf(drop), .3);
+        Check(Window.MenuOpen && Window.MenuOwner == drop, "a click opens the list");
+        var menu = Window.MenuBox;
+        Check(Math.Abs(menu.X - Window.BoxOf(drop).X) < .5 && Math.Abs(menu.Width - Window.BoxOf(drop).Width) < .5, $"the list {menu} stands under its box {Window.BoxOf(drop)}");
+        await Shot("list");
+        Check(View.Escape() && !Window.MenuOpen && Host is { IsClosed: false }, "Escape closes the list and not the window");
+        await Frames(2);
+
+        // the bubble over a slider while it is held
+        string slides = Window.Form.Groups.SelectMany(g => g.Sheets).Where(s => s.Listed).Select(s => Host.ShowTab(s.Index) && !Window.OnKeys
+            ? Window.Rows.FirstOrDefault(c => c is { Shown: true, Dimmed: false, Kind: OptionKind.Slider })?.Name : null).First(x => x != null);
+        var slider = await Reach(slides);
+        float before = slider.Value;
+        var hold = Window.BoxOf(slider);
+        var from = On(hold.X + OptionWindow.ThumbAt(slider) + 11, hold.Y + 10);
+        await Mouse(from, true);
+        var to = On(hold.X + 60, hold.Y + 10);
+        Input.ParseInputEvent(new InputEventMouseMotion { Position = to, GlobalPosition = to, ButtonMask = MouseButtonMask.Left });
+        await Frames(3);
+        Check(Window.Held == slider && slider.Value != before, "a held slider follows the mouse");
+        await Shot("held");
+        await Mouse(to, false);
+        Check(Window.Held == null, "and is let go");
+
+        // larger letters while the window is open
+        var last = await Reach("m_textSize") ?? drop;
+        var (sheet, place, size) = (Window.Page, Window.Scroll.First, Settings.TextSize);
+        Window.Form.SetSelectedIndex("m_textSize", last.Items.Count - 1);
+        if (!Window.Form.ApplyEnabled) Window.Form.SetApplyEnabled(true);
+        Window.Form.Apply();
+        await Frames(20);
+        Check(Settings.TextSize > size, $"the texts are larger after Apply: {Settings.TextSize}, before {size}");
+        Check(Window != null && Window.Page == sheet && Window.Scroll.First == place, "the window keeps its page and place with larger texts");
+        await Shot("larger");
+        Settings.TextSize = size;
+
+        Host.Movie.Close();
+        Check(await Until(() => View.Movie == null, 200), "the dialog closes");
+        foreach (bool movie in new[] { false, true, false, true }) await Cost(movie);
+        Settings.OriginalInventory = false;
+    }
+
+    /// <summary>Close and open in one frame leaves one window that works.</summary>
+    async Task Reopened(string which)
+    {
+        bool native = Window != null;
+        var was = Host.Movie;
+        was.Close();
+        typeof(HudScene).GetMethod("OpenGameOption", Private)!.Invoke(hud, new object[] { 0 });
+        await Frames(90);
+        Check(View.Movie != null && Host is { IsClosed: false } && (Window != null) == native, $"{which}: a window closed and opened in one frame is open");
+        Check(Host.ShowTab(1), $"{which}: its pages open");
+        int views = hud.FindChildren("*", "", true, false).OfType<MovieDialog>().Count(m => !m.IsQueuedForDeletion() && m.Host?.Controller is GameOptionController);
+        Check(views == 1, $"{which}: {views} options windows are there");
+    }
+
+    async Task Cost(bool movie)
+    {
+        Settings.OriginalInventory = movie;
+        var ms = new double[10];
+        var kb = new long[10];
+        for (int i = 0; i < ms.Length; i++)
+        {
+            await Seconds(.2);
+            var watch = Stopwatch.StartNew();
+            long bytes = GC.GetAllocatedBytesForCurrentThread();
+            typeof(HudScene).GetMethod("OpenGameOption", Private)!.Invoke(hud, new object[] { 0 });
+            await ToSignal(RenderingServer.Singleton, RenderingServer.SignalName.FramePostDraw);
+            (ms[i], kb[i]) = (watch.Elapsed.TotalMilliseconds, (GC.GetAllocatedBytesForCurrentThread() - bytes) / 1024);
+            await Frames(20);
+            Host.Movie.Close();
+            Check(await Until(() => View.Movie == null, 300), "the dialog closes");
+        }
+        var again = ms[1..];
+        Array.Sort(again);
+        GD.Print($"   cost {(movie ? "original" : "native")}: {ms[0]:0.0} ms and {kb[0]} KB first, then {again[again.Length / 2]:0.0} ms (at most {again[^1]:0.0}), {kb[^1]} KB, up to the drawn frame");
+    }
+}

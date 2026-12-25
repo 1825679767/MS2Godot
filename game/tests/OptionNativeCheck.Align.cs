@@ -14,7 +14,8 @@ public partial class OptionNativeDriver
     /// <summary>Moves every box that is measured by this many units: a run with it must fail.</summary>
     double plant;
     int measured;
-    const double Tick = 24, TickMiddle = 15;
+    /// <summary>Where the text of a check box stands in its row, and that of a radio button: from, to and the middle.</summary>
+    static readonly (double From, double To, double Middle) CheckText = (5, 25, 15.5), RadioText = (0, 22, 11);
 
     Vector2 On(double x, double y)
     {
@@ -116,14 +117,16 @@ public partial class OptionNativeDriver
             string what = $"{c.Kind} {c.Name} \"{text}\"";
             double lead = c.Kind switch { OptionKind.Check => 28, OptionKind.Radio => 23, OptionKind.Drop => 5, OptionKind.Button => 5, _ => 0 };
             double end = c.Kind switch { OptionKind.Drop => 30, OptionKind.Button => 5, _ => 0 }, rim = c.Kind is OptionKind.Drop or OptionKind.Button ? 5 : 0;
-            // a line or the marks of a slider may stand close over or under a tick's row: its text is as high as the tick
-            var field = new OptionBox(b.X + lead, b.Y + rim, b.Width - lead - end, c.Kind is OptionKind.Check or OptionKind.Radio ? Tick : b.Height - 2 * rim);
+            // a line or the marks of a slider may stand close over or under a tick's row
+            (double From, double To, double Middle)? tick = c.Kind switch { OptionKind.Check => CheckText, OptionKind.Radio => RadioText, _ => null };
+            var (from, to) = tick is { } t ? (t.From, t.To) : (rim, b.Height - rim);
+            var field = new OptionBox(b.X + lead, b.Y + from, b.Width - lead - end, to - from);
             if (field.Width < 8 || Ink(what, field, c.Takes ? 60 : 30) is not { } r) continue;
             Check(r.End.X <= field.Width - .5, FormattableString.Invariant($"{when} {what}: ends at {r.End.X:0.0} of {field.Width:0.0}"));
             if (c.Kind == OptionKind.Button) Near(what + ", across", r.GetCenter().X, field.Width / 2, 1.5);
-            if (c.Kind is OptionKind.Check or OptionKind.Radio)
+            if (tick is { } place)
             {
-                Near(what + ", down", r.GetCenter().Y, TickMiddle, 3.5);
+                Near(what + ", down", r.GetCenter().Y + from, place.Middle, 3);
                 if (ticks.FirstOrDefault(o => o.Kind == c.Kind) is { } first && first.X == c.X) Check(r.Position.X is >= 0 and < 6, FormattableString.Invariant($"{when} {what}: begins {r.Position.X:0.0} after its box"));
             }
         }
