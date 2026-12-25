@@ -1532,6 +1532,25 @@ public class GuildDialogTests
             Is.EqualTo(("7", true, "c3e9|3|2|{2}", true, false, "m1,m2", "x", "", "c3d2|1|{1}|{2}")));
     }
 
+    /// <summary>Streamer mode hides who fought in the rounds of a battle, as it hides the two guilds, and a switch with the page open is seen.</summary>
+    [Test]
+    [GameData]
+    public void StreamerModeHidesWhoFoughtInARound()
+    {
+        var (c, b, _, battles, _) = ChampionPage();
+        bool hidden = false;
+        c.Host.Model.StreamerMode = () => hidden;
+        b.Apply(new GuildMessage((byte)0x4a) { PvpHistory = new[] { Battle(7, 9, "WWLWL", 4_000_000_000 - 90000) } });
+        c.OpenCategoryPage("ChampionShipHistroy");
+        b.Apply(new GuildMessage((byte)0x4a) { PvpHistory = Array.Empty<GuildPvpHistory>() });
+        string Row(string k) => (string)c.Host.Get(battles.Last()[0], k);
+        Assert.That((Row("left1"), Row("right1")), Is.EqualTo(("m1,m2", "x")));
+        hidden = true;
+        c.OnStreamerModeChanged();
+        string[] shown = (Row("left1") + "," + Row("right1")).Split(',');
+        Assert.That(shown, Has.Length.EqualTo(3).And.All.Not.Empty.And.None.EqualTo("m1").And.None.EqualTo("m2").And.None.EqualTo("x"));
+    }
+
     /// <summary>FUN_141974640 / FillPvpSeasonHistoryRow (@0x141974640, @0x141978bb0): a row per finished season, newest first, and the summed result.</summary>
     [Test]
     [GameData]

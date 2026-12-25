@@ -1009,8 +1009,9 @@ public sealed class GuildDialogController : UiController, IMessageBoxListener
         Tell(pvpHistoryPage, "setPrevSeasonResult", ClientFormat.Format(Common(0x3ee), win + lose, win, lose));
     }
 
-    /// <summary>FUN_141977050 (@0x141977050): "id,mark:id,mark" into the marks, an entry not of two parts left out, joined with ",".</summary>
-    public static string MemberMarks(string text)
+    /// <summary>FUN_141977050 (@0x141977050): "id,name:id,name" into the names, an entry not of two parts left out, joined with ",".
+    /// <paramref name="label"/>: the name as it is drawn.</summary>
+    public static string MemberMarks(string text, Func<string, string> label = null)
     {
         var marks = new List<string>();
         foreach (var entry in (text ?? "").Split(':'))
@@ -1018,7 +1019,7 @@ public sealed class GuildDialogController : UiController, IMessageBoxListener
             if (entry.Length < 1) continue;
             var parts = entry.Split(',');
             if (parts.Length != 2) continue;
-            marks.Add(parts[1]);
+            marks.Add(label == null ? parts[1] : label(parts[1]));
         }
         return string.Join(",", marks);
     }
@@ -1073,8 +1074,8 @@ public sealed class GuildDialogController : UiController, IMessageBoxListener
         fields.Add(("isNofight", noFight));
         for (int i = 0; i < 5; i++)
         {
-            fields.Add(("left" + (i + 1), MemberMarks(own ? h.FirstMembers[i] : h.SecondMembers[i])));
-            fields.Add(("right" + (i + 1), MemberMarks(own ? h.SecondMembers[i] : h.FirstMembers[i])));
+            fields.Add(("left" + (i + 1), MemberMarks(own ? h.FirstMembers[i] : h.SecondMembers[i], MemberLabel)));
+            fields.Add(("right" + (i + 1), MemberMarks(own ? h.SecondMembers[i] : h.FirstMembers[i], MemberLabel)));
             fields.Add(("result" + (i + 1), h.RoundResults[i] == (own ? 'W' : 'L')));
         }
         fields.Add(("time", time));
