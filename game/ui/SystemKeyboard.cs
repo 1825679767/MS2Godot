@@ -27,6 +27,12 @@ internal static class SystemKeyboard
     /// <summary>The calls of a test run in their order; null outside of one.</summary>
     public static List<Call> Calls { get; private set; } = testHeight > 0f ? new() : null;
     static bool testUp;
+    static ulong testComes, testGoes;
+
+    /// <summary>A phone's keyboard goes and comes in its own time, in ms: after a hide the stand-in is there for the first of them, a show brings
+    /// it after the second. Zero: at once.</summary>
+    public static (ulong Goes, ulong Comes) TestSlow { get; set; }
+    static bool TestThere => Time.GetTicksMsec() is var now && (testUp ? now >= testComes || now < testGoes : now < testGoes);
 
     /// <summary>A check's stand-in keyboard, <paramref name="height"/> window pixels high; the variable is read before a check starts.</summary>
     public static void Test(Node any, float height)
@@ -52,6 +58,7 @@ internal static class SystemKeyboard
             : DisplayServer.VirtualKeyboardType.Default;
         if (Calls != null)
         {
+            if (!testUp) testComes = Time.GetTicksMsec() + TestSlow.Comes;
             testUp = true;
             Calls.Add(new Call(true, kind, target.Text?.Length ?? 0, target.MaxLength, target.SelectionStart, target.SelectionEnd));
             return;
@@ -63,6 +70,7 @@ internal static class SystemKeyboard
     {
         if (Calls != null)
         {
+            testGoes = TestThere ? Time.GetTicksMsec() + TestSlow.Goes : 0;
             testUp = false;
             Calls.Add(new Call(false, default, 0, 0, 0, 0));
             return;
@@ -71,8 +79,8 @@ internal static class SystemKeyboard
     }
 
     /// <summary>A test's player closes the keyboard itself (its back or done key): the field keeps the focus and the game is not told.</summary>
-    public static void CloseByPlayer() => testUp = false;
+    public static void CloseByPlayer() => (testUp, testGoes) = (false, 0);
 
     /// <summary>How much of the window's lower part the keyboard covers, in window pixels; 0 while it is away.</summary>
-    public static float Height => Path != OskPath.Native ? 0f : Calls != null ? (testUp ? testHeight : 0f) : DisplayServer.VirtualKeyboardGetHeight();
+    public static float Height => Path != OskPath.Native ? 0f : Calls != null ? (TestThere ? testHeight : 0f) : DisplayServer.VirtualKeyboardGetHeight();
 }

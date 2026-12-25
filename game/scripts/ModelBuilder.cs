@@ -1628,6 +1628,17 @@ public sealed class ModelBuilder
         return new Vector4(k, lo, hi, 0f);
     }
 
+    // the dye step is a form of its own (MeshDye.DyeMap): a few placed models have one, the rest pay nothing for it
+    static string DyeDefine(ModelMesh m) => m.DyeMap() != null ? "#define DYE\n" : "";
+
+    /// <summary>The code of the dyed forms, for the shader check (the lamp shadow and culling lines meet no dye line).</summary>
+    internal static IEnumerable<(string Name, string Code)> DyeShaderForms()
+    {
+        foreach (var forms in new[] { "", "#define BLEND\n", "#define BLEND\n#define ADD\n", "#define BLEND\n#define FADE\n", "#define BLEND\n#define ADD\n#define FADE\n" })
+            foreach (var use in new[] { "", "#define CASTER\n", OwnLightsDefine })
+                yield return ($"field dyed {(forms + use).Replace("#define ", "").Replace('\n', ' ')}", FieldVariant(forms + "#define DYE\n" + use, null).Code);
+    }
+
     /// <summary>The field shader for a NiAlphaProperty: opaque, blended, or additive (destination factor ONE), with the mesh's culling.
     /// An unblended alpha property with dest ONE draws opaque here, height fog included, where the client's bAdditive reads
     /// the dest alone (NiStandardMaterial.cpp:692); no Map or Item mesh has one, so no variant.</summary>
@@ -1636,8 +1647,9 @@ public sealed class ModelBuilder
         var cull = CullDefine(m);
         // a shimmer mesh draws the heat shimmer's offset instead of its colour (field_lit SHIMMER, ms2_shimmer.gdshaderinc)
         if (m.Shimmer) return FieldVariant("#define SHIMMER\n", cull);
-        if (!m.AlphaBlendOn) return FieldVariant("", cull);
-        return FieldVariant(((m.AlphaFlags >> 5) & 15) == 0 ? "#define BLEND\n#define ADD\n" : "#define BLEND\n", cull);
+        var dye = DyeDefine(m);
+        if (!m.AlphaBlendOn) return FieldVariant(dye, cull);
+        return FieldVariant((((m.AlphaFlags >> 5) & 15) == 0 ? "#define BLEND\n#define ADD\n" : "#define BLEND\n") + dye, cull);
     }
 
     /// <summary>
@@ -1725,7 +1737,7 @@ public sealed class ModelBuilder
     {
         var fade = MaterialCopy.Of(colour);
         var (add, cull) = FadeForm(m);
-        fade.Shader = FieldVariant(add ? "#define BLEND\n#define ADD\n#define FADE\n" : "#define BLEND\n#define FADE\n", cull);
+        fade.Shader = FieldVariant((add ? "#define BLEND\n#define ADD\n#define FADE\n" : "#define BLEND\n#define FADE\n") + DyeDefine(m), cull);
         fade.SetShaderParameter(ShaderParam.AlphaTest, m.AlphaTests);
         // the mesh's own NiVertexColorProperty is swapped for one with source mode 3 (TransparencyMaterial::FUN_141860140,
         // TransparencyStandardMaterial::vfunc_2); an inherited one is left as it is
@@ -1809,6 +1821,11 @@ public sealed class ModelBuilder
             TrackFieldMaterial(sm);
             sm.SetShaderParameter(ShaderParam.HasTex, tex != null);
             if (tex != null) sm.SetShaderParameter(ShaderParam.BaseTex, tex);
+            if (m.DyeMap() is { } dye)
+            {
+                sm.SetShaderParameter(ShaderParam.CtrlTex, Texture(dye));
+                SetDyeColors(sm, m);
+            }
             var dark = m.Textures.TryGetValue("dark", out var darkName) ? Texture(darkName) : null;
             sm.SetShaderParameter(ShaderParam.HasDark, dark != null);
             if (dark != null) sm.SetShaderParameter(ShaderParam.DarkTex, dark);
@@ -2477,6 +2494,14 @@ public sealed class ModelBuilder
     /// <summary>Whether <paramref name="s"/> is the character shader or one of its blended forms.</summary>
     internal static bool IsCharacterShader(Shader s) => s != null && (s == characterShader || characterShaders.ContainsValue(s));
 
+    // the material's OverrideColor0..2 (the shaders' defaults are the attributes' own: red, green, blue)
+    static void SetDyeColors(ShaderMaterial sm, ModelMesh m)
+    {
+        for (int i = 0; i < 3; i++)
+            if (m.ExtraColors.TryGetValue("OverrideColor" + i, out var c))
+                sm.SetShaderParameter(ShaderParam.Color[i], new Vector3(c[0], c[1], c[2]));
+    }
+
     /// <summary>
     /// Character meshes: shaders/character_lit.gdshader with the NIF's material colours and the shader attributes the
     /// exporter stores as extra data (OverrideColor0..2, FresnelBoost, FresnelExponent, ColorBoost). The dye control map
@@ -2506,9 +2531,7 @@ public sealed class ModelBuilder
         var ctrl = m.Textures.TryGetValue("shader" + ctrlIndex, out var ctrlName) ? Texture(ctrlName) : null;
         sm.SetShaderParameter(ShaderParam.HasCtrl, ctrl != null);
         if (ctrl != null) sm.SetShaderParameter(ShaderParam.CtrlTex, ctrl);
-        for (int i = 0; i < 3; i++)
-            if (m.ExtraColors.TryGetValue("OverrideColor" + i, out var c))
-                sm.SetShaderParameter(ShaderParam.Color[i], new Vector3(c[0], c[1], c[2]));
+        SetDyeColors(sm, m);
         Vector3 V(float[] a, float d) => a == null ? new Vector3(d, d, d) : new Vector3(a[0], a[1], a[2]);
         sm.SetShaderParameter(ShaderParam.MatAmbient, V(m.Ambient, 1f));
         sm.SetShaderParameter(ShaderParam.MatDiffuse, V(m.Diffuse, 1f));

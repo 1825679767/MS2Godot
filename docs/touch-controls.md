@@ -218,7 +218,7 @@ a tablet the grown ones, and a PC gets neither. The option counts from the next 
 Tooltips, hints, item descriptions, guides, mails and what NPCs say name the mouse and the keys: "Double-click to open". While
 the last input was a finger and the large windows are on, such a text is shown with the words for a finger: a long touch for the
 double click and the right button, a tap for the left one, two fingers for the wheel. A key's name behind a button's words
-("Accept (Space)") is left out. After a mouse, a keyboard or a pad the next text has the client's words again; one that is on the
+("Accept (Space)") is left out, and so is the key in front of the words beside an npc or an object ("Space Talk"). After a mouse, a keyboard or a pad the next text has the client's words again; one that is on the
 screen already keeps its words until it is drawn anew.
 
 - The rules are `src/Ms2.Formats/World/TouchWords*.cs`, one list for all languages. The client's data has no text for a finger,

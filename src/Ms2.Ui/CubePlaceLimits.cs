@@ -69,12 +69,27 @@ public sealed class CubePlaceLimits
         return has;
     }
 
-    // the item tests of the modes: FUN_14053f9c0 (type 6 subtype 4), FUN_1408b5620, FUN_1408b5820, FUN_1408b5f70
-    bool IsKind(int mode, int itemId)
+    /// <summary>
+    /// FUN_1410d27c0(<paramref name="account"/>, <paramref name="mode"/>)'s two numbers, for a window that shows them
+    /// (UIUGCHousingPointDialog::vfunc_84, uiugchousingpointdialog.cpp:335-337): only the account's own first plot counts, one walk
+    /// over its columns up to the build height. 0 / 0 without an own plot or without the UGC map table.
+    /// </summary>
+    public static (int Count, int Limit) CountOf(CubeCellMap cubes, UgcMapTable maps, long account, int fieldId, int mapId, bool indoor,
+        Func<int, Items.ItemData> itemOf, Func<int, ObjectData> objectOf, int mode)
     {
-        if (itemId == 0 || from.ItemDataOf?.Invoke(itemId) is not { } data) return false;
+        if (cubes == null || maps == null) return (0, 0);
+        cubes.PlaceCount(account, mapId, indoor, g => maps.GroupOf(fieldId, g), HeightOf, g => HousingPointDialogController.PlaceLimit(mode, g),
+            id => IsKind(mode, id, itemOf, objectOf), out int count, out int limit);
+        return (count, limit);
+    }
+
+    // the item tests of the modes: FUN_14053f9c0 (type 6 subtype 4), FUN_1408b5620, FUN_1408b5820, FUN_1408b5f70
+    bool IsKind(int mode, int itemId) => IsKind(mode, itemId, from.ItemDataOf, from.ObjectDataOf);
+
+    static bool IsKind(int mode, int itemId, Func<int, Items.ItemData> itemOf, Func<int, ObjectData> objectOf)
+    {
+        if (itemId == 0 || itemOf?.Invoke(itemId) is not { } data) return false;
         if (mode == Building) return HouseDemolishDialogController.IsBuilding(data.Type, data.Subtype);
-        return data.InstallObjCode != 0
-            && HousingPointDialogController.PlaceKind(mode, data, from.ObjectDataOf?.Invoke(data.InstallObjCode)?.Cube);
+        return data.InstallObjCode != 0 && HousingPointDialogController.PlaceKind(mode, data, objectOf?.Invoke(data.InstallObjCode)?.Cube);
     }
 }
