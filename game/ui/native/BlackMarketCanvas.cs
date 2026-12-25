@@ -404,7 +404,7 @@ public sealed partial class BlackMarketCanvas : NativeWindowCanvas
         DrawPicture(l, Only(pics, SlotSymbol, SlotGround), SlotAt(row));
         var name = Field(Row, "m_name");
         DrawLow(l, name, g.Name, at);
-        DrawRich(l, Field(Row, "m_period"), Note(win.NoteOf(row)), at, middle: true, shrinks: true);
+        DrawRich(l, Field(Row, "m_period"), Note(win.NoteOf(row)), at, middle: true, shrinks: true, freely: true);
         DrawMiddle(l, Field(Row, "m_level"), g.Level.ToString(CultureInfo.InvariantCulture), at);
         DrawMiddle(l, Field(Row, "m_price_1"), g.UnitPrice, at);
         DrawMiddle(l, Field(Row, "m_price"), g.Price, at);
@@ -412,7 +412,7 @@ public sealed partial class BlackMarketCanvas : NativeWindowCanvas
 
     /// <summary>A text that stands at the lower edge of its field.</summary>
     void DrawLow(DrawLayer l, PictureText t, string html, Vector2 at) =>
-        DrawRich(l, t, html, at + new Vector2(0, MathF.Round(Math.Max(0, t.Rect.Size.Y - 4 - BlockOf(t, html).Height))), shrinks: true);
+        DrawRich(l, t, html, at + new Vector2(0, MathF.Round(Math.Max(0, t.Rect.Size.Y - 4 - BlockOf(t, html).Height))), shrinks: true, freely: true);
 
     string Note(string s) => s.StartsWith('$') ? assets.Str(s) : s;
 
@@ -496,13 +496,13 @@ public sealed partial class BlackMarketCanvas : NativeWindowCanvas
         }
     }
 
-    void Tell(string symbol, string child, MarketText what) => DrawRich(sale, Field(symbol, child), win.Told(what), PageAt, shrinks: true);
+    void Tell(string symbol, string child, MarketText what) => DrawRich(sale, Field(symbol, child), win.Told(what), PageAt, shrinks: true, freely: true);
 
     void DrawCounter()
     {
         DrawLabels(sale, SheetBack(pics), SheetAt);
         DrawPicture(sale, Only(pics, SlotSymbol, SlotGround), SlotAt(SaleSlot));
-        DrawRich(sale, Field(Sheet, "m_name"), win.Sale?.Name ?? Marked(assets.Str("$s_blackmarket_notice_registeritem")), SheetAt, middle: true, shrinks: true);
+        DrawRich(sale, Field(Sheet, "m_name"), win.Sale?.Name ?? Marked(assets.Str("$s_blackmarket_notice_registeritem")), SheetAt, middle: true, shrinks: true, freely: true);
         Number("m_refPrice", win.ReferencePrice.Length > 0 ? Note(win.ReferencePrice) : assets.Str("$s_blackmarket_price_in_shop_unknown"));
         Number("m_totalprice", BlackMarketWindowState.Grouped(win.Total));
         // where the amount is not told in words, the most a sale can cost moves up into their place
@@ -528,7 +528,9 @@ public sealed partial class BlackMarketCanvas : NativeWindowCanvas
         }
         Tell(MesoCounter, "m_currentMeso", MarketText.HeldMesos);
         Tell(MesoCounter, "m_unitPriceTitle", MarketText.MesoPriceTitle);
-        DrawRich(sale, Field(MesoCounter, "m_marketPrice"), win.Told(MarketText.MesoAverage), PageAt, middle: true, shrinks: true);
+        // in one line, so that the sign of its money stays beside the amount
+        var average = Field(MesoCounter, "m_marketPrice");
+        DrawRich(sale, average with { Style = average.Style.Unbroken() }, win.Told(MarketText.MesoAverage), PageAt, middle: true, shrinks: true);
         if (!help)
         {
             DrawLabel(sale, Field(MesoCounter, "m_saleTotalPriceTitle"), assets.Str("$s_mesoMarket_sale_total_price"), PageAt);
@@ -538,7 +540,7 @@ public sealed partial class BlackMarketCanvas : NativeWindowCanvas
         DrawTokens(MesoCounter, "m_afterTaxMerat", CounterSize, 253, 30, true, win.Told(MarketText.MesoProfit), win.Setup.ProfitIcon);
         var fee = Field(MesoCounter, "m_noticeFee");
         string html = win.Told(MarketText.MesoFee);
-        if (help) DrawLow(sale, fee, html, PageAt); else DrawRich(sale, fee, html, PageAt, shrinks: true);
+        if (help) DrawLow(sale, fee, html, PageAt); else DrawRich(sale, fee, html, PageAt, shrinks: true, freely: true);
     }
 
     /// <summary>A box that only tells an amount, with the sign of its money at the end.</summary>

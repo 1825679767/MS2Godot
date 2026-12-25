@@ -93,7 +93,7 @@ public partial class BlackMarketWindowDriver
         });
         if (!Window.Setup.Mesos) return;
         Window.PickGoods(true);
-        await Align("own mesos", d => { Frame(d); Rows(d); d.Label("register", Window.Box(MarketSpot.Register), 12, 90); Typed(d, MarketField.MesoPrice); });
+        await Align("own mesos", d => { Frame(d); Rows(d); d.Label("register", Window.Box(MarketSpot.Register), 12, 90); Typed(d, MarketField.MesoPrice); Told(d); });
         Window.PickTab(false);
         Window.PickMesoSearch();
         await Seconds(0.5);
@@ -124,6 +124,16 @@ public partial class BlackMarketWindowDriver
             var at = d.Ink("title of " + what, (18, box.Y - 6, box.X - 20, BlackMarketWindow.BoxHeight + 13));
             d.Same($"title of {what}, row", at.GetCenter().Y, box.Y + BlackMarketWindow.BoxHeight / 2, 3);
         }
+    }
+
+    /// <summary>What is told above and below the price of mesos: the average in one line, the terms over the width there is.</summary>
+    void Told(Drawn d)
+    {
+        var b = BlackMarketWindow.BoxOf(MarketField.MesoPrice);
+        double high = d.Ink("average price", (b.X, b.Y - 36, b.Width, 34)).Size.Y;
+        Check(high < 25, $"the average price stands in one line: {high:0} high");
+        double wide = d.Ink("terms of a sale", (b.X, b.Y + 110, b.Width, 118)).Size.X;
+        Check(wide > 0.7 * b.Width, $"the terms of a sale use their width: {wide:0} of {b.Width}");
     }
 
     void Typed(Drawn d, MarketField f)
