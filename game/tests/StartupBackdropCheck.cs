@@ -105,7 +105,7 @@ public partial class StartupBackdropCheck : Control
         if (primary.LogoCube != null)
             primary.LogoCube.SetElapsed(2.2);
         warmup = new StartupBackdrop(showProgress: true, continueCubeMotion: true);
-        warmup.ShowProgress("Preparing the graphics for this computer (once)... 4 s\nCompiling the field's graphics: 12 frames so far", indeterminate: true);
+        warmup.ShowProgress(PipelineWarmup.LabelText + " 4 s\nCompiling the field's graphics: 12 frames so far", indeterminate: true);
         warmup.SetTipPacks(packs);
         warmup.Visible = false;
         AddChild(warmup);
@@ -113,6 +113,11 @@ public partial class StartupBackdropCheck : Control
         Check(ReferenceEquals(primary.Cover.Texture, warmup.Cover.Texture), "setup and warmup share the same cover Texture2D instance");
         Check(StartupBackdrop.CoverLoadCount == loadsAfterUiBuild, $"nocube cover texture loaded once (count={StartupBackdrop.CoverLoadCount}, expected {loadsAfterUiBuild})");
         Check(warmup.ProgressBar.Indeterminate, "warmup progress bar is indeterminate");
+        Check(!PipelineWarmup.LabelText.Contains("computer"), "the warm-up's text fits a phone too");
+        warmup.SetProgress(0.3);
+        Check(!warmup.ProgressBar.Indeterminate && warmup.ProgressBar.ShowPercentage && Math.Abs(warmup.ProgressBar.Value - 0.3) < 0.001, "a known part fills the bar");
+        warmup.SetProgress(double.NaN);
+        Check(warmup.ProgressBar.Indeterminate && !warmup.ProgressBar.ShowPercentage, "a step that cannot tell its part leaves the bar running");
         Check(warmup.TipLabel.Visible && !string.IsNullOrEmpty(warmup.TipLabel.Text), "warmup shows tip when packs are present");
         if (DisplayServer.GetName() != "headless")
         {

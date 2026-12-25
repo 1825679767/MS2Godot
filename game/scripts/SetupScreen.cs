@@ -31,7 +31,7 @@ public partial class SetupScreen : Control
     System.Threading.Tasks.Task<Ms2.UiGen.UiGenerator.Result> uiBuild;
     volatile string uiPhase = "Checking the UI code";
     string shownPhase;
-    double uiFrac;
+    double uiFrac = double.NaN;   // NaN: the step cannot tell how much of it is done
 
     public override void _Ready()
     {
@@ -284,12 +284,12 @@ public partial class SetupScreen : Control
             // its machine code, compiled ahead of time for this machine, so no dialog's first open waits for the JIT
             if (UiCode.Built(data))
             {
-                uiPhase = "Compiling the UI code for this machine";
+                progress("Compiling the UI code for this device", double.NaN);
                 double? s = Precompiled.Compile(UiCode.DllPath(data));
                 if (s >= 0) EngineCalls.Print($"UI code precompiled in {s:F1} s");
             }
             // the client tables the UI reads, parsed once per install (after the code: a new code key starts a new folder)
-            uiPhase = "Building the UI tables";
+            progress("Building the UI tables", double.NaN);
             try
             {
                 double s = UiCode.BuildTables(data);
@@ -322,7 +322,7 @@ public partial class SetupScreen : Control
             if (bakePcs)
                 try
                 {
-                    uiPhase = "Baking the player animations";
+                    progress("Baking the player animations", double.NaN);
                     var sw = System.Diagnostics.Stopwatch.StartNew();
                     int n = Net.RemoteBakes.BuildAll(packs, spec);
                     if (n == 0 && Ui.PerfLog.On) EngineCalls.Print($"pc bakes: current, checked in {sw.Elapsed.TotalMilliseconds:F1} ms");
@@ -345,7 +345,7 @@ public partial class SetupScreen : Control
             if (packs != null)
                 try
                 {
-                    uiPhase = "Building the start field's navigation";
+                    progress("Building the start field's navigation", double.NaN);
                     var sw = System.Diagnostics.Stopwatch.StartNew();
                     long b0 = System.GC.GetTotalAllocatedBytes();
                     double s = NavDebug.BuildStart(packs, nif, navDir);

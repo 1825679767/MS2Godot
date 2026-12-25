@@ -26,13 +26,14 @@ public sealed partial class PipelineWarmup : Node
 {
     const string StampPath = "user://pipeline-warmup.txt";
     const string PlayScene = "res://ui/hud.tscn";
-    /// <summary>The field's load is given this long; a load that does not end in it ends the warm-up.</summary>
+    /// <summary>A field load that gets no further for this long ends the warm-up.</summary>
     const double LoadCapMs = 60000;
     /// <summary>A window that does not draw for this long after the load (minimized and left) ends the warm-up without a
     /// stamp: the next start warms up again.</summary>
     const double UndrawnCapMs = 60000;
     const double LabelEveryMs = 500;
-    const string LabelText = "Preparing the graphics for this computer (once)...";
+    internal const string LabelText = "Preparing the graphics for this device (once)...";
+    const string OpeningText = "Opening the game's windows";
     /// <summary>The settle wait's caps: path tracing's first frames compile for over 5 s on a 3060 (the loading screen's
     /// cap), and the warm-up runs once, behind a cover.</summary>
     const int SettleCapFrames = 1800;
@@ -41,16 +42,17 @@ public sealed partial class PipelineWarmup : Node
     const double LeastSaveChunk = 0.000001;   // the setting's range starts here
     const int FlushPipelines = 6;
     const double FlushGapMs = 100;
-    // frames the cover is drawn before the field's scene loads: that load holds the main thread for seconds, and the
-    // frames still queued for the screen at its start (the setup's) would stay up all that time
+    // frames the cover is drawn before the play scene opens: its windows are made in one frame, and the frames still queued
+    // for the screen at its start (the setup's) would stay up all that time. The field then loads in frames of its own
+    // (Field.SetupCover), and the bar shows how much of it is built
     const int CoverFrames = 3;
     const string FlushCode = "#version 450\nlayout(local_size_x = 1) in;\nlayout(constant_id = 0) const uint K = 0u;\n" +
         "layout(set = 0, binding = 0, std430) buffer B { uint v; } b;\nvoid main() { b.v = K; }\n";
 
     readonly string next, key;
     readonly bool tracing;
-    long since, settleSince, undrawnSince, labelAt;
-    double loadMs;
+    long since, movedAt, settleSince, undrawnSince, labelAt;
+    double loadMs, built = -1;
     PipelineWait wait = new(SettleCapFrames, SettleCapMs);
     bool loaded, settled, finished, masterMuted, inputDisabled, lampPass;
     int restarts, coverFrames, firstCompiling = -1;
@@ -123,7 +125,7 @@ public sealed partial class PipelineWarmup : Node
         GetTree().Root.GuiDisableInput = true;
         cover = new CanvasLayer { Layer = 128 };
         backdrop = new StartupBackdrop(showProgress: true, continueCubeMotion: true);
-        backdrop.ShowProgress(LabelText + "\nLoading the field", indeterminate: true);
+        backdrop.ShowProgress(LabelText + "\n" + OpeningText, indeterminate: true);
         if (Settings.Ready)
         {
             Ms2.Formats.Pack.PackSet packs = null;
@@ -139,8 +141,22 @@ public sealed partial class PipelineWarmup : Node
         }
         cover.AddChild(backdrop);
         AddChild(cover);
-        since = System.Diagnostics.Stopwatch.GetTimestamp();
+        since = movedAt = System.Diagnostics.Stopwatch.GetTimestamp();
+        Field.SetupCover = FieldProgress;
         GD.Print("pipeline warm-up: loading the start field" + (tracing ? " (path tracing)" : ""));
+    }
+
+    /// <summary>The part of the field that is built (<see cref="Field.SetupCover"/>).</summary>
+    void FieldProgress(double part)
+    {
+        movedAt = System.Diagnostics.Stopwatch.GetTimestamp();
+        built = part;
+        backdrop.SetProgress(part);
+    }
+
+    public override void _ExitTree()
+    {
+        if (Field.SetupCover == FieldProgress) Field.SetupCover = null;
     }
 
     public override void _Input(InputEvent e) => GetViewport().SetInputAsHandled();
@@ -173,13 +189,16 @@ public sealed partial class PipelineWarmup : Node
                 loaded = true;
                 loadMs = System.Diagnostics.Stopwatch.GetElapsedTime(since).TotalMilliseconds;
                 settleSince = System.Diagnostics.Stopwatch.GetTimestamp();
+                Field.SetupCover = null;
+                backdrop.SetProgress(double.NaN);   // how many pipelines the field needs is known only at the end
+                labelAt = 0;
             }
-            else if (System.Diagnostics.Stopwatch.GetElapsedTime(since).TotalMilliseconds >= LoadCapMs)
+            else if (System.Diagnostics.Stopwatch.GetElapsedTime(movedAt).TotalMilliseconds >= LoadCapMs)
             {
-                GD.PushWarning($"pipeline warm-up: the field's load did not end in {LoadCapMs / 1000:0} s");
-                Finish($"the field's load did not end in {LoadCapMs / 1000:0} s");
+                GD.PushWarning($"pipeline warm-up: the field's load got no further for {LoadCapMs / 1000:0} s");
+                Finish($"the field's load got no further for {LoadCapMs / 1000:0} s");
             }
-            ShowTime(false);
+            ShowTime(loaded);
             return;
         }
         if (!settled)
@@ -238,7 +257,7 @@ public sealed partial class PipelineWarmup : Node
         if (labelAt != 0 && System.Diagnostics.Stopwatch.GetElapsedTime(labelAt).TotalMilliseconds < LabelEveryMs) return;
         labelAt = System.Diagnostics.Stopwatch.GetTimestamp();
         double s = System.Diagnostics.Stopwatch.GetElapsedTime(since).TotalSeconds;
-        backdrop.SetPhase($"{LabelText} {s:0} s\n" + (field ? $"Compiling the field's graphics: {wait.Compiling} frames so far" : "Loading the field"));
+        backdrop.SetPhase($"{LabelText} {s:0} s\n" + (field ? $"Compiling the field's graphics: {wait.Compiling} frames so far" : built >= 0 ? "Loading the field" : OpeningText));
     }
 
     /// <summary>The flush pipelines' shader, used on the render thread only.</summary>
@@ -276,6 +295,7 @@ public sealed partial class PipelineWarmup : Node
     void Finish(string note, bool stamp = true)
     {
         finished = true;
+        Field.SetupCover = null;
         // the lamp-shadow form back to the lamps' own (LampShadows sets it again from the lamps' strength next frame)
         LampShadows.Warm = false;
         ModelBuilder.LampShadowForm = false;
