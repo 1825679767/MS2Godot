@@ -43,7 +43,8 @@ For each key the client takes the first of:
 
 1. the folder's own string tables (`korflash.xml`, `usmsubtitletext.xml`, `stringmovie.xml`) from the data;
 2. this folder's `ms2godot.xml`; for `kr`, when its tables are in Korean, then our own Korean texts of the phone windows
-   (`src/Ms2.Formats/World/OwnKoreanText.cs`);
+   (`src/Ms2.Formats/World/OwnKoreanText.cs`); for the other languages our own texts of the npc shop's phone page and of the
+   menu after a held finger (`src/Ms2.Formats/World/OwnPhoneText.cs`);
 3. the `kr` folder's tables (rows in Korean are skipped outside the `kr` folder), or for `kr` the `en` folder's;
 4. the built-in English text below.
 
@@ -271,7 +272,6 @@ these keys (the KMS data has the Limit Break rows, for example) keeps its own te
 | `$s_ms2godot_skill_add_build` | Skills on a phone: "Add a build", button that adds one more tab of skills |
 | `$s_ms2godot_skill_choose` | Skills on a phone: "Choose a skill", in the empty details |
 | `$s_ms2godot_shop_not_now` | Shop on a phone: "Not possible now.", why a button is grey when the game gives no reason of its own |
-| `$s_ms2godot_shop_locked` | Shop on a phone: "This item is locked.", why a locked item cannot be sold |
 | `$s_ms2godot_shop_wait` | Shop on a phone: "One moment, please.", why the buttons are grey while the server's answer is awaited |
 | `$s_ms2godot_shop_price_changed` | Shop on a phone: "The price has changed. Please look again.", said instead of buying when the price is another one than the one shown |
 | `$s_ms2godot_shop_price` | Shop on a phone: "Price", word left of the price of a chosen product |

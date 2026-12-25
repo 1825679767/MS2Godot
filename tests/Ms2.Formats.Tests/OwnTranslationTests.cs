@@ -73,6 +73,25 @@ public class OwnTranslationTests
         }
     }
 
+    [Test]
+    public void TheShopsPhonePageHasItsTextsInEveryLanguage()
+    {
+        string[] folders = Enumerable.Range(0, 8).Select(GameOptionLocale.StringDirectory).Distinct().Where(f => f != "kr" && f != "en").ToArray();
+        Assert.That(OwnPhoneText.Languages.Keys, Is.EquivalentTo(folders));
+        var english = GameStrings.OwnFlashText.Where(r => r.Key.StartsWith("$s_ms2godot_shop_") || r.Key.StartsWith("$s_ms2godot_touch_")).ToList();
+        static string Places(string s) => string.Join(" ", System.Text.RegularExpressions.Regex.Matches(s, @"\{\d\}").Select(m => m.Value).Order());
+        foreach (var (folder, rows) in OwnPhoneText.Languages)
+        {
+            var map = GameStrings.FillFlashTable(new(), null, new System.Collections.Generic.Dictionary<string, string> { ["$s_ms2godot_shop_price"] = "Price" }, null, ours: rows);
+            foreach (var (key, _) in english) Assert.That(rows.ContainsKey(key), $"{folder}: {key}");
+            foreach (var (key, text) in rows)
+            {
+                Assert.That(map[key], Is.EqualTo(text), "our text comes before any English");
+                Assert.That(Places(text), Is.EqualTo(Places(GameStrings.OwnFlashText[key])), $"{folder}: {key}");
+            }
+        }
+    }
+
     static (System.Collections.Generic.Dictionary<string, string> Rows, System.Collections.Generic.List<string> Warnings) ReadUntrusted(byte[] xml)
     {
         var warnings = new System.Collections.Generic.List<string>();
