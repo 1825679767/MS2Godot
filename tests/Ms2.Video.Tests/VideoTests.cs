@@ -274,15 +274,15 @@ public class VideoTests
     static PackSet Packs()
     {
         var data = DataSets.Dir();
-        if (!File.Exists(Path.Combine(data, "Resource/Movie/Common.m2d"))) Assert.Ignore("no Resource/Movie/Common.m2d under MS2_DATA");
+        if (MovieFiles.ArchivesOf(data).Length == 0) Assert.Ignore("no movie archives under MS2_DATA");
         return new PackSet(data);
     }
 
     static UsmVideo OpenMovie(PackSet packs, string file)
     {
-        var entry = packs.FindByFileName("Resource/Movie/Common", file);
-        if (entry == null) Assert.Ignore($"{file} is not in Resource/Movie/Common");
-        var bytes = packs.Read("Resource/Movie/Common", entry);
+        var (archive, entry) = MovieFiles.Find(packs, file);
+        if (entry == null) Assert.Ignore($"{file} is not in the movie archives");
+        var bytes = packs.Read(archive, entry);
         Assert.That(System.Text.Encoding.ASCII.GetString(bytes, 0, 4), Is.EqualTo("CRID"), "XOR-stored entry read");
         return UsmVideo.Open(bytes);
     }

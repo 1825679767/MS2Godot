@@ -10,8 +10,11 @@ public class QuestTests
     static QuestMapGraph Chain()
     {
         var e = new HashSet<(int, int)> { (1, 2), (2, 1), (2, 3), (3, 2), (3, 4), (4, 3), (2, 5), (5, 2) };
-        return new QuestMapGraph(new[] { 1, 2, 3, 4, 5, 9 }, (a, b) => e.Contains((a, b)));
+        return Graph(new[] { 1, 2, 3, 4, 5, 9 }, e);
     }
+
+    static QuestMapGraph Graph(int[] fields, HashSet<(int From, int To)> portals) =>
+        new(fields, portals.GroupBy(p => p.From).ToDictionary(g => g.Key, g => g.Select(p => p.To).ToList()));
 
     [Test]
     public void MapPathsFollowPortals()
@@ -32,10 +35,10 @@ public class QuestTests
     {
         // 1 -> 2 -> 4 and 1 -> 3 -> 4 are equal in portals; 3 is the slow field, so the walk through 2 wins
         var e = new HashSet<(int, int)> { (1, 3), (3, 1), (3, 4), (4, 3), (1, 2), (2, 1), (2, 4), (4, 2) };
-        var g = new QuestMapGraph(new[] { 1, 2, 3, 4 }, (a, b) => e.Contains((a, b)));
+        var g = Graph(new[] { 1, 2, 3, 4 }, e);
         Assert.That(g.FindMapPath(1, 4).Count, Is.EqualTo(3));
         var e2 = new HashSet<(int, int)> { (1, QuestMapGraph.SlowField), (QuestMapGraph.SlowField, 4), (1, 2), (2, 3), (3, 4) };
-        var g2 = new QuestMapGraph(new[] { 1, 2, 3, 4, QuestMapGraph.SlowField }, (a, b) => e2.Contains((a, b)));
+        var g2 = Graph(new[] { 1, 2, 3, 4, QuestMapGraph.SlowField }, e2);
         Assert.That(g2.FindMapPath(1, 4), Is.EqualTo(new[] { 1, 2, 3, 4 }));    // 3 steps beats 1 + 3 + 3
     }
 
@@ -89,7 +92,7 @@ public class QuestTests
             var e = new HashSet<(int, int)>();
             for (int c = 0; c < 70 * (seed % 3 + 1); c++) e.Add((fields[rnd.Next(70)], fields[rnd.Next(70)]));
             bool Portal(int a, int b) => e.Contains((a, b));
-            var g = new QuestMapGraph(fields, Portal);
+            var g = Graph(fields, e);
             var reference = Reference(fields, Portal);
             foreach (int a in fields)
                 foreach (int b in fields)
@@ -204,11 +207,16 @@ public class QuestTests
         int far = meta.PortalFields.Select(f => g.FindMapPath(2000001, f)?.Count ?? 0).Max();
         TestContext.Out.WriteLine($"longest path from Tria: {far} fields");
         Assert.That(far, Is.GreaterThan(2));
-        // the list-built graph is the pairwise-built one: every path from a spread of starts
-        var pairwise = new QuestMapGraph(meta.PortalFields, (a, b) => meta.PortalTargets.TryGetValue(a, out var l) && l.Contains(b));
-        for (int i = 0; i < meta.PortalFields.Count; i += 7)
-            foreach (int b in meta.PortalFields)
-                Assert.That(g.FindMapPath(meta.PortalFields[i], b), Is.EqualTo(pairwise.FindMapPath(meta.PortalFields[i], b)));
+        // the client's own loop over the whole data: every path from a spread of starts
+        var fields = meta.PortalFields.ToArray();
+        var reference = Reference(fields, (a, b) => meta.PortalTargets.TryGetValue(a, out var l) && l.Contains(b));
+        var clock = System.Diagnostics.Stopwatch.StartNew();
+        var fresh = QuestMapGraph.From(meta);
+        foreach (int b in fields) fresh.FindMapPath(2000001, b);
+        TestContext.Out.WriteLine($"the graph and every path from one field: {clock.Elapsed.TotalMilliseconds:0.0} ms");
+        for (int i = 0; i < fields.Length; i += 7)
+            foreach (int b in fields)
+                Assert.That(g.FindMapPath(fields[i], b), Is.EqualTo(reference(fields[i], b)));
         var s = QuestStrings.Load(packs);
         Assert.That(s.DistanceM, Does.Contain("{0}"));
     }

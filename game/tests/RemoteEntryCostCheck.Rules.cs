@@ -16,8 +16,7 @@ namespace Ms2Godot.Tests;
 /// <item>what the workers read draws the same as what the main thread reads (every mesh, its vertices, textures, colours);</item>
 /// <item>players ready together are dressed over the frames in the order they came, one a frame when the time is spent,
 /// with their own packets after them; all at once behind a loading cover;</item>
-/// <item>one who leaves, or is named by a packet, while put off is not shown, or shown at once;</item>
-/// <item>the forward read of the item rows keeps what their document gives.</item>
+/// <item>one who leaves, or is named by a packet, while put off is not shown, or shown at once.</item>
 /// </list>
 /// </summary>
 public partial class RemoteEntryCostCheck
@@ -26,14 +25,6 @@ public partial class RemoteEntryCostCheck
     {
         layer.PetAdded = _ => { };
         for (int i = 0; i < 5; i++) await Frame();
-        int kept = 0;
-        foreach (int prefix in Enumerable.Range(100, 100))
-        {
-            var (same, n) = EquipApplier.RowsAsDocument(packs, prefix);
-            kept += n;
-            Check(same, $"itemdata/{prefix}: the forward read keeps other rows than the document");
-        }
-        Check(packs.Exists("Xml", "itemdata/113.xml") == kept > 0, $"{kept} item row values kept");
         Check(rides.Count > 0, "no riding row for the riders");
 
         // the bodies stay on their skeletons: when a player takes the baked route is not what this compares

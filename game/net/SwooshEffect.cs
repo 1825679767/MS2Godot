@@ -470,7 +470,7 @@ uniform bool detail_alpha = false;
             if (!ReferenceEquals(t.Sk, sk))
             {
                 sk = t.Sk;
-                BakedPlayer.Pose(sk);   // a baked npc's skeleton is posed only when read
+                BakedPlayer.Pose(sk);   // the skeleton of a body drawn without one is posed only when read
                 skWorld = sk.GlobalTransform;
             }
             at = skWorld * t.Sk.GetBoneGlobalPose(t.Bone).Origin;

@@ -1657,7 +1657,7 @@ public class GameOptionTests
             x.Opt.StatusOption.DisplayHideOtherPet = true;
         });
         var c = host.Movie;
-        bool kr = UiDataRows.IsKr(packs);
+        bool kr = !UiDataRows.IsNa(packs);
         Assert.That(c.IsSelected("m_displayHideMyPet"), Is.True);
         Assert.That(c.IsSelected("m_displayHideOtherPet"), kr ? Is.Null : Is.True);
         Assert.That(host.Dialog.IsNoPageChanged(), Is.True, "reading the controls back leaves the page unchanged");

@@ -28,6 +28,7 @@ character_window	-	SEED_UIGEN=1 XDG_DATA_HOME=@TMP@/xdg	--options-file @OPTS@ --
 enchant_window	-		--options-file @OPTS@ --window-ui=native ;; --options-file @OPTS@ --window-ui=classic	420
 quest_window	-		--options-file @OPTS@ ;; --options-file @OPTS@ --part align,texts,life	420
 community_window	-		--options-file @OPTS@ ;; --options-file @OPTS@ --part align,texts,reopen ;; --options-file @OPTS@ --part sounds	600
+guild_window	-		--options-file @OPTS@ --size 1280x720 --part align ;; --options-file @OPTS@ --size 1920x1080 --part house ;; --options-file @OPTS@ ;; --options-file @OPTS@ --window-ui=native --text 150 --old-guilds	900
 mail_window	-		--options-file @OPTS@ --window-ui=native ;; --options-file @OPTS@ --window-ui=native --text 150	420
 trade_window	-		--options-file @OPTS@ --window-ui=native ;; --options-file @OPTS@ --window-ui=native --text 150	300
 party_search_window	-		--options-file @OPTS@ --window-ui=native ;; --options-file @OPTS@ --window-ui=native --text 150	300
@@ -110,6 +111,7 @@ phone_enchant	-	MS2_TOUCH_DPI=512 MS2_TOUCH_SAFE=145,0,0,0	--phone --size 3120x1
 phone_quests	-	MS2_TOUCH_DPI=512 MS2_TOUCH_SAFE=145,0,0,0	--size 3120x1440 --shot-dir @TMP@ ;; --size 3120x1440 --text 150 --shot-dir @TMP@	600
 option_native	bare>=3200x1500	SEED_UIGEN=1 XDG_DATA_HOME=@TMP@/xdg@RUN@ MS2_TOUCH_DPI=512 MS2_TOUCH_SAFE=145,0,0,0	--options-file @OPTS@ --part pages,align,window --text 100,150 --size 1920x1080 --shot-dir @TMP@ ;; --options-file @OPTS@ --part phone --text 100,150 --size 3120x1440 --shot-dir @TMP@ ;; --options-file @OPTS@ --language de --part align --window-ui=native --size 1920x1080	900
 phone_friends	-	MS2_TOUCH_DPI=512 MS2_TOUCH_SAFE=145,0,0,0	--size 3120x1440 --part 1 --shot-dir @TMP@ ;; --size 3120x1440 --part 2 --shot-dir @TMP@ ;; --size 3120x1440 --part 3 --shot-dir @TMP@ ;; --size 3120x1440 --part 4 --shot-dir @TMP@ ;; --size 3120x1440 --text 150 --part 1 --shot-dir @TMP@	600
+phone_guild	-	MS2_TOUCH_DPI=512 MS2_TOUCH_SAFE=145,0,0,0	--size 3120x1440 --part 1 --shot-dir @TMP@ ;; --size 3120x1440 --part 2 --shot-dir @TMP@ ;; --size 3120x1440 --part 3 --shot-dir @TMP@ ;; --size 3120x1440 --part 4 --shot-dir @TMP@ ;; --size 3120x1440 --part 5 --shot-dir @TMP@ ;; --size 3120x1440 --part 6 --shot-dir @TMP@ ;; --size 3120x1440 --text 150 --part 1 --shot-dir @TMP@	900
 phone_map	-	MS2_TOUCH_DPI=512 MS2_TOUCH_SAFE=145,0,0,0	--size 3120x1440 --shot-dir @TMP@ ;; --size 3120x1440 --text 150 --shot-dir @TMP@	600
 phone_mail	-	MS2_TOUCH_DPI=512 MS2_TOUCH_SAFE=145,0,0,0	--size 3120x1440 --shot-dir @TMP@ ;; --size 3120x1440 --text 150 --shot-dir @TMP@	600
 phone_menu	-	MS2_TOUCH_DPI=512 MS2_TOUCH_SAFE=145,0,0,0	--size 3120x1440 --shot-dir @TMP@ ;; --size 3120x1440 --text 150 --shot-dir @TMP@	600

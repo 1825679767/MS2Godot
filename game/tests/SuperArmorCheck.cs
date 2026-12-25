@@ -103,7 +103,7 @@ public partial class SuperArmorCheck : Node3D
         if (fails.Count == 0) OwnPlayer(push, breaker, armored, plain);
         if (fails.Count == 0) Remotes(push);
         head = $"push {push.Skill}, break {breaker.Skill}";
-        if (fails.Count == 0) _ = Npcs(tables);
+        if (fails.Count == 0) _ = Guarded(tables);
         else Done();
     }
 
@@ -131,6 +131,13 @@ public partial class SuperArmorCheck : Node3D
         var e = map[obj];
         // -2: the entry keeps no such handle (a build without the effect)
         return e == null ? -1 : e.GetType().GetField("SuperArmor") is { } f ? (int)f.GetValue(e) : -2;
+    }
+
+    /// <summary>A throw fails the check: a task nobody waits for keeps it to itself, and the scene never ended.</summary>
+    async System.Threading.Tasks.Task Guarded(Ms2.Ui.GameTables tables)
+    {
+        try { await Npcs(tables); }
+        catch (System.Exception e) { fails.Add(e.ToString()); Done(); }
     }
 
     async System.Threading.Tasks.Task Npcs(Ms2.Ui.GameTables tables)
@@ -164,7 +171,6 @@ public partial class SuperArmorCheck : Node3D
         if (fails.Count != 0) { Done(); return; }
         // the casts' motions: one motion of the npc's own sequence each, under the real skill ids, whose rows give the armor
         var motions = new Ms2.Formats.World.SkillTable();
-        var rowsOf = (Dictionary<int, List<Ms2.Formats.World.SkillLevelRow>>)typeof(Ms2.Formats.World.SkillTable).GetField("skills", Private).GetValue(motions);
         Ms2.Formats.World.SkillLevelRow Row(string seq)
         {
             var r = new Ms2.Formats.World.SkillLevelRow { Level = 1 };
@@ -175,8 +181,8 @@ public partial class SuperArmorCheck : Node3D
             new SkillUse(uid, 0, o, skill, 1, 0, default, new System.Numerics.Vector3(1, 0, 0), default, 1f, false, false, 0, null)));
         typeof(RemoteLayer).GetField("skillMotions", Private).SetValue(layer, motions);
 
-        rowsOf[ArmoredSkill] = new() { Row(mob.Seq) };
-        rowsOf[PlainSkill] = new() { Row(mob.Seq) };
+        motions.Put(ArmoredSkill, Row(mob.Seq));
+        motions.Put(PlainSkill, Row(mob.Seq));
         Cast(mob.Obj, 801, ArmoredSkill);
         await Frame();
         int h = NpcArmorHandle(mob.Obj);
@@ -195,7 +201,7 @@ public partial class SuperArmorCheck : Node3D
         int h2 = NpcArmorHandle(mob.Obj);
         Check(h2 > 0 && kept.Contains(h2), $"npc {mob.Id}'s armored cast after a plain one keeps no effect (handle {h2})");
 
-        rowsOf[ArmoredSkill] = new() { Row(boss.Seq) };
+        motions.Put(ArmoredSkill, Row(boss.Seq));
         Cast(boss.Obj, 804, ArmoredSkill);
         await Frame();
         Check(npcs.StateOf(boss.Obj) == 0x10 && NpcArmorHandle(boss.Obj) is 0 or -2,

@@ -545,6 +545,9 @@ public sealed class PhoneMeasure
         // a row of slots that is not full ends where its last slot does
         bool open = solid.All(s => s.Part.Kind == PhoneKind.Slot) && left <= m.Gap + 1;
         bool middle = Math.Abs(left - (a.Box.Right - first.Box.Right)) <= 1;     // one button in the middle of the window
+        // the buttons at the end of a heading
+        if (right == m.Gap && solid.All(s => s.Box.Y == solid[0].Box.Y) && parts.Any(s => s.Part.Kind == PhoneKind.Text && s.Box.X < solid.Min(b => b.Box.X)
+            && s.Box.Y < solid[0].Box.Bottom && s.Box.Bottom > solid[0].Box.Y)) return;
         if (right == m.Gap && solid.All(s => s.Box.Right == a.Box.Right - m.Gap)) return;       // the button at the end of a heading, and those at the ends of the lines
         // words left of the buttons at the foot: they end the line there
         if (right == m.Gap && left > right && parts.Any(s => s.Part.Kind == PhoneKind.Text && s.Box.Right <= a.Box.X + left && s.Box.Y < solid[0].Box.Bottom && s.Box.Bottom > solid[0].Box.Y)) return;
@@ -613,9 +616,18 @@ public sealed class PhoneMeasure
         if (areas[^1].Box.Right != all.Right) Fault(areas[^1], "area", $"ends at {areas[^1].Box.Right}, the window at {all.Right}");
     }
 
-    /// <summary>Whether the part is one of several that fill the width over an area, or from one of its tabs or fields on, a gap between each two.</summary>
-    bool Shares(PhoneArea below, PhoneRect part) =>
+    /// <summary>Whether the part is one of several that fill the width over an area, or from one of its tabs or fields on, a gap between each two;
+    /// or of several as wide as each other that end where an area does, between the title and the close button.</summary>
+    bool Shares(PhoneArea below, PhoneRect part) => Row(below.Box.Right, part) ||
         Shares(below.Box, below.Box.X, part) || below.Parts.Any(p => p.Kind is PhoneKind.Tab or PhoneKind.Field && Shares(below.Box, p.Box.X, part));
+
+    bool Row(int right, PhoneRect part)
+    {
+        var row = window.Bar.Parts.Where(p => p.Kind == PhoneKind.Button && p.Name != "close" && p.Look != PhoneLook.None && p.Box.Right <= right).Select(p => p.Box).OrderBy(b => b.X).ToArray();
+        if (row.Length < 3 || row[^1].Right != right || !row.Contains(part)) return false;
+        for (int i = 1; i < row.Length; i++) if (row[i].X - row[i - 1].Right != m.Gap || Math.Abs(row[i].W - row[0].W) > 1) return false;
+        return true;
+    }
 
     bool Shares(PhoneRect area, int x, PhoneRect part)
     {

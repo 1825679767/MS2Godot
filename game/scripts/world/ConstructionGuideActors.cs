@@ -135,6 +135,7 @@ public sealed class ConstructionGuideActors
         }
         e.Seen = true;
         e.OwnerObjectId = ownerObjectId;
+        if (e.Actor.Root.Visible == g.Hidden) e.Actor.Root.Visible = !g.Hidden;
         if (g.Drawn != e.At || g.Direction.Z != e.Yaw)
         {
             e.At = g.Drawn;

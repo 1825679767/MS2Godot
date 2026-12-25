@@ -1,7 +1,6 @@
-using System.Buffers.Binary;
+using System.Buffers.Text;
 using System.Runtime.CompilerServices;
 using System.Text;
-using Ms2.Formats.Cache;
 
 namespace Ms2.Formats.Pack;
 
@@ -9,14 +8,12 @@ namespace Ms2.Formats.Pack;
 /// The asset-web catalog (Resource/asset-web-metadata.m2d, N-Triples): resolves the <c>urn:llid:&lt;id&gt;</c> asset ids
 /// used by flat models (NifAsset, ...) to an archive and entry, e.g. "/Model/Map/Tria/Cube/x.nif" ->
 /// ("Resource/Model/Map", "tria/cube/x.nif").
-/// The two files (llid.nt, relpath.nt: about 30 MB of text, 83k llids in the KMS data) are read and parsed only to build
-/// the catalog's per-install file (<see cref="CacheStore"/>, keyed by the archive's .m2h and .m2d hashes): a session reads
-/// that file, the llids it resolves sorted for a binary search, and builds no table of its own.
+/// The two files (llid.nt, relpath.nt: about 30 MB of text, 83k llids in the KMS data) are read once a session, their lines
+/// taken straight from the bytes; only the paths are kept.
 /// </summary>
 public sealed class AssetIndex
 {
     public const string Archive = "Resource/asset-web-metadata";
-    const string Piece = "asset-web";
 
     // The catalog is the same for every field of a pack set, so it is read once per pack set. The pack set holds the
     // cache, so it never outlives the pack set; the index itself holds no reference to it.
@@ -32,190 +29,126 @@ public sealed class AssetIndex
 
     public AssetIndex(PackSet packs)
     {
-        var store = CacheStore.Of?.Invoke(packs);
-        var config = store == null ? null : Config(packs);
-        if (config == null) { table = Parse(packs); return; }
-        table = store.Get(Piece, config, Build, () => Parse(packs), t => t.Body, Table.Read, Table.Diff, out var outcome, onlyConfig: true);
-        CacheStore.Logged?.Invoke(outcome);
-    }
-
-    internal AssetIndex(Table t) => table = t;
-
-    /// <summary>Writes the catalog's file when it is not there (the setup step); true when it was built.</summary>
-    public static bool BuildCache(PackSet packs, CacheStore store)
-    {
-        var config = Config(packs);
-        return config != null && store.Ensure(Piece, config, Build, () => Parse(packs), t => t.Body, onlyConfig: true);
-    }
-
-    /// <summary>The archive's .m2h and .m2d hashes, or null when either can't be hashed (the catalog is then parsed).</summary>
-    static string Config(PackSet packs)
-    {
-        if (CacheStore.HashOf == null) return null;
-        try
-        {
-            var m2d = Path.Combine(packs.DataDir, Archive + ".m2d");
-            return CacheStore.HashOf(Path.ChangeExtension(m2d, ".m2h")) + "," + CacheStore.HashOf(m2d);
-        }
-        catch (IOException) { return null; }
-    }
-
-    static string Build => CacheStore.Build(typeof(AssetIndex).Assembly);
-
-    static Table Parse(PackSet packs)
-    {
-        // each file fills its own dictionary, so the two parse side by side; first entry wins within a file
-        var uuidToRelpath = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
-        var llidToUuid = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
-        var relpath = System.Threading.Tasks.Task.Run(() => Load(packs.Read(Archive, "relpath.nt"), (u, v) => uuidToRelpath.TryAdd(u, v)));
-        Load(packs.Read(Archive, "llid.nt"), (u, v) => llidToUuid.TryAdd(v, u));
-        relpath.GetAwaiter().GetResult();
-        return Table.From(llidToUuid, uuidToRelpath);
+        // each file fills its own table, so the two are read side by side
+        var paths = System.Threading.Tasks.Task.Run(() => PathsOf(packs.Read(Archive, "relpath.nt")));
+        var uuids = UuidsOf(packs.Read(Archive, "llid.nt"));
+        table = new Table(uuids, paths.GetAwaiter().GetResult());
     }
 
     /// <summary>The catalog of the two files' bytes (tests).</summary>
-    internal static Table Parse(byte[] llidNt, byte[] relpathNt)
+    internal AssetIndex(byte[] llidNt, byte[] relpathNt) => table = new Table(UuidsOf(llidNt), PathsOf(relpathNt));
+
+    /// <summary>How many llids resolve.</summary>
+    internal int Count => table.Count;
+
+    /// <summary>An id of the catalog: its 16 bytes in the 36-character GUID form (so case does not matter), else its text
+    /// (no id of the KMS or GMS2 data).</summary>
+    readonly record struct Id(Guid Guid, string Other)
     {
-        var uuidToRelpath = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
-        var llidToUuid = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
-        Load(relpathNt, (u, v) => uuidToRelpath.TryAdd(u, v));
-        Load(llidNt, (u, v) => llidToUuid.TryAdd(v, u));
-        return Table.From(llidToUuid, uuidToRelpath);
+        public static Id Of(ReadOnlySpan<byte> text) =>
+            text.Length == 36 && Utf8Parser.TryParse(text, out Guid g, out int used, 'D') && used == 36 ? new(g, null) : new(default, Encoding.UTF8.GetString(text).ToUpperInvariant());
+
+        public static Id Of(string text) =>
+            text.Length == 36 && Guid.TryParseExact(text, "D", out var g) ? new(g, null) : new(default, text.ToUpperInvariant());
     }
 
-    /// <summary>
-    /// The llids that resolve, each with its relpath (an llid whose uuid has no relpath resolves to nothing, so it is left
-    /// out). Body: the count of GUID llids, their 16-byte keys in byte order, one more offset than keys into the UTF-8 paths,
-    /// the paths; then the other llids (not in the 36-character GUID form; none in the KMS or GMS2 data) as length-prefixed
-    /// pairs. An llid in the GUID form is looked up by its bytes, so case does not matter, as with the parse's
-    /// OrdinalIgnoreCase keys.
-    /// </summary>
-    internal sealed class Table
+    /// <summary>The paths of relpath.nt, one after the other, and each uuid's place in them.</summary>
+    sealed record Paths(Dictionary<Id, (int At, int Length)> Rows, byte[] Text);
+
+    static Paths PathsOf(byte[] relpathNt)
     {
-        public byte[] Body { get; private init; }
-        int count, keysAt, offsAt, pathsAt;
-        Dictionary<string, string> others;
-
-        public int Count => count + others.Count;
-
-        public static Table From(Dictionary<string, string> llidToUuid, Dictionary<string, string> uuidToRelpath)
+        var rows = new Dictionary<Id, (int, int)>(relpathNt.Length / 180);
+        var text = new byte[relpathNt.Length / 2];
+        int used = 0;
+        foreach (var line in new Lines(relpathNt))
         {
-            var guids = new List<(Guid key, byte[] path)>();
-            var rest = new List<(string llid, string path)>();
-            foreach (var (llid, uuid) in llidToUuid)
+            if (!rows.TryAdd(Id.Of(line.Uuid), (used, line.Value.Length))) continue;    // the first path of a uuid stays
+            if (used + line.Value.Length > text.Length) Array.Resize(ref text, Math.Max(text.Length * 2, used + line.Value.Length));
+            line.Value.CopyTo(text.AsSpan(used));
+            used += line.Value.Length;
+        }
+        Array.Resize(ref text, used);
+        return new(rows, text);
+    }
+
+    static Dictionary<Id, Id> UuidsOf(byte[] llidNt)
+    {
+        var uuids = new Dictionary<Id, Id>(llidNt.Length / 180);
+        foreach (var line in new Lines(llidNt)) uuids.TryAdd(Id.Of(line.Value), Id.Of(line.Uuid));   // the first uuid of an llid stays
+        return uuids;
+    }
+
+    /// <summary>The llids that resolve, each with its path (an llid whose uuid has no path resolves to nothing, so it is left out).</summary>
+    sealed class Table
+    {
+        readonly Dictionary<Id, (int At, int Length)> rows;
+        readonly byte[] text;
+
+        public Table(Dictionary<Id, Id> uuids, Paths paths)
+        {
+            text = paths.Text;
+            rows = new(Math.Min(uuids.Count, paths.Rows.Count));
+            foreach (var (llid, uuid) in uuids)
+                if (paths.Rows.TryGetValue(uuid, out var at)) rows.Add(llid, at);
+        }
+
+        public int Count => rows.Count;
+
+        public string Find(string llid) => rows.TryGetValue(Id.Of(llid), out var r) ? Encoding.UTF8.GetString(text, r.At, r.Length) : null;
+    }
+
+    /// <summary>The lines of a file that name an id: "&lt;urn:uuid:ID&gt; &lt;.../llid|relpath&gt; "value" ...": the id, then a predicate ending in
+    /// /llid or /relpath, then the value. Other lines are passed over.</summary>
+    internal ref struct Lines(ReadOnlySpan<byte> file)
+    {
+        ReadOnlySpan<byte> rest = file;
+
+        public ReadOnlySpan<byte> Uuid { get; private set; }
+        public ReadOnlySpan<byte> Value { get; private set; }
+        public readonly Lines Current => this;
+        public readonly Lines GetEnumerator() => this;
+
+        public bool MoveNext()
+        {
+            while (rest.Length > 0)
             {
-                if (!uuidToRelpath.TryGetValue(uuid, out var path)) continue;
-                if (GuidForm(llid, out var g)) guids.Add((g, Encoding.UTF8.GetBytes(path)));
-                else rest.Add((llid, path));
+                int end = rest.IndexOfAny((byte)'\n', (byte)'\r');
+                var line = end < 0 ? rest : rest[..end];
+                rest = end < 0 ? default : rest[(end + 1)..];
+                if (Parse(line)) return true;
             }
-            var keys = new byte[guids.Count][];
-            for (int i = 0; i < keys.Length; i++) keys[i] = guids[i].key.ToByteArray();
-            var order = Enumerable.Range(0, keys.Length).ToArray();
-            Array.Sort(order, (a, b) => keys[a].AsSpan().SequenceCompareTo(keys[b]));
-            using var ms = new MemoryStream();
-            using var w = new BinaryWriter(ms, Encoding.UTF8);
-            w.Write(order.Length);
-            foreach (var i in order) w.Write(keys[i]);
-            int off = 0;
-            foreach (var i in order) { w.Write(off); off += guids[i].path.Length; }
-            w.Write(off);
-            foreach (var i in order) w.Write(guids[i].path);
-            w.Write(rest.Count);
-            foreach (var (llid, path) in rest.OrderBy(x => x.llid, StringComparer.Ordinal)) { w.Write(llid); w.Write(path); }
-            w.Flush();
-            return Read(ms.ToArray());
+            return false;
         }
 
-        public static Table Read(byte[] body)
+        bool Parse(ReadOnlySpan<byte> l)
         {
-            var t = new Table { Body = body };
-            int n = BinaryPrimitives.ReadInt32LittleEndian(body);
-            if (n < 0 || 4L + 16L * n + 4L * (n + 1) > body.Length) throw new InvalidDataException("asset-web: bad count");
-            t.count = n;
-            t.keysAt = 4;
-            t.offsAt = t.keysAt + 16 * n;
-            t.pathsAt = t.offsAt + 4 * (n + 1);
-            int end = t.pathsAt + t.Off(n);
-            if (end > body.Length || end < t.pathsAt) throw new InvalidDataException("asset-web: bad paths");
-            using var r = new BinaryReader(new MemoryStream(body, end, body.Length - end), Encoding.UTF8);
-            int m = r.ReadInt32();
-            t.others = new Dictionary<string, string>(m, StringComparer.OrdinalIgnoreCase);
-            for (int i = 0; i < m; i++) t.others.TryAdd(r.ReadString(), r.ReadString());
-            return t;
+            var head = "<urn:uuid:"u8;
+            if (!l.StartsWith(head)) return false;
+            l = l[head.Length..];
+            int i = 0;
+            while (i < l.Length && (char.IsAsciiHexDigit((char)l[i]) || l[i] == '-')) i++;
+            if (i == 0 || i >= l.Length || l[i] != '>') return false;
+            var uuid = l[..i];
+            if (!Next(ref l, i + 1, (byte)'<')) return false;
+            int close = l.IndexOf((byte)'>');
+            if (close < 0 || !(l[..close].EndsWith("/llid"u8) || l[..close].EndsWith("/relpath"u8))) return false;
+            if (!Next(ref l, close + 1, (byte)'"')) return false;
+            int quote = l.IndexOf((byte)'"');
+            if (quote < 0) return false;
+            Uuid = uuid;
+            Value = l[..quote];
+            return true;
         }
 
-        /// <summary>The 36-character GUID form exactly (Guid parsing alone would also take the id with spaces around it).</summary>
-        static bool GuidForm(string llid, out Guid g)
+        /// <summary>Past the white space at <paramref name="at"/> (at least one) and the <paramref name="open"/> after it.</summary>
+        static bool Next(ref ReadOnlySpan<byte> l, int at, byte open)
         {
-            g = default;
-            return llid.Length == 36 && Guid.TryParseExact(llid, "D", out g);
+            int i = at;
+            while (i < l.Length && (l[i] == ' ' || l[i] is >= 9 and <= 13)) i++;
+            if (i == at || i >= l.Length || l[i] != open) return false;
+            l = l[(i + 1)..];
+            return true;
         }
-
-        int Off(int i) => BinaryPrimitives.ReadInt32LittleEndian(Body.AsSpan(offsAt + 4 * i));
-
-        public string Find(string llid)
-        {
-            if (!GuidForm(llid, out var g)) return others.TryGetValue(llid, out var p) ? p : null;
-            Span<byte> key = stackalloc byte[16];
-            g.TryWriteBytes(key);
-            int lo = 0, hi = count - 1;
-            while (lo <= hi)
-            {
-                int mid = (lo + hi) >>> 1;
-                int c = Body.AsSpan(keysAt + 16 * mid, 16).SequenceCompareTo(key);
-                if (c == 0) { int a = Off(mid); return Encoding.UTF8.GetString(Body, pathsAt + a, Off(mid + 1) - a); }
-                if (c < 0) lo = mid + 1; else hi = mid - 1;
-            }
-            return null;
-        }
-
-        /// <summary>The first difference of two catalogs, or null (the check mode).</summary>
-        public static string Diff(Table a, Table b) =>
-            a.Body.AsSpan().SequenceEqual(b.Body) ? null : $"asset-web: {a.Count} llids vs {b.Count}, bodies differ";
-    }
-
-    // One line is "<urn:uuid:ID> <.../llid|relpath> "value" ..." : the id, then a predicate ending in /llid or /relpath, then the value.
-    internal static void Load(byte[] data, Action<string, string> add)
-    {
-        var text = Encoding.UTF8.GetString(data);
-        int pos = 0;
-        while (pos < text.Length)
-        {
-            int end = text.IndexOfAny(LineEnds, pos);
-            if (end < 0) end = text.Length;
-            if (ParseLine(text.AsSpan(pos, end - pos), out var id, out var value)) add(id, value);
-            pos = end + 1;
-        }
-    }
-
-    static readonly char[] LineEnds = { '\n', '\r' };
-
-    static bool ParseLine(ReadOnlySpan<char> l, out string id, out string value)
-    {
-        id = value = null;
-        const string head = "<urn:uuid:";
-        if (!l.StartsWith(head)) return false;
-        int i = head.Length, s = i;
-        while (i < l.Length && (Uri.IsHexDigit(l[i]) || l[i] == '-')) i++;
-        if (i == s || i >= l.Length || l[i] != '>') return false;
-        var uuid = l[s..i];
-        i++;
-        int w = i;
-        while (i < l.Length && char.IsWhiteSpace(l[i])) i++;
-        if (i == w || i >= l.Length || l[i] != '<') return false;
-        int close = l[i..].IndexOf('>');
-        if (close < 0) return false;
-        var pred = l.Slice(i + 1, close - 1);
-        if (!pred.EndsWith("/llid") && !pred.EndsWith("/relpath")) return false;
-        i += close + 1;
-        w = i;
-        while (i < l.Length && char.IsWhiteSpace(l[i])) i++;
-        if (i == w || i >= l.Length || l[i] != '"') return false;
-        int q = l[(i + 1)..].IndexOf('"');
-        if (q < 0) return false;
-        id = uuid.ToString();
-        value = l.Slice(i + 1, q).ToString();
-        return true;
     }
 
     /// <summary>"/Model/Map/Tria/Cube/x.nif" for "urn:llid:085d045d-..." (or the bare id), or null.</summary>

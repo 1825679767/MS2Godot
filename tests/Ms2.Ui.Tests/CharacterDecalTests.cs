@@ -48,7 +48,7 @@ public class CharacterDecalTests
             var bytes = packs.Read("Xml", n);
             if (!Encoding.UTF8.GetString(bytes).Contains("\"FD\"", StringComparison.OrdinalIgnoreCase)) continue;
             if (!long.TryParse(Path.GetFileNameWithoutExtension(n), out long id)) continue;
-            if (PerFileTable.ItemModel(packs, id) is { } e && e.Element("slots")?.Elements("slot").Any(IsFd) == true) yield return e;
+            if (ItemFiles.Of(packs).Model((int)id) is { } e && e.Element("slots")?.Elements("slot").Any(IsFd) == true) yield return e;
         }
     }
 

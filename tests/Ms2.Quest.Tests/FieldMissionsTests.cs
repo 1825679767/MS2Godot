@@ -1,4 +1,5 @@
 using System.Xml.Linq;
+using Ms2.Formats.Text;
 using NUnit.Framework;
 
 namespace Ms2.Quest.Tests;
@@ -27,7 +28,7 @@ public class FieldMissionsTests
             <quest questID=""9001"" manual=""Other locale"" count=""1"" locale=""NA"" />
             <quest questID=""9002"" manual=""Walk to $npc:501$|Swim||"" count=""1|0"" />
             <quest questID=""9003"" manual=""Gated goal"" count=""1"" /></ms2>"));
-        var avail = (Func<XElement, bool>)m.Available;
+        var avail = (Func<TableXml.Node, bool>)m.Available;
         m.Words.AddTable(ReservedWords.MapName, XDocument.Parse(@"<ms2><key id=""00000100"" name=""Town"" /></ms2>"), avail);
         m.Words.AddTable(ReservedWords.NpcName, XDocument.Parse(@"<ms2><key id=""500"" name=""Fish"" /><key id=""501"" name=""Bob"" /></ms2>"), avail);
         m.Words.AddTable(ReservedWords.NpcTitle, XDocument.Parse(@"<ms2><key id=""500"" /><key id=""501"" name=""Guard"" /></ms2>"), avail);

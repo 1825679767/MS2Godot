@@ -6,7 +6,7 @@ using Ms2Godot.Ui;
 namespace Ms2Godot;
 
 /// <summary>
-/// The UI fonts' TTFs (a flash font class of gfxfontlib built by <see cref="Ms2.Swf.TtfWriter"/>), kept per install in the
+/// The UI fonts' TTFs (a flash font class of gfxfontlib, or of the client's own font movie, built by <see cref="Ms2.Swf.TtfWriter"/>), kept per install in the
 /// layouts' folder (<see cref="LayoutCache"/>): one file per font class, keyed by the hashes of Gfx.m2d and Gfx.m2h and
 /// the build of the code that makes them (the SWF parse and the TTF writer). Building the two text fonts took 0.4 to 0.9 s
 /// of a worker and ~215 MB of allocations on every load; the file is the TTF itself (4.8 MB and 1.0 MB).
@@ -23,13 +23,18 @@ public static class FontCache
 
     static string Piece(string fontClass) => "font-" + fontClass;
 
+    // the archive's hashes and the class; and, for a class the client's font config gives another font (outside the
+    // archive, Ms2.Ui.ClientFonts), which font that is
+    static string Key(PackSet packs, string config, string fontClass) =>
+        Ms2.Ui.ClientFonts.Of(packs) is { } c && c.FontOf(fontClass) is { } font ? $"{config},{fontClass}={c.Library}/{font}" : config + "," + fontClass;
+
     /// <summary>The TTF bytes of <paramref name="fontClass"/>: the install's file, else <paramref name="build"/> (null when
     /// the class has no font; nothing is written then).</summary>
     public static byte[] Get(PackSet packs, string fontClass, Func<byte[]> build)
     {
         var (store, config) = LayoutCache.StoreOf(packs);
         if (store == null || CacheStore.Mode == "off") return build();
-        var bytes = store.Get(Piece(fontClass), config + "," + fontClass, Build, build, b => b ?? throw new InvalidOperationException("no font"), b => b,
+        var bytes = store.Get(Piece(fontClass), Key(packs, config, fontClass), Build, build, b => b ?? throw new InvalidOperationException("no font"), b => b,
             Diff, out var outcome, onlyConfig: true);
         if (outcome != null && (PerfLog.On || (outcome.Diff != null && bytes != null))) EngineCalls.Print("font cache: " + outcome);
         return bytes;
@@ -54,7 +59,7 @@ public static class FontCache
         foreach (var f in TextFonts)
             try
             {
-                if (store.Ensure(Piece(f), config + "," + f, Build, () => ui.BuildFontBytes(f), b => b ?? throw new InvalidOperationException("no font"), onlyConfig: true))
+                if (store.Ensure(Piece(f), Key(packs, config, f), Build, () => ui.BuildFontBytes(f), b => b ?? throw new InvalidOperationException("no font"), onlyConfig: true))
                     built++;
             }
             catch (Exception e) { EngineCalls.Warn($"font cache: {f}: {e.Message}"); }   // a client without the class: its text uses the fallback

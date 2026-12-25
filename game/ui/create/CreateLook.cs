@@ -51,7 +51,7 @@ public sealed partial class CreateLook
     public CreateLook(PackSet packs, ColorPalettes palettes, string lang)
     {
         this.packs = packs; this.palettes = palettes;
-        files = new(packs); itemTable = new(packs);
+        files = Ms2.Ui.Items.ItemFiles.Of(packs); itemTable = new(packs);
         var names = Load($"string/{lang}/itemname.xml");
         if (names != null)
             foreach (var k in names.Root.Elements("key"))

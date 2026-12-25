@@ -111,9 +111,7 @@ public class UsmSubtitleStreamTests
 [DataFixture]
 public class UsmSubtitleDataTests
 {
-    static readonly string[] Archives = { "Resource/Movie/Common", "Resource/Movie/Item", "Resource/Movie/Emotion" };
-
-    /// <summary>The opening cut scene movie: the KMS2 data carries its captions in the picture (no subtitle stream), the GMS2 data has a clean picture
+    /// <summary>The opening cut scene movie: the KMS2 data carries its captions in the picture (no subtitle stream), the GMS2 and the Chinese data have a clean picture
     /// and the 28 captions as a subtitle stream whose keys the usm subtitle table translates. The expectation follows the data's own locale
     /// (table/kr is the KMS data), not the variable that named the folder: a GMS2 run sets MS2_DATA to the GMS2 data too.</summary>
     [Test]
@@ -121,20 +119,19 @@ public class UsmSubtitleDataTests
     public void TheOpeningMovieSubtitles()
     {
         var data = DataSets.Dir();
-        if (!File.Exists(Path.Combine(data, "Resource/Movie/Common.m2d"))) Assert.Ignore($"{DataSets.Var}: no movie archives");
+        if (MovieFiles.ArchivesOf(data).Length == 0) Assert.Ignore($"{DataSets.Var}: no movie archives");
         using var packs = new PackSet(data);
-        bool kms = TablePath.Region(e => packs.Exists("Xml", e)) == "kr";
-        byte[] bytes = null;
-        foreach (var archive in Archives)
-            if (packs.FindByFileName(archive, "Common_Opening.usm") is { } entry) { bytes = packs.Read(archive, entry); break; }
-        Assert.That(bytes, Is.Not.Null);
-        var video = UsmVideo.Open(bytes);
+        string region = TablePath.Region(e => packs.Exists("Xml", e));
+        bool kms = region == "kr", cn = region == "cn";
+        var (archive, entry) = MovieFiles.Find(packs, "Common_Opening.usm");
+        Assert.That(entry, Is.Not.Null);
+        var video = UsmVideo.Open(packs.Read(archive, entry));
         Assert.That(video, Is.Not.Null);
         var subs = video.File.Subtitles;
-        Assert.That(subs.Count, Is.EqualTo(kms ? 0 : 28), kms ? "KMS data" : "GMS2 data");
+        Assert.That(subs.Count, Is.EqualTo(kms ? 0 : 28), $"region {region}");
         if (kms) return;
-        Assert.That((subs[0].Text, subs[0].Start, subs[0].End), Is.EqualTo(("Common_Opening_caption1", 1.0, 5.5)));
-        Assert.That((subs[^1].Text, subs[^1].Start), Is.EqualTo(("Common_Opening_caption28", 184.5)));
+        Assert.That((subs[0].Text, subs[0].Start, subs[0].End), Is.EqualTo(("Common_Opening_caption1", cn ? 1.5 : 1.0, cn ? 5.0 : 5.5)));
+        Assert.That((subs[^1].Text, subs[^1].Start), Is.EqualTo(("Common_Opening_caption28", cn ? 185.5 : 184.5)));
         Assert.That(subs.All(c => c.Channel == 0 && c.End > c.Start && c.Text.StartsWith("Common_Opening_caption")), Is.True);
         Assert.That(video.File.SubtitleAt(0, 2.0), Is.EqualTo("Common_Opening_caption1"));
         Assert.That(video.File.SubtitleAt(0, 0.5), Is.EqualTo(""));

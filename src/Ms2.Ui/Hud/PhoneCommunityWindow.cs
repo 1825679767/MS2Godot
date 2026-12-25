@@ -226,8 +226,8 @@ public sealed class PhoneCommunityWindow : PhoneWindow
         if (row.New) end -= M.S(24);
         if (row.Vip)
         {
-            Put(p, T("$s_buddy_vip_name"), M.S(46), Gold, x, middle - M.S(34), end - x);
-            Put(p, PhoneMarkup.Text(T("$s_buddy_vip_desc")), M.S(38), Soft, x, middle + M.S(32), end - x, cut: true);
+            Kit.Put(p, T("$s_buddy_vip_name"), M.S(46), Gold, x, middle - M.S(34), end - x);
+            Kit.Put(p, PhoneMarkup.Text(T("$s_buddy_vip_desc")), M.S(38), Soft, x, middle + M.S(32), end - x, cut: true);
             return p;
         }
         // signs at the right end, in the same columns in every row
@@ -241,10 +241,10 @@ public sealed class PhoneCommunityWindow : PhoneWindow
             end -= M.Gap;
         }
         uint name = row.Offline || row.Waiting ? Away : White, note = row.Offline || row.Waiting ? Away : Soft;
-        double used = Put(p, row.Name, M.S(46), name, x, middle - M.S(34), end - x);
+        double used = Kit.Put(p, row.Name, M.S(46), name, x, middle - M.S(34), end - x);
         int after = x + (int)Math.Ceiling(used) + 2 * M.Gap;
-        if (end - after > M.S(120)) Put(p, PhoneMarkup.Text(row.Info), M.S(38), note, after, middle - M.S(34), end - after, cut: true);
-        Put(p, Under(row), M.S(38), note, x, middle + M.S(32), end - x, cut: true);
+        if (end - after > M.S(120)) Kit.Put(p, PhoneMarkup.Text(row.Info), M.S(38), note, after, middle - M.S(34), end - after, cut: true);
+        Kit.Put(p, Under(row), M.S(38), note, x, middle + M.S(32), end - x, cut: true);
         return p;
     }
 
@@ -271,16 +271,6 @@ public sealed class PhoneCommunityWindow : PhoneWindow
         p.Icons.Add(new PhoneIcon(picture, new PhoneRect(x + (column - w) / 2, middle - h / 2, w, h)));
     }
 
-    double Put(PhonePart p, string s, int size, uint color, int x, int middle, double room, bool cut = false)
-    {
-        if (string.IsNullOrEmpty(s) || room <= 0) return 0;
-        int small = Math.Min(size, M.Small);
-        if (!cut) while (size > small && Kit.Width(s, size) > room) size = Math.Max(small, size - Math.Max(1, size / 16));
-        if (Kit.Width(s, size) > room) s = Kit.Cut(s, size, room);
-        p.Texts.Add(new PhoneText(s, size, color, x, middle, PhoneAlign.Left));
-        return Kit.Width(s, size);
-    }
-
     // ---- the chosen player
 
     void BuildDetail()
@@ -292,7 +282,7 @@ public sealed class PhoneCommunityWindow : PhoneWindow
         int at = Chosen;
         if (at < 0)
         {
-            if (Model.RowCount > 0) Lines(detail.Parts, "choose", Own("choose"), M.S(46), Soft, content.X + M.Gap, content.Y + M.Gap, content.W - 2 * M.Gap);
+            if (Model.RowCount > 0) Kit.Paragraph(detail.Parts, "choose", [new PhoneRun(Own("choose"), Soft)], M.S(46), content.X + M.Gap, content.Y + M.Gap, content.W - 2 * M.Gap);
             return;
         }
         var row = Model.Rows[at];
@@ -322,7 +312,7 @@ public sealed class PhoneCommunityWindow : PhoneWindow
         void Say(string name, string text, uint color)
         {
             if (string.IsNullOrEmpty(text = PhoneMarkup.Text(text))) return;
-            y = Lines(l.Parts, name, text, M.S(42), color, 0, y, wide) + M.Gap;
+            y = Kit.Paragraph(l.Parts, name, [new PhoneRun(text, color)], M.S(42), 0, y, wide) + M.Gap;
         }
         Say("state", row.State, row.Offline || row.Waiting ? Away : White);
         Say("address", row.Address, Soft);
@@ -345,18 +335,6 @@ public sealed class PhoneCommunityWindow : PhoneWindow
         l.Content = Math.Max(0, y);
         l.Sized();
         l.Bar = l.Content > l.View.H ? new PhoneRect(detail.Box.Right - M.S(11), l.View.Y, M.S(6), l.View.H) : default;
-    }
-
-    /// <summary>Writes a text over as many lines as it needs; returns where the next one begins.</summary>
-    int Lines(List<PhonePart> into, string name, string text, int size, uint color, int x, int y, int width)
-    {
-        int line = PhoneKit.LinePitch(size), n = 0;
-        foreach (var runs in Kit.Wrap([new PhoneRun(text, color)], size, width))
-        {
-            into.Add(Kit.Line(name + " " + n++, runs, size, x, y, line));
-            y += line;
-        }
-        return y;
     }
 
     /// <summary>The buttons of a player, from top to bottom: the same places for everyone in a tab.</summary>

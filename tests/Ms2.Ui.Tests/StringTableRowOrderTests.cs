@@ -13,8 +13,8 @@ namespace Ms2.Ui.Tests;
 [DataFixture]
 public class StringTableRowOrderTests
 {
-    static bool Available(PackSet packs, System.Xml.XmlReader r) =>
-        FeatureElements.IsAvailable(packs, r.GetAttribute("locale") ?? "", r.GetAttribute("feature") ?? "");
+    static bool Available(PackSet packs, Ms2.Formats.Text.TableXml.Node r) =>
+        FeatureElements.IsAvailable(packs, r["locale"] ?? "", r["feature"] ?? "");
 
     /// <summary>Per language, the rows of one table the client keeps (available, with a text), in file order: the table file, then its parts.</summary>
     static List<List<(string Id, string Text)>> KeptRows(PackSet packs, GameStrings strings, string name, string attr, bool skipEmpty)
@@ -29,8 +29,8 @@ public class StringTableRowOrderTests
             foreach (var f in files)
                 foreach (var r in Ms2.Formats.Text.XmlRows.Elements(packs.Read("Xml", f), "key"))
                 {
-                    if (r.GetAttribute("id") is not { } id || !Available(packs, r)) continue;
-                    var text = r.GetAttribute(attr);
+                    if (r["id"] is not { } id || !Available(packs, r)) continue;
+                    var text = r[attr];
                     if (skipEmpty && string.IsNullOrEmpty(text)) continue;
                     rows.Add((id, text));
                 }
@@ -100,8 +100,8 @@ public class StringTableRowOrderTests
         var path = TablePath.Resolve(packs, "string.xml");
         Assert.That(path, Is.Not.Null);
         var tables = Ms2.Formats.Text.XmlRows.Elements(packs.Read("Xml", path), "key")
-            .Where(k => k.GetAttribute("name") != null && Available(packs, k))
-            .Select(k => k.GetAttribute("name").ToLowerInvariant()).Distinct().ToList();
+            .Where(k => k["name"] != null && Available(packs, k))
+            .Select(k => k["name"].ToLowerInvariant()).Distinct().ToList();
         int checkedTables = 0, ids = 0, duplicated = 0, filled = 0, dropped = 0, held = 0;
         var dupExamples = new List<string>();
         foreach (var name in tables)
@@ -243,8 +243,8 @@ public class StringTableRowOrderTests
         var strings = new GameStrings(packs, language);
         var path = TablePath.Resolve(packs, "string.xml");
         var tables = Ms2.Formats.Text.XmlRows.Elements(packs.Read("Xml", path), "key")
-            .Where(k => k.GetAttribute("name") != null && Available(packs, k))
-            .Select(k => k.GetAttribute("name").ToLowerInvariant()).Distinct().ToList();
+            .Where(k => k["name"] != null && Available(packs, k))
+            .Select(k => k["name"].ToLowerInvariant()).Distinct().ToList();
         int checkedTables = 0, entries = 0, onlyText = 0;
         var left = new List<string>();
         foreach (var name in tables)

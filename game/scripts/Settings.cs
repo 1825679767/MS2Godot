@@ -145,17 +145,28 @@ public static class Settings
     }
 
     /// <summary>
-    /// Npc models draw their clips from a pose texture baked once per install (<see cref="NpcBakes"/>, the setup step) instead
-    /// of an AnimationPlayer posing a skeleton each frame; a model the bake refuses (a billboard part) stays on the skeleton.
-    /// On by default; MS2_ANIM_BAKE=0, or [render] baked_npc_animation=false in res://local.cfg or user://settings.cfg, turns
-    /// it off (the env first, then those files). Read once; a set (the checks) holds for the bodies built after it.
+    /// The engine poses the npcs, bosses and pets from the client's keyframe files (<see cref="NativePoses"/>), with nothing baked or
+    /// saved. On by default; MS2_NATIVE_POSES=0, or [render] native_npc_poses=false in res://local.cfg or user://settings.cfg, turns
+    /// it off, and an engine without the module leaves it off: an AnimationPlayer then poses each body's skeleton. Read once.
     /// </summary>
-    public static bool BakedNpcAnimation
+    public static bool NativeNpcPoses
     {
-        get => bakedNpc ??= RenderFlag("baked_npc_animation", true);
-        set => bakedNpc = value;
+        get => nativeNpc ??= Flag("MS2_NATIVE_POSES", "render", "native_npc_poses", true);
+        set => nativeNpc = value;
     }
-    static bool? bakedNpc;
+    static bool? nativeNpc;
+
+    /// <summary>
+    /// The engine reads the models' geometry from the nif files itself and makes the meshes (<see cref="Ms2Godot.NativeMeshes"/>). On
+    /// by default; MS2_NATIVE_MESHES=0, or [render] native_meshes=false in res://local.cfg or user://settings.cfg, turns it off, and
+    /// an engine without the module leaves it off: the game's own reader makes them. Read once, at the first model builder.
+    /// </summary>
+    public static bool NativeMeshes
+    {
+        get => nativeMeshes ??= Flag("MS2_NATIVE_MESHES", "render", "native_meshes", true);
+        set => nativeMeshes = value;
+    }
+    static bool? nativeMeshes;
 
     /// <summary>
     /// Other players' bodies draw the action clips from a pose texture baked once per install per body (RemoteBakes) while
@@ -1957,7 +1968,6 @@ public static class Settings
         "screenshot_details" => "MS2_SCREENSHOT_DETAILS",
         "screenshot_map_name" => "MS2_SCREENSHOT_MAP_NAME",
         "screenshot_shift_no_ui" => "MS2_SCREENSHOT_SHIFT_NO_UI",
-        "baked_npc_animation" => "MS2_ANIM_BAKE",
         "frame_limit" => "MS2_FRAME_LIMIT",
         "bg_frame_limit_on" => "MS2_BG_FRAME_LIMIT_ON",
         "bg_frame_limit" => "MS2_BG_FRAME_LIMIT",
@@ -2151,7 +2161,8 @@ public static class Settings
         bool prevStreamer = StreamerMode;
         int prevMonitor = Monitor;
         var prevPadPromptStyle = PadPromptStyle;
-        bakedNpc = null;
+        nativeNpc = null;
+        nativeMeshes = null;
         bakedRemote = null;
         rtShadows = null;
         rtAo = null;

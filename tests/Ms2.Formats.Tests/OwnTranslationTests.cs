@@ -62,7 +62,7 @@ public class OwnTranslationTests
     [Test]
     public void EveryPhoneAndGamepadTextIsThereInKorean()
     {
-        string[] windows = { "$s_ms2godot_bag_", "$s_ms2godot_shop_", "$s_ms2godot_market_", "$s_ms2godot_skill_", "$s_ms2godot_pad_", "$s_ms2godot_trade_", "$s_ms2godot_party_" };
+        string[] windows = { "$s_ms2godot_bag_", "$s_ms2godot_shop_", "$s_ms2godot_market_", "$s_ms2godot_skill_", "$s_ms2godot_pad_", "$s_ms2godot_trade_", "$s_ms2godot_party_", "$s_ms2godot_guild_", "$s_ms2godot_mail_wait", "$s_ms2godot_mail_first_page", "$s_ms2godot_mail_last_page", SetupTexts.Prefix };
         var english = GameStrings.OwnFlashText.Where(r => windows.Any(w => r.Key.StartsWith(w, StringComparison.Ordinal))).ToList();
         Assert.That(OwnKoreanText.Rows.Keys, Is.EquivalentTo(english.Select(r => r.Key)));
         static string Places(string s) => string.Join(" ", System.Text.RegularExpressions.Regex.Matches(s, @"\{\d\}").Select(m => m.Value).Order());
@@ -74,11 +74,38 @@ public class OwnTranslationTests
     }
 
     [Test]
+    public void TheSetupsStatusLinesAreShownInTheLanguageOfTheFiles()
+    {
+        const string Line = "Reading the UI movies", Key = SetupTexts.Prefix + "movies";
+        Assert.That(SetupTexts.Shown(Line, OwnKoreanText.Rows), Is.EqualTo(OwnKoreanText.Rows[Key]).And.Not.EqualTo(Line));
+        Assert.That(SetupTexts.Shown(Line, OwnChineseText.Rows), Is.EqualTo(OwnChineseText.Rows[Key]).And.Not.EqualTo(Line));
+        Assert.That(SetupTexts.Shown(Line, null), Is.EqualTo(Line), "the table is not read yet");
+        Assert.That(SetupTexts.Shown("Another step", OwnChineseText.Rows), Is.EqualTo("Another step"));
+    }
+
+    /// <summary>A step whose English line was changed at one side only would be shown in English again.</summary>
+    [Test]
+    public void EveryStatusLineTheSetupNamesHasItsTexts()
+    {
+        string root = TestContext.CurrentContext.TestDirectory;
+        while (root != null && !File.Exists(Path.Combine(root, "MS2Godot.sln"))) root = Path.GetDirectoryName(root);
+        if (root == null) Assert.Ignore("no source tree above the tests");
+        var named = new System.Collections.Generic.HashSet<string>();
+        foreach (string file in new[] { "game/scripts/SetupScreen.cs", "game/scripts/DataCache.cs", "game/scripts/PipelineWarmup.cs", "src/Ms2.UiGen/UiGenerator.cs" })
+            foreach (System.Text.RegularExpressions.Match m in System.Text.RegularExpressions.Regex.Matches(File.ReadAllText(Path.Combine(root, file)),
+                @"(?:progress\??(?:\.Invoke)?\(|uiPhase = |(?:Building|Label|Field|Frames)Text = |(?:layout|atlas)Phase = )""([^""]+)"""))
+                named.Add(m.Groups[1].Value);
+        var keys = GameStrings.OwnFlashText.Where(r => r.Key.StartsWith(SetupTexts.Prefix, StringComparison.Ordinal)).ToList();
+        Assert.That(named, Is.EquivalentTo(keys.Select(r => r.Value)));
+        foreach (var (key, _) in keys) Assert.That(OwnChineseText.Rows.ContainsKey(key) && OwnKoreanText.Rows.ContainsKey(key), key);
+    }
+
+    [Test]
     public void TheTradePagesOfAPhoneAndTheGamepadHaveTheirTextsInEveryLanguage()
     {
         string[] folders = Enumerable.Range(0, 8).Select(GameOptionLocale.StringDirectory).Distinct().Where(f => f != "kr" && f != "en").ToArray();
         Assert.That(OwnPhoneText.Languages.Keys, Is.EquivalentTo(folders));
-        var english = GameStrings.OwnFlashText.Where(r => r.Key.StartsWith("$s_ms2godot_shop_") || r.Key.StartsWith("$s_ms2godot_market_") || r.Key.StartsWith("$s_ms2godot_touch_") || r.Key.StartsWith("$s_ms2godot_pad_")).ToList();
+        var english = GameStrings.OwnFlashText.Where(r => r.Key.StartsWith("$s_ms2godot_shop_") || r.Key.StartsWith("$s_ms2godot_market_") || r.Key.StartsWith("$s_ms2godot_touch_") || r.Key.StartsWith("$s_ms2godot_pad_") || r.Key.StartsWith("$s_ms2godot_guild_") || r.Key is "$s_ms2godot_bag_more" or "$s_ms2godot_mail_wait" or "$s_ms2godot_mail_first_page" or "$s_ms2godot_mail_last_page").ToList();
         static string Places(string s) => string.Join(" ", System.Text.RegularExpressions.Regex.Matches(s, @"\{\d\}").Select(m => m.Value).Order());
         foreach (var (folder, rows) in OwnPhoneText.Languages)
         {
@@ -90,6 +117,16 @@ public class OwnTranslationTests
                 Assert.That(Places(text), Is.EqualTo(Places(GameStrings.OwnFlashText[key])), $"{folder}: {key}");
             }
         }
+    }
+
+    [Test]
+    public void EveryTextOfOursIsThereInChinese()
+    {
+        var chinese = OwnPhoneText.Languages["cn"];
+        Assert.That(chinese.Keys, Is.EquivalentTo(GameStrings.OwnFlashText.Keys.Where(k => k.StartsWith("$s_ms2godot_", StringComparison.Ordinal))));
+        // names and units that read the same, and texts of numbers alone
+        foreach (var (key, text) in chinese)
+            Assert.That(text.Any(c => c is >= '\u4e00' and <= '\u9fff') || !text.Any(char.IsLetter) || text == GameStrings.OwnFlashText[key], $"{key}: {text}");
     }
 
     /// <summary>The name of a text of ours is put together in the code, so nothing else notices when a text is taken away that a

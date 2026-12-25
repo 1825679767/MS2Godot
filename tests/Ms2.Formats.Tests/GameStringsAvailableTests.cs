@@ -24,14 +24,15 @@ public class GameStringsAvailableTests
     {
         using var packs = new PackSet(DataSets.Dir());
         var table = new NpcScriptTable(packs, new GameStrings(packs, "en"));
-        bool kr = LobbyFeatures.LocaleOf(packs) == "KR";
+        string locale = LobbyFeatures.LocaleOf(packs);
 
         bool naOnly = table.TryScriptText(116132907012729, out string naText);
-        if (kr) Assert.That(naOnly, Is.False, "an NA-only script text must not load on the KR data");
+        if (locale != "NA") Assert.That(naOnly, Is.False, "an NA-only script text must not load on other data");
         else Assert.That(naText, Does.StartWith("Hey, do you need a Valentine chocolate box"));
 
-        Assert.That(table.TryScriptText(118003418003018, out string both), Is.True);
-        Assert.That(both, Does.StartWith("$MyPCName$, have you heard?! Mendel"));
+        // a row of the overseas event quests: the Chinese files do not hold it
+        Assert.That(table.TryScriptText(118003418003018, out string both), Is.EqualTo(locale != "CN"));
+        if (locale != "CN") Assert.That(both, Does.StartWith("$MyPCName$, have you heard?! Mendel"));
     }
 
     [Test]
@@ -60,7 +61,7 @@ public class GameStringsAvailableTests
     /// NA data shows the NA text, the KR data (where the NA row is unavailable) the default one.
     /// </summary>
     [Test]
-    [GameData]
+    [GameData("kms", "gms2")]     // it looks for the English words
     public void LoadingTipFoldsRowsByIdAsTheClientDoes()
     {
         using var packs = new PackSet(DataSets.Dir());

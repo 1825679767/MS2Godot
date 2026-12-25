@@ -273,7 +273,7 @@ public sealed partial class MeratMarketDialogController : UiController
         data.Add(("dpDropDownSearch", DataProvider(BuildSearchItems())));
         data.Add(("blueMerat", Money(BlueBalance())));
         data.Add(("notice", MarketNotice() is { Length: > 0 } notice ? notice : Common(0xa46)));
-        data.Add(("useMeratRefreshButton", false));   // IsRegionCN
+        data.Add(("useMeratRefreshButton", false));   // IsRegionCN (:671): the button asks the Chinese billing for the balance, which no server here has
         data.Add(("useStarShop", Pc.StarPointEvent));   // IsStarPointEventActive (uimeratmarketdialog.cpp:673)
         Host.Invoke(Host.Entity, "initData", Host.Obj(data.ToArray()));
         InitAvatars();

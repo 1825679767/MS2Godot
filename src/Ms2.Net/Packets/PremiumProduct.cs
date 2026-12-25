@@ -75,7 +75,7 @@ public sealed class PremiumProduct {
         p.Flags = r.ReadInt(); p.CouponFlags = r.ReadInt(); p.Visible = r.ReadByte(); p.SaleTag = r.ReadByte(); p.Currency = r.ReadByte();
         p.Price = r.ReadLong(); p.SalePrice = r.ReadLong(); p.Giftable = r.ReadByte();
         p.Field80 = r.ReadInt(); p.Field84 = r.ReadInt(); p.BuyLimit = r.ReadByte(); p.BuyLimitMax = r.ReadInt(); p.Field90 = r.ReadByte();
-        p.MinLevel = r.ReadShort(); p.MaxLevel = r.ReadShort(); p.JobMask = r.ReadInt(); p.ItemId = r.ReadInt(); p.Grade = r.ReadByte();
+        p.MinLevel = r.ReadShort(); p.MaxLevel = r.ReadShort(); p.JobMask = r.ReadInt(); p.ItemId = ItemReader.Name(r.ReadInt()); p.Grade = r.ReadByte();
         p.ItemCount = r.ReadInt(); p.ItemDays = r.ReadInt(); p.ItemBonus = r.ReadInt(); p.CategoryId = r.ReadInt();
         p.AchieveId = r.ReadInt(); p.AchieveGrade = r.ReadInt(); p.PcBangLevel = r.ReadByte(); p.PointPrice = r.ReadBool(); p.Point = r.ReadInt();
         return p;
@@ -104,7 +104,7 @@ public sealed class PremiumProduct {
         p.Currency = r.ReadByte(); p.Price = r.ReadLong(); p.SalePrice = r.ReadLong(); p.Giftable = r.ReadByte();
         p.StartDate = r.ReadLong(); p.EndDate = r.ReadLong(); p.Field80 = r.ReadInt(); p.Field84 = r.ReadInt();
         p.BuyLimit = r.ReadByte(); p.BuyLimitMax = r.ReadInt(); p.Field90 = r.ReadByte(); p.MinLevel = r.ReadShort(); p.MaxLevel = r.ReadShort();
-        p.JobMask = r.ReadInt(); p.ItemId = r.ReadInt(); p.Grade = r.ReadByte(); p.ItemCount = r.ReadInt(); p.ItemDays = r.ReadInt();
+        p.JobMask = r.ReadInt(); p.ItemId = ItemReader.Name(r.ReadInt()); p.Grade = r.ReadByte(); p.ItemCount = r.ReadInt(); p.ItemDays = r.ReadInt();
         p.ItemBonus = r.ReadInt(); p.CategoryId = r.ReadInt(); p.LimitCount = r.ReadInt(); p.LimitFlag = r.ReadByte(); p.Field09C = r.ReadInt();
         p.Category = r.ReadString(); p.Icon = r.ReadString(); p.FieldF0 = r.ReadBool(); p.FieldF4 = r.ReadByte(); p.Field104 = r.ReadInt();
         p.Field108 = r.ReadBool(); p.AchieveId = r.ReadInt(); p.AchieveGrade = r.ReadInt(); p.Field100 = r.ReadInt(); p.PcBangLevel = r.ReadByte();

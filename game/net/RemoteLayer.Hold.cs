@@ -283,5 +283,5 @@ public sealed partial class RemoteLayer
 
     /// <summary>The field is freed: its skeletons' hold points are dropped (the next field's are found again), and the pcs
     /// still shown go with it (<see cref="PcsDestroyedWithField"/>).</summary>
-    public override void _ExitTree() { UnhookRideLook(); damageCarry?.Clear(); predictedHits.Clear(); holdPoints.Clear(); grabBones.Clear(); ClearAllRemoteFurniture(); PcsDestroyedWithField(); npcs?.DropBakes(); npcs?.DropModelPrep(); DropGearPreps(); DropCastPrefetch(); npcs?.DropPushBodies(); }
+    public override void _ExitTree() { UnhookRideLook(); damageCarry?.Clear(); predictedHits.Clear(); holdPoints.Clear(); grabBones.Clear(); ClearAllRemoteFurniture(); PcsDestroyedWithField(); npcs?.DropPoses(); npcs?.DropModelPrep(); DropGearPreps(); DropCastPrefetch(); npcs?.DropPushBodies(); }
 }

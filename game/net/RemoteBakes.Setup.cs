@@ -10,11 +10,45 @@ using Ms2Godot.Movement;
 
 namespace Ms2Godot.Net;
 
-// The bodies' first bake, made at the setup (beside the npc bakes, NpcBakes.BuildAll) so a fresh install's first field with
+// The bodies' first bake, made at the setup so a fresh install's first field with
 // other players reads it from the cache as every later session does, instead of baking it on a worker while the field plays
 // (its players on the skeleton route until it is ready, then swapped over in the frames that follow).
 public sealed partial class RemoteBakes
 {
+    /// <summary>The cache folder instead of the per-install one (the checks).</summary>
+    internal static string StoreDir;
+
+    /// <summary>The cache of the bodies' bakes, in the per-install folder beside the UI code and the atlases, and the configuration and
+    /// build parts of their keys (no store when the folder cannot be read). The configuration is what a bake is made from: the
+    /// Character archive's stamps, the bake's form (<see cref="AnimBake.Version"/>, the tolerances, the track codec's limits) and the
+    /// nif.xml's.</summary>
+    static (CacheStore Store, string Config, string Build) Where(PackSet packs, NifSpec spec)
+    {
+        string build = BuildPart;
+        try
+        {
+            var pack = Path.Combine(packs.DataDir, "Resource", "Model", "Character.m2d");
+            string config = UiCode.Stamps.Hash(pack) + "," + UiCode.Stamps.Hash(Path.ChangeExtension(pack, ".m2h"))
+                            + $",bake{AnimBake.Version},tol{AnimBake.MidTolerance},track{BoneTrackCodec.Budget}/{BoneTrackCodec.AngleCap}"
+                            // the nif.xml the readers follow (another file can read the same bytes as other values)
+                            + ",nif" + (spec?.Source is { } nif ? UiCode.Stamps.Hash(nif) : "");
+            return (new CacheStore(StoreDir ?? Path.GetDirectoryName(UiCode.DllPath(packs.DataDir))), config, build);
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        {
+            EngineCalls.Warn("pc bake cache: " + e.Message);
+            return (null, "", build);
+        }
+    }
+
+    /// <summary>
+    /// The build part of the bakes' keys: none (not <see cref="CacheStore.Build"/>'s module version ids, which change with every
+    /// commit, so every game update would bake again). A code change that alters the bake's output bumps
+    /// <see cref="AnimBake.Version"/>; NpcBakeFormTests fails on an edit to the bake's code until it does (or records that it did not
+    /// change the output).
+    /// </summary>
+    internal const string BuildPart = "form";
+
     static string Piece(byte gender, bool isBase) => $"animbake-pc-{(gender == 0 ? "male" : "female")}{(isBase ? "-base" : "")}";
 
     static string ConfigOf(string config, string[] keys)
@@ -88,12 +122,12 @@ public sealed partial class RemoteBakes
     }
 
     /// <summary>
-    /// The setup's bake of both bodies' <see cref="BaseKeys"/> (SetupScreen, with the npc bakes): the bodies whose file is
+    /// The setup's bake of both bodies' <see cref="BaseKeys"/> (SetupScreen): the bodies whose file is
     /// not current are baked, one per thread, and written where a session's first generation reads it. The bodies baked.
     /// </summary>
     public static int BuildAll(PackSet packs, NifSpec spec)
     {
-        var (store, config, build) = NpcBakes.Where(packs, spec, "Character");
+        var (store, config, build) = Where(packs, spec);
         if (store == null) return 0;
         int baked = 0;
         Parallel.For(0, 2, gender =>

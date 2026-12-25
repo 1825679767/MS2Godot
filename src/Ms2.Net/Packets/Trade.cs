@@ -68,10 +68,7 @@ public sealed record TradeMessage(byte Code) {
                 int itemSlot = r.ReadInt();                // nCount (:569) -> SetSlot (:582), the table slot
                 int amount = r.ReadInt();                  // nSlotInItem (:570) -> SetCountClamped (:581)
                 int slot = r.ReadInt();                    // nSlot (:571) -> SetTradeSlotItem
-                if (ItemReader.Known != null && !ItemReader.Known(id))
-                    // FUN_140523c40 fails: the client closes the dialog and returns (:577) with the item body unread, so
-                    // there is no end to check here.
-                    return new(c) { Flag = mine, Id = uid, TradeSlot = slot };
+                // for an id without data the client closes the dialog here (:577); ours shows the item (ItemReader.Known)
                 var it = ItemReader.ReadItem(r, id, rarity, profile);
                 it.Uid = uid;                              // SetItemUid after ReadFromStream (:580)
                 it.Amount = amount;

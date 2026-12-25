@@ -14,19 +14,10 @@ namespace Ms2.Ui.Tests;
 [DataFixture]
 public class SidePopupMovieDataTests
 {
-    static readonly string[] Archives = { "Resource/Movie/Common", "Resource/Movie/Item", "Resource/Movie/Emotion" };
     static readonly Regex Action = new("<action\\b[^<>]*>", RegexOptions.IgnoreCase | RegexOptions.Compiled);
     static readonly Regex Attr = new("\\b(name|type|usm)\\s*=\\s*\"([^\"]*)\"", RegexOptions.IgnoreCase | RegexOptions.Compiled);
 
-    static bool Held(PackSet packs, string movie)
-    {
-        foreach (var a in Archives)
-        {
-            try { if (packs.FindByFileName(a, movie) != null) return true; }
-            catch (FileNotFoundException) { }
-        }
-        return false;
-    }
+    static bool Held(PackSet packs, string movie) => MovieFiles.Find(packs, movie).Entry != null;
 
     [Test]
     [GameData]

@@ -25,8 +25,7 @@ public class ShopSoundSweepTests
         var soundDir = Path.Combine(d, "Sound");
         if (!File.Exists(Path.Combine(soundDir, "MS2Sound.fev"))) Assert.Ignore($"no Sound/MS2Sound.fev under {d}");
         var packs = TestData.Packs(d);
-        bool kr = TablePath.Region(e => packs.Exists("Xml", e)) == "kr";
-        return (packs, new SoundLibrary(soundDir, kr ? 0 : 2));
+        return (packs, new SoundLibrary(soundDir, DataSets.VoiceLanguage(soundDir)));
     }
 
     [Test]

@@ -638,6 +638,10 @@ public sealed class SkillTable
 
     public bool Has(int skillId) => Of(skillId) != null;
 
+    /// <summary>Skill <paramref name="id"/> with these level rows and nothing in its &lt;basic&gt; block, in place of any it has: for the
+    /// checks, which play casts of their own.</summary>
+    public void Put(int id, params SkillLevelRow[] levels) => skills[id] = new Skill(new(levels), default, false, false, false, false);
+
     /// <summary>Every skill id the table has rows for.</summary>
     public IReadOnlyCollection<int> Ids => (IReadOnlyCollection<int>)All().Keys;
 

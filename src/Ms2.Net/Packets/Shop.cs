@@ -286,7 +286,7 @@ public sealed record ShopNewProduct {
 
     public static ShopNewProduct Read(ByteReader r) {
         var p = new ShopNewProduct {
-            ItemId = r.ReadInt(),
+            ItemId = ItemReader.Name(r.ReadInt()),
             Flag = r.ReadBool(),
             Rarity = r.ReadByte(),
             Categories = r.ReadString(),

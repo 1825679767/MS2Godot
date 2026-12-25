@@ -35,9 +35,8 @@ public partial class DeviceTexturesCheck : Node
         var packs = PackSet.Shared(Settings.DataDir);
         var root = Path.GetFullPath(Settings.DataDir);
         var all = new List<(string Archive, string Name)>();
-        foreach (var m2d in Directory.EnumerateFiles(root, "*.m2d", SearchOption.AllDirectories).Order(StringComparer.Ordinal))
+        foreach (var archive in PackIndex.Archives(root))
         {
-            var archive = Path.GetRelativePath(root, m2d)[..^4].Replace('\\', '/');
             all.AddRange(packs.List(archive).Where(n => n.EndsWith(".dds", StringComparison.OrdinalIgnoreCase)).Select(n => (archive, n)));
         }
         int step = Math.Max(1, all.Count / Sample), large = 0, small = 0, odd = 0, other = 0;

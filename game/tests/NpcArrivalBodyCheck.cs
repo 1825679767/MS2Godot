@@ -41,7 +41,6 @@ public partial class NpcArrivalBodyCheck : Node3D
     NpcLayer layer;
     List<int> ids;
     Func<bool> covered;
-    bool baked;
     long since;
     int frames, reads0, decodes0, deferred0, arrived0;
     readonly List<int> waiting = new();
@@ -55,10 +54,8 @@ public partial class NpcArrivalBodyCheck : Node3D
 
     public override void _Ready()
     {
-        covered = NpcBakes.Covered;
-        NpcBakes.Covered = () => false;     // in play, after the loading screen
-        baked = Settings.BakedNpcAnimation;
-        Settings.BakedNpcAnimation = false;
+        covered = NpcLayer.Covered;
+        NpcLayer.Covered = () => false;     // in play, after the loading screen
         NifCache.Clear();
         var packs = PackSet.Shared(Settings.DataDir);
         var table = new NpcTable(packs);
@@ -137,6 +134,8 @@ public partial class NpcArrivalBodyCheck : Node3D
     {
         if (body.FindChildren("*", "Skeleton3D", true, false).FirstOrDefault() is not Skeleton3D sk) return;
         skeletons++;
+        // a body the engine poses gives its bones to the skeleton only when they are asked for; without a sequence they stay at rest
+        BakedPlayer.Pose(sk);
         int moved = 0;
         for (int k = 0; k < sk.GetBoneCount(); k++) if (!sk.GetBonePose(k).IsEqualApprox(sk.GetBoneRest(k))) moved++;
         if (moved == 0) { rested++; fails.Add($"npc {o} is shown in its rest pose ({sk.GetBoneCount()} bones)"); }
@@ -210,8 +209,7 @@ public partial class NpcArrivalBodyCheck : Node3D
         SetProcess(false);
         try { layer?.DropModelPrep(); NifCache.Clear(); }
         catch (Exception e) { fails.Add(e.ToString()); }
-        if (covered != null) NpcBakes.Covered = covered;
-        Settings.BakedNpcAnimation = baked;
+        if (covered != null) NpcLayer.Covered = covered;
         foreach (var f in fails) GD.PrintErr("FAIL " + f);
         GD.Print(fails.Count == 0 ? "npc arrival body: ok" : $"npc arrival body: {fails.Count} FAILED");
         GetTree().Quit(fails.Count == 0 ? 0 : 1);

@@ -20,15 +20,18 @@ public class RegionSpawnNpcEnvironmentSweepTests
     static string Tags(XElement env)
     {
         var b = env.Element("basic") ?? env;
-        return $"{(string)b.Attribute("mainTags")}|{(string)b.Attribute("subTags")}|{(string)b.Attribute("rareDegree")}|{(string)b.Attribute("difficulty")}";
+        return $"{List(b, "mainTags")}|{List(b, "subTags")}|{Int(b, "rareDegree")}|{Int(b, "difficulty")}";
     }
+
+    static string List(XElement e, string name) => string.Join(",", ((string)e.Attribute(name) ?? "").Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries));
+    static int Int(XElement e, string name) => int.TryParse((string)e.Attribute(name), NumberStyles.Integer, CultureInfo.InvariantCulture, out int v) ? v : 0;
 
     [Test, GameData]
     public void EveryNpcFilesTagRowIsThePickedEnvironments()
     {
         using var packs = new PackSet(DataSets.Dir());
-        var got = RegionSpawnTable.NpcFileRows(packs).ToDictionary(r => (string)r.Attribute("npcID"),
-            r => $"{(string)r.Attribute("mainTags")}|{(string)r.Attribute("subTags")}|{(string)r.Attribute("rareDegree")}|{(string)r.Attribute("difficulty")}");
+        var got = RegionSpawnTable.NpcFileRows(packs).ToDictionary(r => r.NpcId.ToString(CultureInfo.InvariantCulture),
+            r => $"{string.Join(",", r.Main)}|{string.Join(",", r.Sub)}|{r.RareDegree}|{r.Difficulty}");
         var files = packs.List("Xml").Where(e => e.StartsWith("npc/", StringComparison.Ordinal) && e.EndsWith(".xml", StringComparison.Ordinal)).ToList();
         if (files.Count == 0)
         {

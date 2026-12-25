@@ -81,8 +81,9 @@ public sealed class UpperHudController : UiController
             Listen(fishingBook, "buttonClick", () => ToggleFishingBook?.Invoke());   // AddClickHandler(OnFishingBookClick)
         if (Host.Child("m_keyboardGuideButton") is { } keyboardGuide)
             Listen(keyboardGuide, "buttonClick", () => ToggleKeyboardGuide?.Invoke());   // AddClickHandler(OnKeyboardGuideClick) (:272-273)
-        if (Host.Child("m_pcBangButton") is { } pcBang)
-            Listen(pcBang, "buttonClick", () => PcBangClick?.Invoke());                  // AddClickHandler(SendPcBangBonus) (uiupperhuddialog.cpp:491)
+        foreach (string name in new[] { "m_pcBangButton", "m_pcBangButtonCn1", "m_pcBangButtonCn2" })
+            if (Host.Child(name) is { } pcBang)
+                Listen(pcBang, "buttonClick", () => PcBangClick?.Invoke());              // AddClickHandler(SendPcBangBonus) on all three (uiupperhuddialog.cpp:267-269)
         if (Host.Child("m_searchInput") is { } searchInput)
         {
             Listen(searchInput, "focusOut", OnSearchInputFocusOut);                 // AddFocusOutListener(FUN_141357050)
@@ -317,19 +318,21 @@ public sealed class UpperHudController : UiController
         if (Host.FindNamed("m_clockIcon", Root) is { } icon) Host.Invoke(icon, "gotoAndStop", "clock");
     }
 
-    /// <summary>RefreshPcBang / SetPcBangState (uiupperhuddialog.cpp:795, 972): KR shows m_pcBangButton once Info arrived.</summary>
+    /// <summary>RefreshPcBang / SetPcBangState (uiupperhuddialog.cpp:795, 972): KR shows m_pcBangButton once Info
+    /// arrived, CN one button for the grades 1 to 3 and another for 0 and 4. NA shows none of its own; the badge is the KR button's.</summary>
     public void RefreshPcBang()
     {
         if (Host?.Entity == null) return;
         var btn = Host.Child("m_pcBangButton");
-        Host.SetVisible(btn, PcBangGrade >= 0);
+        bool cn = Model.Tables.IsRegionCn;
+        Host.SetVisible(btn, !cn && PcBangGrade >= 0);
         if (btn is AsDisplayObject pcBangBtn)
         {
             Host.SetChildVisible("badge", PcBangReceivable > 0, pcBangBtn);
             Host.SetChildText("badgeCount", PcBangReceivable.ToString(), pcBangBtn);
         }
-        Host.SetVisible(Host.Child("m_pcBangButtonCn1"), false);
-        Host.SetVisible(Host.Child("m_pcBangButtonCn2"), false);
+        Host.SetVisible(Host.Child("m_pcBangButtonCn1"), cn && PcBangGrade is >= 1 and <= 3);
+        Host.SetVisible(Host.Child("m_pcBangButtonCn2"), cn && PcBangGrade is 0 or 4);
     }
 
     // The scrolling notice (uiupperhuddialog.cpp:615-626, :770-840): the field scrolls left at m_fNoticeSpeed pixels a second from

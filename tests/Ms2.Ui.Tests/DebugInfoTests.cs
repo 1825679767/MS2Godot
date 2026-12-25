@@ -436,6 +436,8 @@ public class DebugInfoTests
     [TestCase("NA", false, "GMS2")]
     [TestCase("NA", true, "GMS2")]
     [TestCase("", false, "")]
+    [TestCase("CN", false, "CMS2")]
+    [TestCase("CN", true, "CMS2")]
     [TestCase("JP", false, "JP")]
     public void TheDataSetNameFollowsTheLocale(string locale, bool patched, string expected) =>
         Assert.That(DebugInfoText.DataSetName(locale, patched), Is.EqualTo(expected));

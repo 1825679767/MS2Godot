@@ -110,8 +110,8 @@ public class WeaponCubeSweepTests
         Assert.That(refusedByRange, Is.GreaterThan(0), "the range refuses some cubes from the cell's far point");
         Assert.That(outOfReach, Is.EqualTo(0), "cubes with no point whose near cell is theirs");
         // the counts the data holds today (a changed number is a data change to look at, not a failure of the pick)
-        // kms: the dev client's own data has 286 maps with weapon cubes, the restored data one more; the cubes are the same 8507
-        if (!UiDataRows.IsKr(packs)) Assert.That((mapsWith, weapons), Is.EqualTo((282, 8472)), "maps with weapon cubes, weapon cubes");
+        // kms: the dev client's own data has 286 maps with weapon cubes, the restored data and the Chinese one more; the cubes are the same 8507
+        if (LobbyFeatures.LocaleOf(packs) == "NA") Assert.That((mapsWith, weapons), Is.EqualTo((282, 8472)), "maps with weapon cubes, weapon cubes");
         else
         {
             Assert.That(mapsWith, Is.EqualTo(286).Or.EqualTo(287), "maps with weapon cubes");

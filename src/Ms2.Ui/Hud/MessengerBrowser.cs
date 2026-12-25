@@ -492,13 +492,14 @@ public sealed class MessengerBrowser
     /// FUN_14183f080(line, 0, font size) (texttohtml.cpp:401): s_html_chat_notice (0x676) with s_color21
     /// (chatTextSystemMessage) and the shared font size. The callers give a finished text, so for a later switch to streamer mode
     /// the names in it are found among the ones last drawn (<see cref="StreamerNames.DrawnIn"/>). A line made with the mode on
-    /// keeps its labels.
+    /// keeps its labels. <paramref name="hidden"/>: the line streamer mode has in place of this one, when it is not only names.
     /// </summary>
-    public void AddSystemLine(string text, int kind)
+    public void AddSystemLine(string text, int kind, string hidden)
     {
         if (string.IsNullOrEmpty(text)) return;
         bool now = IsStreamerMode;
         string self = Model?.HasLocalPlayer == true ? Model.Player.Name : null;
+        if (hidden != null) { AddLog(Line(now ? hidden : text, now), kind, sm => Line(sm ? hidden : text, sm)); return; }
         string line = Line(text, now);
         // the own name's words are put in here, after the caller's names
         var names = now ? null : Model?.StreamerNames.DrawnIn(Tables.ReservedWords.ReplaceValueWords(text, self));
@@ -512,6 +513,9 @@ public sealed class MessengerBrowser
         string Line(string t, bool sm) => ClientFormat.Format(Tables.Common("s_html_chat_notice"), Tables.ChatTextColors["chatTextSystemMessage"],
             (uint)GlobalScreen.FontSize, Tables.ReservedWords.ReplaceValueWords(t, self == null ? null : ShownName(self, sm)));
     }
+
+    /// <summary>A system line whose names are all that streamer mode hides.</summary>
+    public void AddSystemLine(string text, int kind) => AddSystemLine(text, kind, null);
 
     string ShownName(string name, bool enabled)
     {

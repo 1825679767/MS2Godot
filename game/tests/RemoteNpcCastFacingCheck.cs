@@ -45,7 +45,7 @@ public partial class RemoteNpcCastFacingCheck : Node3D
         AddChild(field);
         layer = new RemoteLayer(field, builder, 1);
         npcs = (NpcLayer)typeof(RemoteLayer).GetField("npcs", Private).GetValue(layer);
-        _ = Run(packs);
+        _ = Guarded(packs);
     }
 
     async System.Threading.Tasks.Task Frame() => await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
@@ -64,6 +64,13 @@ public partial class RemoteNpcCastFacingCheck : Node3D
     float Drawn(int obj) => Mathf.Wrap(Mathf.RadToDeg(npcs.Info(obj)?.yaw ?? float.NaN), -180f, 180f);
 
     static float Off(float a, float b) => Mathf.Abs(Mathf.Wrap(a - b, -180f, 180f));
+
+    /// <summary>A throw fails the check: a task nobody waits for keeps it to itself, and the scene never ended.</summary>
+    async System.Threading.Tasks.Task Guarded(PackSet packs)
+    {
+        try { await Run(packs); }
+        catch (System.Exception e) { fails.Add(e.ToString()); Done("threw"); }
+    }
 
     async System.Threading.Tasks.Task Run(PackSet packs)
     {
@@ -85,7 +92,7 @@ public partial class RemoteNpcCastFacingCheck : Node3D
         var skills = new SkillTable();
         var row = new SkillLevelRow { Level = 1 };
         row.Motions.Add(new SkillMotion { SequenceName = seq });
-        ((Dictionary<int, List<SkillLevelRow>>)typeof(SkillTable).GetField("skills", Private).GetValue(skills))[Skill] = new() { row };
+        skills.Put(Skill, row);
         typeof(RemoteLayer).GetField("skillMotions", Private).SetValue(layer, skills);
 
         // the cast alone: its rotation is the first the npc hears of the new facing

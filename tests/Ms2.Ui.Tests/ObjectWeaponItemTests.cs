@@ -249,7 +249,7 @@ public class ObjectWeaponItemTests
         var tables = GameTables.Shared(packs, "en");
         var items = tables.Items;
         var actions = WeaponActionTable.Load(packs);
-        bool gms2 = !UiDataRows.IsKr(packs);   // by the data read: a GMS2 run points both variables at GMS2
+        bool gms2 = UiDataRows.IsNa(packs);   // by the data read: a GMS2 run points both variables at GMS2
         var ids = ObjectWeaponIds(packs);
         Assert.That(ids, Is.Not.Empty, "the object weapon items");
         var models = tables.ItemModels;

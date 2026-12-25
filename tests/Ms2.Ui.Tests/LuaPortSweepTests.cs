@@ -142,7 +142,7 @@ public class LuaPortSweepTests
             (a, l) => MasteryRecipeTable.LuaGatheringSuccessProp(U(a[0]), U(a[1]), U(a[2]), l, I(a[3]))),
         Longs("calcGatheringObjectgMaxCount", Grid(Span(0, 40), Span(0, 60)), (a, _) => MasteryRecipeTable.LuaGatheringMaxCount(U(a[0]), U(a[1]))),
         Ints("calcManufactureCompleteByMerat", Grid(Span(0, 40000, 7).Concat(Of(119, 120, 121, 3599, 3600, 3601, 7199, 7200, 7201, 10799, 10800, 10801, 28799, 28800, 28801)).ToArray()),
-            (a, _) => ManufactureDialogController.MeratCost((long)a[0])),
+            (a, l) => ManufactureDialogController.MeratCost((long)a[0], l)),
 
         // items
         new("calcOHItemAdditionalLevel", Grid(Span(0, 6), Span(0, 6), Of(0, 1, 5, 6, 10, 15), Of(0, 1, 5, 6, 10, 15)),
@@ -211,8 +211,8 @@ public class LuaPortSweepTests
                 lua.Random = (low, high) => (low, high) == (4, 5) ? I(a[1]) : throw new NotSupportedException($"random({low}, {high})");
                 return lua.Call("calcKillCountMsg", a[0]).Str(1);
             }),
-        Ints("calcRevivalMerat", Grid(Span(0, 99), Span(0, 12)), (a, _) => RevivalDialogController.CalcMerat(I(a[0]), I(a[1]))),
-        Ints("calcRevivalMeso", Grid(Span(0, 99), Span(0, 5), Span(0, 3)), (a, _) => RevivalDialogController.CalcMeso(I(a[0]), I(a[1]), I(a[2]))),
+        Ints("calcRevivalMerat", Grid(Span(0, 99), Span(0, 12)), (a, l) => RevivalDialogController.CalcMerat(I(a[0]), I(a[1]), l)),
+        Ints("calcRevivalMeso", Grid(Span(0, 99), Span(0, 5), Span(0, 3)), (a, l) => RevivalDialogController.CalcMeso(I(a[0]), I(a[1]), I(a[2]), l)),
         new("getMesoRevivalDailyMaxCount", Grid(Of(0)), (_, _) => (long)RevivalWiring.MesoRevivalDailyMax,
             (lua, _) => lua.Call("getMesoRevivalDailyMaxCount").Int(1)),
         Ints("calcAvailableSkillPoint", Grid(Span(0, 120)), (a, _) => HighlightGameMenuController.AvailableSkillPoint(I(a[0]))),
@@ -224,6 +224,12 @@ public class LuaPortSweepTests
             (a, _) => RegionSpawnTable.Weight(I(a[0]), I(a[1]), I(a[2]), I(a[3]))),
         Ints("calcTaxiCharge", Grid(Span(0, 60), Span(0, 99)), (a, _) => TaxiManager.CalcTaxiCharge(I(a[0]), W(a[1]))),
         Ints("calcAirTaxiCharge", Grid(Span(0, 99)), (a, _) => TaxiManager.CalcAirTaxiCharge(W(a[0]))),
+
+        // the older guild levels
+        Ints("calcGuildFundMax", Grid(Span(-3, 120)), (a, _) => OldGuildLevels.FundMax(I(a[0]))),
+        Ints("calcGetExtendCapacity", Grid(Span(-3, 120)), (a, _) => OldGuildLevels.NextPlaces(I(a[0]))),
+        Ints("calcGetExtendCapacityPrice", Grid(Span(-3, 120)), (a, _) => OldGuildLevels.NextPlacesPrice(I(a[0]))),
+        Ints("calcGuildSkillCost", Grid(Of(0, 50, 60, 70), Span(-1, 90), Of(0, 1, 3, 5, 9, 10, 11, 99, 1000, 12345, 99999, 20000000)), (a, _) => OldGuildLevels.SkillCost(I(a[1]), I(a[2]))),
 
         // the markets
         Longs("calc_blackMarketRegisterDeposit", Grid(Prices), (a, _) => BlackMarketBook.RegisterDeposit((long)a[0])),

@@ -113,6 +113,8 @@ public sealed class UgcItemEditDialogController : UiController, IMessageBoxListe
     public Func<IReadOnlyList<UgcCategory>> Categories = () => Array.Empty<UgcCategory>();
     /// <summary>The local player's gender (0 male, 1 female), -1 without a local player.</summary>
     public Func<int> Gender = () => -1;
+    /// <summary>CFeatureManager::IsRegionCN: the data's locale is CN.</summary>
+    public Func<bool> RegionCn = () => false;
     /// <summary>PC::GetJobGroupId() for GetModelIndexForItem (@0x141b42b20, uiugcitemeditdialog.cpp:1569); null skips job check.</summary>
     public Func<int> JobGroup;
     /// <summary>Captures (left, top, right, bottom) of the dialog render target to <paramref name="path"/> (SaveRenderTargetImage
@@ -251,7 +253,7 @@ public sealed class UgcItemEditDialogController : UiController, IMessageBoxListe
             ["arrRadio"] = radios, ["radioSelectedIndex"] = 1, ["myModelRadioIndex"] = 1,
             ["dpCategory"] = DataProvider(cats), ["dpCategorySelectedIndex"] = 0,
             ["dpGender"] = DataProvider(genderRows), ["dpGenderSelectedIndex"] = selected,
-            ["slotBindID"] = "ugcitemedit", ["defaultSize"] = 0xb0,
+            ["slotBindID"] = "ugcitemedit", ["defaultSize"] = Model.Tables.IsRegionCn ? 0x168 : 0xb0,   // uiugcitemeditdialog.cpp:298
             ["ugcNameDefaultText"] = ClientFormat.Format(ByKey("s_ugc_itemedit_input_name"), min, max),
             ["ugcNameLengthMax"] = max,
             ["setDesignDataImpl"] = (Func<object[], object>)(a => { Host.RT.Guard("setDesignDataImpl", () => SetDesignData(a.Length > 0 ? a[0] : null)); return null; }),   // uiugcitemeditdialog.cpp:294
@@ -675,7 +677,7 @@ public sealed class UgcItemEditDialogController : UiController, IMessageBoxListe
     {
         if (Host?.Entity == null) return;
         var frame = CameraFrame();
-        if (frame != null && Manager.IsRegionCn()) return;
+        if (frame != null && RegionCn()) return;
         Host.Invoke(Host.Entity, "setCameraPosition", frame?.X ?? 0, frame?.Y ?? 0, frame == null);
     }
 

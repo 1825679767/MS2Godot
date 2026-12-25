@@ -93,7 +93,7 @@ public sealed record ItemScriptBoxResult(int Mode, IReadOnlyList<ItemScriptBoxIt
         if (mode is not (LulluMode or PetBoxMode or GachaMode)) return null;
         int n = r.ReadInt();
         var items = new List<ItemScriptBoxItem>(Math.Max(0, Math.Min(n, 64)));
-        for (int i = 0; i < n; i++) items.Add(new ItemScriptBoxItem(r.ReadInt(), r.ReadInt(), r.ReadInt(), r.ReadBool()));
+        for (int i = 0; i < n; i++) items.Add(new ItemScriptBoxItem(ItemReader.Name(r.ReadInt()), r.ReadInt(), r.ReadInt(), r.ReadBool()));
         return new ItemScriptBoxResult(mode, items);
     }
 }

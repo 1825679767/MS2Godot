@@ -34,6 +34,7 @@ public class SaleHousingTooltipTests
         var (icon, vspace) = type switch
         {
             9 => (red ? "export_common_icon_redmerat" : "export_common_icon_merat", -4),
+            3 when red && m.IsFeatureEnabled(Ms2.Ui.Hud.CubeBillDialogController.RedMeratUGCDesign) => ("export_common_icon_rbmerat", -4),
             _ => Shop.ShopController.CurrencyIcon(type, 0, red),
         };
         return Ms2.Quest.ClientFormat.Format(m.Tables.Common("s_common_payment"), AchieveTexts.Group(amount), icon, vspace);

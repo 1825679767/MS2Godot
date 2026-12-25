@@ -37,9 +37,8 @@ public partial class NpcKeyEffectPreloadCheck : Node3D
 
     public override void _Ready()
     {
-        covered = NpcBakes.Covered;
-        NpcBakes.Covered = () => true;
-        Settings.BakedNpcAnimation = false;
+        covered = NpcLayer.Covered;
+        NpcLayer.Covered = () => true;
         var packs = PackSet.Shared(Settings.DataDir);
         var table = new NpcTable(packs);
         ids = (System.Environment.GetEnvironmentVariable("MS2_KEYFX_NPC") ?? "21000001,23000101,23000400,24000409")
@@ -97,7 +96,7 @@ public partial class NpcKeyEffectPreloadCheck : Node3D
         SetProcess(false);
         try { layer?.DropModelPrep(); pre?.Free(); lease?.Dispose(); NifCache.Clear(); }
         catch (Exception e) { fails.Add(e.ToString()); }
-        if (covered != null) NpcBakes.Covered = covered;
+        if (covered != null) NpcLayer.Covered = covered;
         foreach (var f in fails) GD.PrintErr("FAIL " + f);
         GD.Print(fails.Count == 0 ? "npc key effect preload: ok" : $"npc key effect preload: {fails.Count} FAILED");
         GetTree().Quit(fails.Count == 0 ? 0 : 1);

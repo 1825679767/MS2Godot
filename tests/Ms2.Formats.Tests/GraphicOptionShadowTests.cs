@@ -45,6 +45,6 @@ public class GraphicOptionShadowTests
         // GMS2 map/61000023.xml has <shadow intensity="0.3" simpleshadow="0.5"/> (searched all 1686 map/*.xml files
         // and all 115322 entries in GMS2 Xml.m2d for optionHighLevel: 0 matches; <shadow> only has intensity/simpleshadow).
         Assert.That(FieldData.XBlockOf(packs, 61000023) is { } xb ? FieldData.FindByXBlock(packs, xb).ShadowOptionHighLevel : -1,
-            Is.EqualTo(RcGap.IsKr(packs) ? 3 : 0));
+            Is.EqualTo(DataSets.Name != "gms2" ? 3 : 0));
     }
 }

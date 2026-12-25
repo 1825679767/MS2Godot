@@ -272,6 +272,29 @@ public sealed class PhoneKit
         return p;
     }
 
+    /// <summary>A line in a part, smaller or cut when it is longer than its room; <paramref name="cut"/>: only cut. The width it takes.</summary>
+    public double Put(PhonePart p, string s, int size, uint color, int x, int middle, double room, bool cut = false, PhoneAlign align = PhoneAlign.Left)
+    {
+        if (string.IsNullOrEmpty(s) || room <= 0) return 0;
+        int small = Math.Min(size, M.Small);
+        if (!cut) while (size > small && Width(s, size) > room) size = Math.Max(small, size - Math.Max(1, size / 16));
+        if (Width(s, size) > room) s = Cut(s, size, room);
+        p.Texts.Add(new PhoneText(s, size, color, x, middle, align));
+        return Width(s, size);
+    }
+
+    /// <summary>Writes a text over as many lines as it needs; returns where the next one begins.</summary>
+    public int Paragraph(List<PhonePart> into, string name, IReadOnlyList<PhoneRun> text, int size, int x, int y, int width)
+    {
+        int line = LinePitch(size), n = 0;
+        foreach (var runs in Wrap(text, size, width))
+        {
+            into.Add(Line(name + " " + n++, runs, size, x, y, line));
+            y += line;
+        }
+        return y;
+    }
+
     /// <summary>How far to move a text whose field takes its place while it is written, so that its letters stay where they are: a page
     /// sets the first letter's ink at its place, a field the letter's own room.</summary>
     public int Written(string text, int size) => string.IsNullOrEmpty(text) ? 0 : (int)Math.Round(Font.Ink(text, size).Left);

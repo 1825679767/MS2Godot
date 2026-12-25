@@ -86,7 +86,7 @@ public partial class HudScene
         book.ItemName = t.ItemName;
         book.PropertyProtectionTime = () => t.PropertyProtectionTime;
         book.ItemData = t.Items;
-        book.Locale = t.Locale;
+        book.Locale = t.ServerLocale;
         book.SellMinPrice = () => t.BlackMarketSellMinPrice;
         book.SellMaxPrice = () => t.BlackMarketSellMaxPrice;
         book.FindItem = uid => find(uid) is { } e ? InventoryController.ToItem(e, t.Items) : null;

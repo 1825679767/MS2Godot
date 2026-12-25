@@ -1,7 +1,7 @@
 using System.Globalization;
 using System.Xml.Linq;
-using Ms2.Formats.Cache;
 using Ms2.Formats.Pack;
+using Ms2.Formats.Text;
 using Ms2.Formats.World;
 
 namespace Ms2.Ui.Items;
@@ -258,39 +258,57 @@ public sealed class ItemData
 
     /// <summary>ItemMusicScore::LoadElement (@0x14054a8c0, itemdatastruct.cpp:1883): a &lt;MusicScore&gt; row, the item's own (GMS2 item
     /// files) or its table/musicscore.xml row (KMS, CItemDataTable::LoadMusicScore).</summary>
-    internal void LoadMusicScore(XElement ms)
+    internal void LoadMusicScore(TableXml.Node ms)
     {
-        CustomNote = ((string)ms.Attribute("isCustomNote"))?.ToLowerInvariant() is "true" or "1";
+        CustomNote = ms["isCustomNote"]?.ToLowerInvariant() is "true" or "1";
         Int(ms, "playCount", ref MusicPlayCount);
         Int(ms, "playTime", ref MusicPlayTime);
         Int(ms, "recommendCategoryId", ref MusicRecommendCategory);
         Int(ms, "noteLengthMax", ref MusicNoteLengthMax);
         Int(ms, "masteryValueMax", ref MusicMasteryValueMax);
-        MusicFileName = (string)ms.Attribute("fileName") ?? "";
+        MusicFileName = ms["fileName"] ?? "";
     }
 
-    public static ItemData Load(int id, XElement env, bool globalTransferType = false)
+    /// <summary>Ours: the server named this item and the player's files have no row for it (<see cref="ItemDataTable.NoteFromServer"/>);
+    /// only the id is real.</summary>
+    public bool StandIn { get; private init; }
+
+    /// <summary>The slotMax cap: a stand-in's amount is shown as the server sent it.</summary>
+    public const uint StandInSlotMax = 99999;
+
+    /// <summary>The icon of a stand-in without an icon file of its own: the plain white hexagon all sets of files hold.</summary>
+    public const string StandInIcon = "default_market";
+
+    /// <summary>What the windows show for an item without data: its icon file when the pack holds one, else a neutral one; every other
+    /// field is empty, and the server alone says no to a sale. A gem's id tells its type (<see cref="Ms2.Net.Packets.ItemReader.UnlistedExtra"/>).</summary>
+    internal static ItemData StandInFor(int id, bool hasIcon) => new()
+    {
+        Id = id, StandIn = true, SlotMax = StandInSlotMax, ShopSell = true, SlotIcon = hasIcon ? "" : StandInIcon,
+        Type = Ms2.Net.Packets.ItemReader.UnlistedExtra(id) == Ms2.Net.Packets.ItemExtra.Gem ? 7 : 0,
+    };
+
+    public static ItemData Load(int id, TableXml.Node env, bool globalTransferType = false)
     {
         var d = new ItemData { Id = id };
-        if (env.Element("customize") is { } own && Atoi((string)own.Attribute("colorPalette") ?? "0") != 0)
+        if (env.Element("customize") is { Exists: true } own && Atoi(own["colorPalette"] ?? "0") != 0)
             d.OwnColourHead = ItemModelTable.HeadOf(own, Array.Empty<int>());
-        if (env.Element("basic") is { } b)
+        if (env.Element("basic") is { Exists: true } b)
         {
             Int(b, "originID", ref d.OriginId);
-            d.StringTag = (string)b.Attribute("stringTag") ?? "";
-            d.AttributeTag = (string)b.Attribute("attributeTag") ?? "";
+            d.StringTag = b["stringTag"] ?? "";
+            d.AttributeTag = b["attributeTag"] ?? "";
         }
-        if (env.Element("slots")?.Element("slot") is { } slot) d.FirstSlot = (string)slot.Attribute("name") ?? "";
-        if (env.Element("MusicScore") is { } ms) d.LoadMusicScore(ms);
-        if (env.Element("ucc") is { } ucc) d.UccMesh = (string)ucc.Attribute("mesh") ?? "";
-        if (env.Element("maid") is { } maid) Int(maid, "maidID", ref d.MaidElementId);
-        if (env.Element("Shop") is { } shop) Int(shop, "systemShopID", ref d.SystemShopId);   // GMS2 data only
-        if (env.Element("gem") is { } gem) { Int(gem, "system", ref d.GemSystem); Int(gem, "property", ref d.GemProperty); }   // GMS2 data only
-        if (env.Element("property") is { } p)
+        if (env.Element("slots").Element("slot") is { Exists: true } slot) d.FirstSlot = slot["name"] ?? "";
+        if (env.Element("MusicScore") is { Exists: true } ms) d.LoadMusicScore(ms);
+        if (env.Element("ucc") is { Exists: true } ucc) d.UccMesh = ucc["mesh"] ?? "";
+        if (env.Element("maid") is { Exists: true } maid) Int(maid, "maidID", ref d.MaidElementId);
+        if (env.Element("Shop") is { Exists: true } shop) Int(shop, "systemShopID", ref d.SystemShopId);   // GMS2 data only
+        if (env.Element("gem") is { Exists: true } gem) { Int(gem, "system", ref d.GemSystem); Int(gem, "property", ref d.GemProperty); }   // GMS2 data only
+        if (env.Element("property") is { Exists: true } p)
         {
             Int(p, "type", ref d.Type);
-            if (p.Element("sell") is { } sell)
-                d.SellPrices = SellList((string)sell.Attribute("price"), (string)sell.Attribute("priceCustom"));
+            if (p.Element("sell") is { Exists: true } sell)
+                d.SellPrices = SellList(sell["price"], sell["priceCustom"]);
             Int(p, "subtype", ref d.Subtype);
             Int(p, "iconCode", ref d.IconCode);
             Int(p, "itemGroup", ref d.ItemGroup);
@@ -299,25 +317,25 @@ public sealed class ItemData
             Int(p, "param1", ref d.Param1);
             Int(p, "param2", ref d.Param2);
             Int(p, "doNotPreview", ref d.DoNotPreview);         // ItemProperty::Load (itemdatastruct.cpp:1127)
-            d.BlackMarketCategory = (string)p.Attribute("blackMarketCategory") ?? "";
+            d.BlackMarketCategory = p["blackMarketCategory"] ?? "";
             Int(p, "survival", ref d.Survival);                 // GMS2 only (Gms2InventoryTabOf)
             Int(p, "skin", ref d.Skin);                         // GMS2 only (Gms2InventoryTabOf)
-            d.PieceTag = ((string)p.Attribute("functionTags") ?? "").Split(',').Contains("piece");
+            d.PieceTag = (p["functionTags"] ?? "").Split(',').Contains("piece");
             if (Unsigned(p, "slotMax", out uint slotMax)) d.SlotMax = slotMax;
             d.SlotMax = Math.Min(d.SlotMax, 99999u);
-            d.Category = (string)p.Attribute("category") ?? d.Category;
-            d.SlotIcon = (string)p.Attribute("slotIcon") ?? d.SlotIcon;
-            d.SlotIconCustom = (string)p.Attribute("slotIconCustom") ?? d.SlotIconCustom; // GMS2 ItemProperty::Load (@0x140351960, @0x140351b55)
-            d.Movie = (string)p.Attribute("movie") ?? d.Movie;
+            d.Category = p["category"] ?? d.Category;
+            d.SlotIcon = p["slotIcon"] ?? d.SlotIcon;
+            d.SlotIconCustom = p["slotIconCustom"] ?? d.SlotIconCustom; // GMS2 ItemProperty::Load (@0x140351960, @0x140351b55)
+            d.Movie = p["movie"] ?? d.Movie;
             Bool(p, "moveDisable", ref d.MoveDisable);
             Bool(p, "remakeDisable", ref d.RemakeDisable);
             Int(p, "rePackingLimitCount", ref d.RePackingLimitCount);
             Int(p, "rePackingItemConsumeCount", ref d.RePackingItemConsumeCount);
-            if (globalTransferType && p.Attribute("globalRePackingLimitCount") != null) Int(p, "globalRePackingLimitCount", ref d.RePackingLimitCount);
-            if (globalTransferType && p.Attribute("globalRePackingItemConsumeCount") != null)
+            if (globalTransferType && p.Has("globalRePackingLimitCount")) Int(p, "globalRePackingLimitCount", ref d.RePackingLimitCount);
+            if (globalTransferType && p.Has("globalRePackingItemConsumeCount"))
                 Int(p, "globalRePackingItemConsumeCount", ref d.RePackingItemConsumeCount);
-            if ((string)p.Attribute("rePackingScrollID") is { Length: > 0 } scrolls) d.RePackingScrollIds = SplitIds(scrolls);
-            if (globalTransferType && (string)p.Attribute("globalRePackingScrollID") is { Length: > 0 } globalScrolls)
+            if (p["rePackingScrollID"] is { Length: > 0 } scrolls) d.RePackingScrollIds = SplitIds(scrolls);
+            if (globalTransferType && p["globalRePackingScrollID"] is { Length: > 0 } globalScrolls)
                 d.RePackingScrollIds = [.. d.RePackingScrollIds, .. SplitIds(globalScrolls)];
             Int(p, "socketDataId", ref d.SocketDataId);
             Int(p, "gearScore", ref d.GearScore);
@@ -326,56 +344,56 @@ public sealed class ItemData
             // and a pet (type 11) its pet in <pet petID>. All 331 GMS2 ride items name an existing riding row, and of the items
             // KMS also has, 316 of 325 rides and all 203 pets carry KMS's param1 there. STILL-OPEN: the GMS2 client's reader is not
             // in the restored source.
-            if (p.Attribute("param1") == null)
+            if (!p.Has("param1"))
             {
-                if (d.Type == 9 && env.Element("ride") is { } ride) Int(ride, "rideMonster", ref d.Param1);
-                else if (d.Type == 0xb && env.Element("pet") is { } pet) Int(pet, "petID", ref d.Param1);
+                if (d.Type == 9 && env.Element("ride") is { Exists: true } ride) Int(ride, "rideMonster", ref d.Param1);
+                else if (d.Type == 0xb && env.Element("pet") is { Exists: true } pet) Int(pet, "petID", ref d.Param1);
                 // INFERRED: the same for an object weapon (type 1, groups 180..183): the GMS2 file names its skill in
                 // <objectWeaponSkill skillID>, and of the 101 items KMS also has, all 101 carry KMS's param1 there
                 // (ObjectWeaponSkillId; ObjectWeaponItemTests walks them)
-                else if (d.Type == 1 && env.Element("objectWeaponSkill") is { } ow) Int(ow, "skillID", ref d.Param1);
+                else if (d.Type == 1 && env.Element("objectWeaponSkill") is { Exists: true } ow) Int(ow, "skillID", ref d.Param1);
                 // INFERRED: the same for a glide item (type 5): the GMS2 file names its glide skill in <skill skillID>;
                 // all 148 GMS2 type-5 items name a gosGlide skill whose <glideProperty> carries KMS's Table/glideData.xml
                 // row under the same id. STILL-OPEN: the GMS2 client's reader is not in the restored source.
-                else if (d.Type == 5 && env.Element("skill") is { } glideSkill) Int(glideSkill, "skillID", ref d.Param1);
+                else if (d.Type == 5 && env.Element("skill") is { Exists: true } glideSkill) Int(glideSkill, "skillID", ref d.Param1);
             }
         }
-        if (env.Element("limit") is { } l)
+        if (env.Element("limit") is { Exists: true } l)
         {
             Int(l, "levelLimit", ref d.LevelLimit);
             Bool(l, "vip", ref d.Vip);
             Int(l, "vipLevel", ref d.VipLevel);
             Bool(l, "wedding", ref d.Wedding);
             Int(l, "transferType", ref d.TransferType);
-            if (globalTransferType && l.Attribute("globalTransferType") != null) Int(l, "globalTransferType", ref d.TransferType);
+            if (globalTransferType && l.Has("globalTransferType")) Int(l, "globalTransferType", ref d.TransferType);
             Bool(l, "shopSell", ref d.ShopSell);
             Int(l, "enableBreak", ref d.EnableBreak);
             Bool(l, "enableRegisterMeratMarket", ref d.EnableRegisterMeratMarket);
             Bool(l, "exceptEnchant", ref d.ExceptEnchant);
             Int(l, "genderLimit", ref d.GenderLimit);
-            if ((string)l.Attribute("jobLimit") is { } jl)
+            if (l["jobLimit"] is { } jl)
                 foreach (var t in jl.Split(',', StringSplitOptions.RemoveEmptyEntries)) d.JobLimit.Add(Atoi(t));
-            if ((string)l.Attribute("disableJobLimit") is { } dj)
+            if (l["disableJobLimit"] is { } dj)
                 foreach (var t in dj.Split(',', StringSplitOptions.RemoveEmptyEntries)) d.DisableJobLimit.Add(Atoi(t));
-            if ((string)l.Attribute("recommendJobs") is { } jobs)
+            if (l["recommendJobs"] is { } jobs)
                 foreach (var t in jobs.Split(',', StringSplitOptions.RemoveEmptyEntries))
                     // INFERRED: the GMS2 files write recommendJobs="0" on 22,977 items where the KMS files leave it empty, and mean any job
                     // (a job id 0 does not exist); STILL-OPEN: the GMS2 client's reader is not in the restored source
                     if (Atoi(t) != 0) d.RecommendJobs.Add(Atoi(t));
         }
-        if (env.Element("material") is { } mat) { Int(mat, "attack", ref d.AttackMaterial); Int(mat, "ui", ref d.UiMaterial); }
-        if (env.Element("option") is { } opt)
+        if (env.Element("material") is { Exists: true } mat) { Int(mat, "attack", ref d.AttackMaterial); Int(mat, "ui", ref d.UiMaterial); }
+        if (env.Element("option") is { Exists: true } opt)
         {
             Int(opt, "constantID", ref d.ConstantId);
             Int(opt, "randomID", ref d.RandomId);
             // the GMS2 item files name them "constant" and "random" (<option static random constant ...>; no KMS row has either):
             // the codes of itemoption/constant/ and itemoption/option/random/ (ItemOptionTables). STILL-OPEN: the GMS2 client's
             // reader is not in the restored source.
-            if (opt.Attribute("constantID") == null) Int(opt, "constant", ref d.ConstantId);
-            if (opt.Attribute("randomID") == null) Int(opt, "random", ref d.RandomId);
-            if (opt.Attribute("randomMakeType") != null)
+            if (!opt.Has("constantID")) Int(opt, "constant", ref d.ConstantId);
+            if (!opt.Has("randomID")) Int(opt, "random", ref d.RandomId);
+            if (opt.Has("randomMakeType"))
             {
-                d.RandomMakeType = Atoi((string)opt.Attribute("randomMakeType"));
+                d.RandomMakeType = Atoi(opt["randomMakeType"]);
                 d.VariationTable = VariationTableOf(env.Element("slots"));
             }
             Int(opt, "optionLevel", ref d.OptionLevel);
@@ -389,17 +407,17 @@ public sealed class ItemData
             // every locale these files are for; no KMS file has it
             Int(opt, "globalOptionLevelFactor", ref d.OptionLevelFactor);
         }
-        if (env.Element("AdditionalEffect") is { } ae)
+        if (env.Element("AdditionalEffect") is { Exists: true } ae)
         {
-            d.AdditionalEffectIds.AddRange(((string)ae.Attribute("id") ?? "").Split(',', StringSplitOptions.RemoveEmptyEntries));
-            foreach (var lv in ((string)ae.Attribute("level") ?? "").Split(',', StringSplitOptions.RemoveEmptyEntries))
+            d.AdditionalEffectIds.AddRange((ae["id"] ?? "").Split(',', StringSplitOptions.RemoveEmptyEntries));
+            foreach (var lv in (ae["level"] ?? "").Split(',', StringSplitOptions.RemoveEmptyEntries))
                 d.AdditionalEffectLevels.Add((ushort)Atoi(lv));
         }
-        if (env.Element("skill") is { } sk) { Int(sk, "skillID", ref d.SkillId); Int(sk, "skillLevel", ref d.SkillLevel); }
-        if (env.Element("function") is { } f)
+        if (env.Element("skill") is { Exists: true } sk) { Int(sk, "skillID", ref d.SkillId); Int(sk, "skillLevel", ref d.SkillLevel); }
+        if (env.Element("function") is { Exists: true } f)
         {
-            d.FunctionName = (string)f.Attribute("name") ?? "";
-            d.FunctionParameter = (string)f.Attribute("parameter") ?? "";
+            d.FunctionName = f["name"] ?? "";
+            d.FunctionParameter = f["parameter"] ?? "";
             Int(f, "param1", ref d.FunctionParam1);
             Int(f, "param2", ref d.FunctionParam2);
             Int(f, "param3", ref d.FunctionParam3);
@@ -407,8 +425,8 @@ public sealed class ItemData
             bool xml = s.Length > 1 && s[0] == '<' && s[^1] == '>';
             if (!xml) d.FunctionArgs.AddRange(s.Split(',', StringSplitOptions.RemoveEmptyEntries));
         }
-        if (env.Element("tool") is { } tool) Int(tool, "itemPreset", ref d.ItemPreset);
-        if (env.Element("install") is { } inst)
+        if (env.Element("tool") is { Exists: true } tool) Int(tool, "itemPreset", ref d.ItemPreset);
+        if (env.Element("install") is { Exists: true } inst)
         {
             Int(inst, "objCode", ref d.InstallObjCode);
             Int(inst, "space", ref d.InstallSpace);
@@ -420,27 +438,27 @@ public sealed class ItemData
             Int(inst, "attachable", ref d.InstallAttachable);
             Int(inst, "wall", ref d.InstallWall);
             Int(inst, "bankType", ref d.InstallBankType);
-            d.InstallAsset = (string)inst.Attribute("asset");
-            d.InstallPreset = (string)inst.Attribute("preset");
-            Guide.GuideXml.Float(inst, "staticAngle", ref d.InstallStaticAngle);
+            d.InstallAsset = inst["asset"];
+            d.InstallPreset = inst["preset"];
+            if (inst["staticAngle"] is { } angle && Guide.GuideXml.ScanFloat(angle, out float staticAngle)) d.InstallStaticAngle = staticAngle;
             Int(inst, "generatePhysX", ref d.InstallGeneratePhysX);
             Int(inst, "cubeProp", ref d.InstallCubeProp);
             Int(inst, "animatable", ref d.InstallAnimatable);
             Int(inst, "indoor", ref d.InstallIndoor);
             Int(inst, "propCollisionGroup", ref d.InstallPropCollisionGroup);
-            d.InstallMapAttribute = (string)inst.Attribute("mapAttribute");
-            d.InstallPhysXDimension = Skills.MagicPathTable.Point3((string)inst.Attribute("physXdimension"));
+            d.InstallMapAttribute = inst["mapAttribute"];
+            d.InstallPhysXDimension = Skills.MagicPathTable.Point3(inst["physXdimension"]);
         }
-        if (env.Element("fusion") is { } fu) Int(fu, "fusionable", ref d.Fusionable);
-        if (env.Element("PCBang") is { } pc) Bool(pc, "PCBang", ref d.PCBang);
-        if (env.Element("life") is { } life)
+        if (env.Element("fusion") is { Exists: true } fu) Int(fu, "fusionable", ref d.Fusionable);
+        if (env.Element("PCBang") is { Exists: true } pc) Bool(pc, "PCBang", ref d.PCBang);
+        if (env.Element("life") is { Exists: true } life)
         {
             Int(life, "usePeriod", ref d.UsePeriod);
-            var fields = ((string)life.Attribute("expirationPeriod") ?? "").Split('-', StringSplitOptions.RemoveEmptyEntries).Select(Atoi).ToArray();
+            var fields = (life["expirationPeriod"] ?? "").Split('-', StringSplitOptions.RemoveEmptyEntries).Select(Atoi).ToArray();
             if (fields.Length == 6) d.ExpirationFields = MsTimeFields(fields[0], fields[1], fields[2], fields[3], fields[4], fields[5]);
             Int(life, "expirationType", ref d.ExpirationType);
             int weeks = 0; Int(life, "numberOfWeeksMonths", ref weeks); d.NumberOfWeeksMonths = (uint)weeks;
-            d.TermTag = (string)life.Attribute("termTag") ?? "";
+            d.TermTag = life["termTag"] ?? "";
         }
         return d;
     }
@@ -594,7 +612,7 @@ public sealed class ItemData
 
     /// <summary>Reads <see cref="Gms2"/> from the item's environment, with the transfer type's NA form
     /// (<see cref="Gms2ItemRules.Load"/>); only on the GMS2 per-item path.</summary>
-    internal void LoadGms2Rules(XElement env, bool globalTransferType, bool globalTransferTypeNA) =>
+    internal void LoadGms2Rules(TableXml.Node env, bool globalTransferType, bool globalTransferTypeNA) =>
         Gms2 = Gms2ItemRules.Load(env, globalTransferType, globalTransferTypeNA, ref TransferType);
 
     /// <summary>property@survival (the GMS2 &lt;property&gt; reader @0x140351a8d keeps it at +0x38 of the block, data+0x320).</summary>
@@ -725,11 +743,11 @@ public sealed class ItemData
     /// (the GMS2 exe is packed): the order and the sets are the Maple2 server reference's (RandomStats.GetRange, Item.IsAccessory,
     /// IsArmor, IsWeapon), which reads the same files.
     /// </summary>
-    internal static string VariationTableOf(XElement slots)
+    internal static string VariationTableOf(TableXml.Node slots)
     {
         bool acc = false, armor = false, weapon = false;
-        foreach (var e in slots?.Elements("slot") ?? Enumerable.Empty<XElement>())
-            switch ((string)e.Attribute("name"))
+        foreach (var e in slots.Elements("slot"))
+            switch (e["name"])
             {
                 case "FH" or "EA" or "PD" or "BE" or "RI" or "MT": acc = true; break;
                 case "CP" or "CL" or "GL" or "SH" or "PA": armor = true; break;
@@ -928,6 +946,47 @@ public sealed class ItemData
         return true;
     }
 
+    /// <summary><see cref="Int(XElement, string, ref int)"/> from the file's bytes.</summary>
+    internal static void Int(TableXml.Node e, string name, ref int v)
+    {
+        if (e.TryGet(name, out var s) && TryScanInt(s, out long n)) v = (int)n;
+    }
+
+    internal static bool Unsigned(TableXml.Node e, string name, out uint v)
+    {
+        v = 0;
+        if (!e.TryGet(name, out var s) || !TryScanInt(s, out long n)) return false;
+        v = (uint)n;
+        return true;
+    }
+
+    internal static void Bool(TableXml.Node e, string name, ref bool v)
+    {
+        if (e.TryGet(name, out var s)) Bool(s, ref v);
+    }
+
+    static void Bool(ReadOnlySpan<byte> s, ref bool v)
+    {
+        if (System.Text.Ascii.EqualsIgnoreCase(s, "true"u8) || System.Text.Ascii.EqualsIgnoreCase(s, "yes"u8) || s.SequenceEqual("1"u8)) v = true;
+        else if (System.Text.Ascii.EqualsIgnoreCase(s, "false"u8) || System.Text.Ascii.EqualsIgnoreCase(s, "no"u8) || s.SequenceEqual("0"u8)) v = false;
+    }
+
+    internal static bool TryScanInt(ReadOnlySpan<byte> s, out long v)
+    {
+        v = 0;
+        int i = 0;
+        while (i < s.Length && (s[i] == ' ' || s[i] is >= 9 and <= 13)) i++;
+        // white space outside ASCII is no number's beginning in the data; the text's own scan decides on it
+        if (i < s.Length && s[i] >= 0x80) return TryScanInt(System.Text.Encoding.UTF8.GetString(s), out v);
+        bool neg = false;
+        if (i < s.Length && (s[i] == '-' || s[i] == '+')) neg = s[i++] == '-';
+        int start = i;
+        while (i < s.Length && s[i] >= '0' && s[i] <= '9') v = v * 10 + (s[i++] - '0');
+        if (i == start) return false;
+        if (neg) v = -v;
+        return true;
+    }
+
     // TiXmlElement::QueryBoolAttribute (tinyxml.cpp:620): true/yes/1 or false/no/0, any case; anything else leaves the value
     internal static void Bool(XElement e, string name, ref bool v)
     {
@@ -967,15 +1026,38 @@ public sealed class ItemDataTable
     /// one without a model preset (not worn); else CItem::FUN_14052a170 (item.cpp:1629) without a variant: 1 for a skin
     /// item, else 0 (property flag08's layer 3 is never loaded).
     /// </summary>
-    public int? WornLayer(int itemId) => Get(itemId) is { ItemPreset: not 0 } d ? (d.HasSkinType ? 1 : 0) : null;
+    public int? WornLayer(int itemId) => Get(itemId) is { } d && (d.ItemPreset != 0 || d.StandIn) ? (d.HasSkinType ? 1 : 0) : null;
+
+    readonly System.Collections.Concurrent.ConcurrentDictionary<int, ItemData> standIns = new();
+
+    /// <summary>
+    /// Ours: the server named an item these files have no row for. From here on <see cref="Get"/> answers it with a stand-in, so every
+    /// window shows the item (its number as the name, a neutral icon) where the client skips it. An id no packet named stays null,
+    /// so what the tables alone list is as before.
+    /// </summary>
+    public void NoteFromServer(int id)
+    {
+        if (packs == null || id <= 0 || standIns.ContainsKey(id) || Get(id) != null) return;
+        standIns.TryAdd(id, ItemData.StandInFor(id, packs.Exists("Resource/Image", $"item/icon/{id}.png")));
+    }
+
+    /// <summary>The data of a quest's reward item: the quest gives it, so an id without a row is shown as one the server named.</summary>
+    public ItemData Reward(int id)
+    {
+        NoteFromServer(id);
+        return Get(id);
+    }
+
+    /// <summary>Whether the files have a row for the item (a stand-in is none).</summary>
+    public bool Listed(int id) => Get(id) is { StandIn: false };
 
     readonly PackSet packs;
     volatile bool hasItemdata;
     // read by every thread that holds the tables (GameTables.Shared; the field's prefetch reads the worn items on a worker):
     // each file is read once, and a thread that asks for it while it is read waits for that read
-    readonly System.Collections.Concurrent.ConcurrentDictionary<int, Lazy<ItemDataFile>> files = new();
+    readonly System.Collections.Concurrent.ConcurrentDictionary<int, Lazy<LazyRows<ItemData>>> files = new();
 
-    /// <summary>How many itemdata files were read (from the cache store or parsed), for the tests: once per file.</summary>
+    /// <summary>How many itemdata files were read, for the tests: once per file.</summary>
     internal int FileLoads;
 
     public static readonly ItemDataTable Empty = new(null);
@@ -990,57 +1072,41 @@ public sealed class ItemDataTable
     /// <summary>CItemDataTable::LoadMusicScore (@0x14055ad50, itemdatatable.cpp:1186): the &lt;MusicScore id&gt; rows of
     /// table/musicscore.xml, which GetMusicScore answers by item id (the write dialog's noteLengthMax, a score's play time and
     /// category). The KMS data keeps them there only; the GMS2 data has no such table and the item file's own row stands.</summary>
-    readonly Lazy<Dictionary<int, XElement>> musicScores;
+    readonly Lazy<Dictionary<int, TableXml.Node>> musicScores;
 
-    Dictionary<int, XElement> LoadMusicScores()
+    Dictionary<int, TableXml.Node> LoadMusicScores()
     {
-        var rows = new Dictionary<int, XElement>();
+        var rows = new Dictionary<int, TableXml.Node>();
         if (packs == null || TablePath.Resolve(packs, "musicscore.xml") is not { } entry) return rows;
-        using var r = Ms2.Formats.Text.XmlRows.Open(packs.Read("Xml", entry));
-        foreach (var e in XDocument.Load(r).Root?.Elements("MusicScore") ?? [])
-            if (int.TryParse((string)e.Attribute("id"), out int id)) rows.TryAdd(id, e);   // std::map::insert keeps the first
+        foreach (var e in TableXml.Read(packs, "Xml", entry).Keep().Root.Elements("MusicScore"))   // kept: the rows are read from it
+            if (int.TryParse(e["id"], out int id)) rows.TryAdd(id, e);   // std::map::insert keeps the first
         return rows;
     }
 
-    /// <summary>FUN_14053f870: the item's data, null when unknown.</summary>
+    /// <summary>FUN_14053f870: the item's data, null when unknown; a stand-in for an unknown one the server named
+    /// (<see cref="NoteFromServer"/>).</summary>
     public ItemData Get(int id)
     {
         if (packs == null || id <= 0) return null;
         // the static factory and its state argument: a file already read allocates nothing (Get runs per hover and redraw)
-        var rows = files.GetOrAdd(id / 100000, static (file, self) => new Lazy<ItemDataFile>(() => self.LoadFile(file),
+        var rows = files.GetOrAdd(id / 100000, static (file, self) => new Lazy<LazyRows<ItemData>>(() => self.LoadFile(file),
             System.Threading.LazyThreadSafetyMode.ExecutionAndPublication), this).Value;
         if (rows.Get(id) is { } d) return d;
         // a KMS miss: itemdata/ exists, so no per-item entries. The file's own presence was asked when it was read above and
         // folded into hasItemdata, so it is not asked again on each miss (a new entry name and pack lookup per call).
-        return hasItemdata ? null : PerItem(id);
+        return (hasItemdata ? null : PerItem(id)) ?? (standIns.TryGetValue(id, out var shown) ? shown : null);
     }
 
-    static readonly ItemDataFile Absent = new(new Dictionary<int, ItemData>());
-
     /// <summary>LoadItemDataFile: the rows of itemdata/&lt;file&gt;.xml, empty when the pack has no such file.</summary>
-    ItemDataFile LoadFile(int file)
+    LazyRows<ItemData> LoadFile(int file)
     {
         System.Threading.Interlocked.Increment(ref FileLoads);
         string entry = $"itemdata/{file:000}.xml";                 // LoadItemDataFile: "{0:03d}.xml"
-        if (!packs.Exists("Xml", entry)) return Absent;
+        if (!packs.Exists("Xml", entry)) return LazyRows<ItemData>.None;
         hasItemdata = true;                                         // only ever set: a thread's miss never clears another's find
-        return FileRows(file, entry);
+        return Rows(ItemFiles.Of(packs).DataFile(file));
     }
 
-    /// <summary>The rows of one item file: from the install's cache store (built at setup, <see cref="BuildCache"/>), else
-    /// parsed. A first open of an item window reads the rows it shows from that store, not the whole file's XML.</summary>
-    ItemDataFile FileRows(int file, string entry)
-    {
-        var store = CacheStore.Of?.Invoke(packs);
-        if (store == null) return new ItemDataFile(ParseFile(entry));
-        var f = store.Get(Piece(file), Config(packs), Code, () => new ItemDataFile(ParseFile(entry)),
-            ItemDataFile.Write, ItemDataFile.Read, ItemDataFile.Diff, out var outcome);
-        CacheStore.Logged?.Invoke(outcome);
-        return f;
-    }
-
-    static string Piece(int file) => $"itemdata-{file:000}";
-    static string Code => CacheStore.Build(typeof(ItemDataTable).Assembly, typeof(PerFileTable).Assembly);
     /// <summary>Every item the data holds, in file order (the KMS itemdata/&lt;nnn&gt;.xml rows, else the GMS2 per-item files'
     /// ids): a whole-list sweep reads each row through <see cref="Get"/>. Reads every file; for the checks, not the game.</summary>
     public IEnumerable<int> Ids()
@@ -1053,63 +1119,24 @@ public sealed class ItemDataTable
             var stem = name.Substring("itemdata/".Length, name.Length - "itemdata/".Length - 4);
             if (stem.Length != 3 || !int.TryParse(stem, NumberStyles.None, CultureInfo.InvariantCulture, out int file)) continue;
             any = true;
-            var rows = files.GetOrAdd(file, static (f, self) => new Lazy<ItemDataFile>(() => self.LoadFile(f),
+            var rows = files.GetOrAdd(file, static (f, self) => new Lazy<LazyRows<ItemData>>(() => self.LoadFile(f),
                 System.Threading.LazyThreadSafetyMode.ExecutionAndPublication), this).Value;
-            foreach (var d in rows.All()) yield return d.Id;
+            foreach (int id in rows.Ids.Order()) yield return id;
         }
         if (any) yield break;
         foreach (var id in perItemIndex.Value.Keys.Order()) yield return id;
     }
 
-    // the rows SelectEnvironment picks: by the features stamp and the data's locale (as the per-file tables)
-    static string Config(PackSet packs) => LobbyFeatures.Stamp(packs) + "|" + LobbyFeatures.LocaleOf(packs);
-
-    /// <summary>Writes the store's file of each itemdata/&lt;nnn&gt;.xml that is missing (the setup step); true when any was written.</summary>
-    public static bool BuildCache(PackSet packs, CacheStore store)
-    {
-        var t = new ItemDataTable(packs);
-        bool built = false;
-        foreach (var name in packs.List("Xml"))
-        {
-            if (!name.StartsWith("itemdata/", StringComparison.Ordinal) || !name.EndsWith(".xml", StringComparison.Ordinal)) continue;
-            var stem = name.AsSpan("itemdata/".Length, name.Length - "itemdata/".Length - 4);
-            if (stem.Length != 3 || !int.TryParse(stem, NumberStyles.None, CultureInfo.InvariantCulture, out int file)) continue;
-            built |= store.Ensure(Piece(file), Config(packs), Code, () => new ItemDataFile(t.ParseFile(name)), ItemDataFile.Write);
-        }
-        return built;
-    }
-
-    /// <summary>The cached file's rows against the parse of the file (the tests' every-row check); null when they are the same.</summary>
-    internal static string CheckFile(PackSet packs, int file, out int rows)
-    {
-        var t = new ItemDataTable(packs);
-        var parsed = new ItemDataFile(t.ParseFile($"itemdata/{file:000}.xml"));
-        var cached = ItemDataFile.Read(ItemDataFile.Write(parsed));
-        rows = cached.Count;
-        return ItemDataFile.Diff(parsed, cached);
-    }
-
     /// <summary>LoadItemDataFile: the root's &lt;item&gt; rows with an available environment, the first row of an id kept.</summary>
-    internal Dictionary<int, ItemData> ParseFile(string entry)
+    internal LazyRows<ItemData> ParseFile(string entry) => Rows(TableXml.Read(packs, "Xml", entry).Keep());
+
+    LazyRows<ItemData> Rows(TableXml file) => new(file.Root.Elements("item"), e => FeatureElements.SelectEnvironment(packs, e), Row);
+
+    ItemData Row(int id, TableXml.Node environment)
     {
-        var rows = new Dictionary<int, ItemData>();
-        using var r = Ms2.Formats.Text.XmlRows.Open(packs.Read("Xml", entry));
-        // the root's <item> children, each read as its own element (no document of the whole file)
-        r.MoveToContent();
-        if (r.IsEmptyElement) return rows;
-        r.Read();
-        while (r.NodeType != System.Xml.XmlNodeType.EndElement && !r.EOF)
-        {
-            if (r.NodeType != System.Xml.XmlNodeType.Element) { r.Read(); continue; }
-            if (r.LocalName != "item" || r.NamespaceURI.Length != 0) { r.Skip(); continue; }
-            var e = (XElement)XNode.ReadFrom(r);
-            if (!int.TryParse((string)e.Attribute("id"), out int i)) continue;
-            if (FeatureElements.SelectEnvironment(packs, e) is not { } env) continue;
-            var row = ItemData.Load(i, env, GlobalTransferType());
-            if (musicScores.Value.TryGetValue(i, out var ms)) row.LoadMusicScore(ms);
-            rows.TryAdd(i, row);   // std::map::insert keeps the first
-        }
-        return rows;
+        var row = ItemData.Load(id, environment, GlobalTransferType());
+        if (musicScores.Value.TryGetValue(id, out var ms)) row.LoadMusicScore(ms);
+        return row;
     }
 
     /// <summary>
@@ -1165,28 +1192,30 @@ public sealed class ItemDataTable
 
     ItemData ReadPerItem(int id, string entry)
     {
-        if (GameStrings.Parse(packs.Read("Xml", entry))?.Root is not { } root
-            || FeatureElements.SelectEnvironment(packs, root) is not { } env) return null;
+        using var x = TableXml.Read(packs, "Xml", entry);
+        if (FeatureElements.SelectEnvironment(packs, x.Root) is not { Exists: true } env) return null;
         var d = ItemData.Load(id, env, GlobalTransferType());
         d.LoadGms2Rules(env, GlobalTransferType(), GlobalTransferTypeNA());
         return d;
     }
 
     /// <summary>
-    /// The rows of the per-item files whose id <paramref name="wanted"/> holds, in the order of their paths, each read when it
-    /// is asked for and not kept (a sweep over thousands of items would otherwise leave them all in memory), as the file
-    /// states them: without what <see cref="Get"/> fills in from other tables. A file that does not read is passed over.
+    /// The ids of <paramref name="wanted"/> whose per-item file passes <paramref name="rule"/>, in the order of their paths. The
+    /// files are read side by side on a few threads and no row is kept (they are thousands). A row is judged as its file states
+    /// it: without what <see cref="Get"/> fills in from other tables. A file that does not read is passed over.
     /// </summary>
-    internal IEnumerable<ItemData> SweepPerItem(IReadOnlySet<int> wanted)
+    internal int[] SweepPerItem(IReadOnlySet<int> wanted, Func<ItemData, bool> rule)
     {
-        if (packs == null) yield break;
-        foreach (var (id, entry) in perItemIndex.Value.Where(e => wanted.Contains(e.Key)).OrderBy(e => e.Value, StringComparer.Ordinal))
+        if (packs == null) return Array.Empty<int>();
+        var files = perItemIndex.Value.Where(e => wanted.Contains(e.Key)).OrderBy(e => e.Value, StringComparer.Ordinal).ToArray();
+        var passed = new bool[files.Length];
+        GlobalTransferType(); GlobalTransferTypeNA();
+        PerFileTable.ForEach(files.Length, i =>
         {
-            ItemData d;
-            try { d = ReadPerItem(id, entry); }
-            catch (System.Xml.XmlException) { continue; }
-            if (d != null) yield return d;
-        }
+            try { passed[i] = ReadPerItem(files[i].Key, files[i].Value) is { } d && rule(d); }
+            catch (Exception bad) when (TableXml.Unreadable(bad)) { }
+        });
+        return files.Where((_, i) => passed[i]).Select(f => f.Key).ToArray();
     }
 
     /// <summary><see cref="PerItemFiles.Index(IEnumerable{string})"/>: id -> entry for every item/.../&lt;id&gt;.xml, empty when the
@@ -1215,11 +1244,14 @@ public sealed class ItemDataTable
             // built whole, then published by one write: a thread that finds the field set reads every row (GameTables.Shared)
             var built = new Dictionary<int, uint>();
             if (packs != null && packs.Exists("Xml", "table/itemdata.xml"))
-                foreach (var e in GameStrings.Parse(packs.Read("Xml", "table/itemdata.xml")).Root.Elements("Text"))
+            {
+                using var x = TableXml.Read(packs, "Xml", "table/itemdata.xml");
+                foreach (var e in x.Root.Elements("Text"))
                 {
-                    int.TryParse((string)e.Attribute("id"), out int id);
-                    built[id] = Rgb((string)e.Attribute("color") ?? "");
+                    int.TryParse(e["id"], out int id);
+                    built[id] = Rgb(e["color"] ?? "");
                 }
+            }
             textColors = built;
         }
         return textColors.TryGetValue(grade, out var c) ? c : 0xffffff;
@@ -1244,15 +1276,18 @@ public sealed class ItemDataTable
         {
             var map = new Dictionary<int, string>();
             const string entry = "table/uimaterialsound.xml";
-            if (packs != null && packs.Exists("Xml", entry) && GameStrings.Parse(packs.Read("Xml", entry))?.Root is { Name.LocalName: "ms2" } root)
-                foreach (var e in root.Elements("uiMaterial"))
+            if (packs != null && packs.Exists("Xml", entry))
+            {
+                using var x = TableXml.Read(packs, "Xml", entry);
+                if (x.Root.Is("ms2")) foreach (var e in x.Root.Elements("uiMaterial"))
                 {
-                    int.TryParse((string)e.Attribute("id"), out int id);
+                    int.TryParse(e["id"], out int id);
                     // INFERRED: the GMS2 file has no "sound" but invenPickSound and invenDropSound, equal on all of its 16 rows;
                     // the drop one is taken (the GMS2 client's reader is not in the restored source)
-                    string sound = (string)e.Attribute("sound") ?? (string)e.Attribute("invenDropSound") ?? (string)e.Attribute("invenPickSound") ?? "";
+                    string sound = e["sound"] ?? e["invenDropSound"] ?? e["invenPickSound"] ?? "";
                     if (sound.Length > 0) map[id] = sound;
                 }
+            }
             uiMaterialSounds = map;
         }
         return material != 0 && uiMaterialSounds.TryGetValue(material, out var s) ? s : NoUiMaterialSound;
@@ -1275,9 +1310,12 @@ public sealed class ItemDataTable
             // built whole, then published by one write: a thread that finds the field set reads every row (GameTables.Shared)
             var built = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
             if (packs != null && packs.Exists("Xml", "table/itemdata.xml"))
-                foreach (var e in GameStrings.Parse(packs.Read("Xml", "table/itemdata.xml")).Root.Elements("tag"))
-                    if ((string)e.Attribute("name") is { Length: > 0 } n)
-                        built[n] = ItemData.Atoi((string)e.Attribute("itemID") ?? "0");
+            {
+                using var x = TableXml.Read(packs, "Xml", "table/itemdata.xml");
+                foreach (var e in x.Root.Elements("tag"))
+                    if (e["name"] is { Length: > 0 } n)
+                        built[n] = ItemData.Atoi(e["itemID"] ?? "0");
+            }
             tagItemIdsByName = built;
         }
         return !string.IsNullOrEmpty(name) && tagItemIdsByName.TryGetValue(name, out int id) ? id : 0;

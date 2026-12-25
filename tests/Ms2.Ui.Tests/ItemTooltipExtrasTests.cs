@@ -43,10 +43,13 @@ public class ItemTooltipExtrasTests
         var r = new EquipItem { Id = IntroMagicianCoat, Uid = 1, Rarity = 1, Amount = 1 };
         var tip = Tip(m, r);
         Assert.That(tip.Data["itemDamage"], Is.EqualTo(m.Tables.Common(0x959)));
-        Assert.That(m.Tables.Common(0x959), Does.Contain("Can Be Enchanted"));
+        // the Chinese files have no English texts: there the whole line without its tags
+        string line = DataSets.Name == "cms2" ? System.Text.RegularExpressions.Regex.Replace(m.Tables.Common(0x959), "<[^>]*>", "").Trim() : "Can Be Enchanted";
+        Assert.That(line, Is.Not.Empty);
+        if (DataSets.Name != "cms2") Assert.That(m.Tables.Common(0x959), Does.Contain(line));
         var shown = TooltipTests.Draw(tip.Data);
         TestContext.WriteLine("drawn: " + string.Join(" | ", shown));
-        Assert.That(shown, Has.Some.Contains("Can Be Enchanted"));
+        Assert.That(shown, Has.Some.Contains(line));
 
         // a fail stack adds s_itemenchant_fail_stack_count below it
         r.Enchant.FailStack = 3;

@@ -46,7 +46,8 @@ public sealed class PcDataPack {
     /// <summary>ReadItems' last list (aMore): the equips' layout, each made SetVariant(2) (the layer-2 outfits).</summary>
     public readonly List<EquipItem> Skins = new();
     /// <summary>The extra buffer (aExtra): u8 count, then per item u8 (the writer's GetSlot; the reader keeps it nowhere), i32
-    /// id, i64 uid, i32 rarity, CItem::ReadFromStream. An unknown id ends the read (return).</summary>
+    /// id, i64 uid, i32 rarity, CItem::ReadFromStream. The client's read ends at an unknown id;
+    /// ours goes on (<see cref="ItemReader.Known"/>).</summary>
     public readonly List<EquipItem> Gems = new();
 
     public static PcDataPack Read(ByteReader r) => Read(r, ProtocolProfile.Kms2525);
@@ -63,8 +64,7 @@ public sealed class PcDataPack {
         foreach (var it in p.Skins) it.Variant = 2;   // the second outfit tab: layer 2, as FieldAddUser's (scenestategame.cpp:11263)
         int n = extra.ReadByte();
         for (int i = 0; i < n; i++) {
-            var gem = ItemReader.ReadKnownBadge(extra, profile);
-            if (gem == null) break;
+            var gem = ItemReader.ReadBadge(extra, profile);
             gem.BadgeSlot = 0;                  // the u8 is read into nUnused: SetSlot is not called
             p.Gems.Add(gem);
         }
@@ -73,11 +73,7 @@ public sealed class PcDataPack {
 
     static void ReadItemList(ByteReader r, List<EquipItem> list, ProtocolProfile profile) {
         int n = r.ReadByte();
-        for (int i = 0; i < n; i++) {
-            var it = ItemReader.ReadKnownEquip(r, profile);
-            if (it == null) break;
-            list.Add(it);
-        }
+        for (int i = 0; i < n; i++) list.Add(ItemReader.ReadEquip(r, profile));
     }
 
     /// <summary>

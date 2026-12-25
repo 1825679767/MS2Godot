@@ -40,7 +40,7 @@ public partial class GameMenuTests
         var (rt, p) = src.Open(c.Movie, r => r.Budget = 20_000_000);
         p.StageW = 1280; p.StageH = 720;
         var strs = new Dictionary<string, string>();
-        using (var xr = System.Xml.XmlReader.Create(new MemoryStream(Packs().Read("Xml", $"string/{language}/korflash.xml"))))
+        using (var xr = System.Xml.XmlReader.Create(new MemoryStream(Packs().Read("Xml", $"string/{Ms2.Formats.World.GameStrings.Folder(Packs(), language)}/korflash.xml"))))
             while (xr.Read())
                 if (xr.NodeType == System.Xml.XmlNodeType.Element && xr.Name == "key" && xr.GetAttribute("id") is { } id && xr.GetAttribute("value") is { } v)
                     strs[id] = v.Replace("\\n", "\n");

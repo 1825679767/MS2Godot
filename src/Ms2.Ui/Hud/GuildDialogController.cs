@@ -135,6 +135,10 @@ public sealed class GuildDialogController : UiController, IMessageBoxListener
     /// <summary>The guild each of the dialog's tagged questions was asked in, by tag.</summary>
     readonly Dictionary<string, long> askedInGuild = new();
 
+    /// <summary>The text of a question about the whole guild. On a phone its button is as large as its neighbours: the question names the guild first.</summary>
+    string AboutGuild(int common) => CoversStage && Ms2.Formats.Options.StreamerMode.GuildName(Book.GuildName, IsStreamerMode) is { Length: > 0 } name
+        ? PlayerText.Escape(name) + "\n\n" + Common(common) : Common(common);
+
     /// <summary>Shows a question about the character's guild. A yes counts for that guild only: the client keeps no guild with its box,
     /// so a box left open while the character leaves and joins another guild would break up, leave or change the new one.</summary>
     void AskInGuild(MessageBoxData box)
@@ -143,6 +147,22 @@ public sealed class GuildDialogController : UiController, IMessageBoxListener
         if (box.Callback is { } answer) box.Callback = (n, b) => InOtherGuild(guild) || answer(n, b);
         else askedInGuild[box.Extra] = guild;
         ShowBox(box);
+    }
+
+    /// <summary>Asks before something is paid for. The request names no price and the server takes the one of that moment, so a yes to
+    /// a price that changed while the question was open (somebody else raised the skill, a sale ended) asks again with the new one.
+    /// The original sends it.</summary>
+    void AskPrice(Func<MessageBoxData> question, Action pay)
+    {
+        if (question() is not { } box) return;
+        box.Callback = (n, _) =>
+        {
+            if (n != 0) return true;
+            if (question() is { } now && now.Msg != box.Msg) AskPrice(question, pay);
+            else pay();
+            return true;
+        };
+        AskInGuild(box);
     }
 
     /// <summary>The character is in a guild now, and not in the one given.</summary>
@@ -248,6 +268,43 @@ public sealed class GuildDialogController : UiController, IMessageBoxListener
 
     bool NoMovie => Host?.Entity == null;
 
+    /// <summary>The window drawn by the engine; null: the movie's.</summary>
+    public IGuildWindow Native { get; set; }
+
+    public override AsObject FindEntity() => Native != null ? Native.Open(Host) : base.FindEntity();
+    public override bool CoversStage => Native is { CoversStage: true };
+    public override bool EscapeKey() => !IsClosed && Native?.StepBack() == true || base.EscapeKey();
+
+    protected override bool AlignEntity(double stageW, double stageH)
+    {
+        if (Native == null) return base.AlignEntity(stageW, stageH);
+        if (CoversStage) { SetPositionInt(0, 0); return true; }
+        var (w, h) = Native.CentredSize;
+        Host.Set(Host.Entity, "x", (stageW - w) / 2);
+        Host.Set(Host.Entity, "y", (stageH - h) / 2);
+        return true;
+    }
+
+    /// <summary>What the dialog or one of its pages is told: the movie's method, or the window drawn by the engine, which takes the
+    /// same calls.</summary>
+    void Tell(object page, string method, params object[] args)
+    {
+        if (Native != null) Native.Tell(page, method, args);
+        else Host.Invoke(page, method, args);
+    }
+
+    void UpdateWaiting()
+    {
+        Native?.SetWaiting(Book.Waiting);
+        if (!Book.Waiting) UpdateListed();
+    }
+
+    /// <summary>The tick changes with the click; one that was refused, not answered or not sent goes back to what the guild has.</summary>
+    void UpdateListed() => Native?.SetListed((byte)Book.PropensityFocus != 0);
+
+    /// <summary>A clip inside a page; the window drawn by the engine has its texts at the page itself.</summary>
+    object Inside(string clip, object page) => Native != null ? page : Host.Child(clip, page);
+
     /// <summary>OnLoadComplete (@0x141961ab0, :371).</summary>
     public override void OnLoadComplete()
     {
@@ -300,12 +357,16 @@ public sealed class GuildDialogController : UiController, IMessageBoxListener
         Book.GradeRefresh += RefreshMembersOfGrade;
         Book.MarkRefresh -= SetGuildMarkFromCode;
         Book.MarkRefresh += SetGuildMarkFromCode;
+        Book.WaitingRefresh -= UpdateWaiting;
+        Book.WaitingRefresh += UpdateWaiting;
+        UpdateWaiting();
         if (!NoMovie)
         {
             InitializeGuildDialog();
             if (Book.InGuild)
             {
-                if (Host.Child("m_category") is { } bar)
+                if (Native != null) Native.PickCategory(tab);
+                else if (Host.Child("m_category") is { } bar)
                 {
                     Host.Set(bar, "focused", 1);                // SetFocused(1)
                     Host.Set(bar, "selectedIndex", tab);        // SetSelectedIndex(m_nTab)
@@ -315,7 +376,7 @@ public sealed class GuildDialogController : UiController, IMessageBoxListener
                 }
             }
             else Book.Search(true);                             // SendGuildMode87(1)
-            if (FeatureEnabled(ChampionshipFeature) && Host.Child("m_championshipIcon") is { } icon)
+            if (FeatureEnabled(ChampionshipFeature) && Native == null && Host.Child("m_championshipIcon") is { } icon)
                 Host.SetVisible(icon, GuildChampionshipOpen() && Book.InGuild);   // IsGuildChampionshipOpen && IsInGuild (uiguilddialog.cpp:395)
         }
         OnRequestsForGuild();                                   // FUN_14196da70: setAcceptMemberCount(the requests' count)
@@ -343,8 +404,19 @@ public sealed class GuildDialogController : UiController, IMessageBoxListener
         s.Set("History", "lastMemberSortindex", memberSort);
     }
 
-    int? ShownTab() => Host.Child("m_category") is { } bar ? Rt.ToInt32(Host.Get(bar, "selectedIndex")) : null;
-    int? ShownSort() => memberPage != null && Host.Child("m_sortDropdown", memberPage) is { } sort ? Rt.ToInt32(Host.Get(sort, "selectedIndex")) : null;
+    /// <summary>Ours: a window over the whole stage has no place to save, but its tab and order are kept as the desktop's are, in the
+    /// file that has the desktop's place. Without a character's folder they are kept for the session.</summary>
+    public override void SaveTransform()
+    {
+        base.SaveTransform();
+        if (Host.Entity == null || !CoversStage && Host.Folder != null) return;
+        var s = DialogSettings.Parse(TypeName, Host.Folder?.Read(TypeName + ".xml"));
+        SaveSettings(s ?? new DialogSettings(TypeName));
+        if (s != null) Host.Folder.Write(TypeName + ".xml", s.ToString());
+    }
+
+    int? ShownTab() => Native != null ? Native.Category : Host.Child("m_category") is { } bar ? Rt.ToInt32(Host.Get(bar, "selectedIndex")) : null;
+    int? ShownSort() => memberPage != null && Native != null ? Native.Sort : memberPage != null && Host.Child("m_sortDropdown", memberPage) is { } sort ? Rt.ToInt32(Host.Get(sort, "selectedIndex")) : null;
 
     public override void ReloadAfterImport()
     {
@@ -357,7 +429,7 @@ public sealed class GuildDialogController : UiController, IMessageBoxListener
     /// until the movie is dropped (vfunc_26 clears them).</summary>
     public override void Close()
     {
-        if (!NoMovie) Host.Invoke(Host.Entity, "ClosePopup");
+        if (!NoMovie) Tell(Host.Entity, "ClosePopup");
         base.Close();
         marksPending = false;       // vfunc_67 (:305)
         lock (marksLock) { marksGeneration++; marks = new(); }   // a web answer still on its way is for a request that is gone
@@ -386,7 +458,15 @@ public sealed class GuildDialogController : UiController, IMessageBoxListener
         Book.GuildNameRefresh -= SetGuildName;
         Book.GradeRefresh -= RefreshMembersOfGrade;
         Book.MarkRefresh -= SetGuildMarkFromCode;
+        Book.WaitingRefresh -= UpdateWaiting;
         Book.ClearSearchResults();
+        DropPages();
+    }
+
+    /// <summary>The pages belong to the window they were made in: they go with it when it closes, and when another one takes its
+    /// place while the dialog stays open.</summary>
+    public void DropPages()
+    {
         createPage = null;
         joinPage = null;
         infoPage = null;
@@ -417,7 +497,7 @@ public sealed class GuildDialogController : UiController, IMessageBoxListener
     /// <summary>The loaded movie's setupCategory takes the championship flag (the KMS movie, whose client calls it). The GMS2
     /// movie's takes none and its configUI calls it.</summary>
     public bool MovieTakesCategoryFlag =>
-        !NoMovie && Host.Get(Host.Entity, "setupCategory") is AsFunction f && Convert.ToInt32(Host.Get(f, "length")) >= 1;
+        !NoMovie && Native == null && Host.Get(Host.Entity, "setupCategory") is AsFunction f && Convert.ToInt32(Host.Get(f, "length")) >= 1;
 
     /// <summary>InitializeGuildDialog (:2945).</summary>
     void InitializeGuildDialog()
@@ -430,8 +510,9 @@ public sealed class GuildDialogController : UiController, IMessageBoxListener
         // (InitializeGuildDialog @0x140d65034 goes from the web guide button to showGuildDialog @0x140d65097, and its exe has no
         // setupCategory string): its movie's configUI calls setupCategory() itself, with no argument. The movie decides, not
         // the session or the locale: a KMS server can run with GMS2 data and the reverse.
-        if (MovieTakesCategoryFlag) Host.Invoke(Host.Entity, "setupCategory", GuildChampionshipOpen() && Book.InGuild);   // :1722-1727
-        Host.Invoke(Host.Entity, "showGuildDialog", Book.InGuild ? 1 : 0); // ShowGuildDialog
+        // The window drawn by the engine takes the flag with either data set: without the championship the two tabs' pages stay empty.
+        if (Native != null || MovieTakesCategoryFlag) Tell(Host.Entity, "setupCategory", GuildChampionshipOpen() && Book.InGuild);   // :1722-1727
+        Tell(Host.Entity, "showGuildDialog", Book.InGuild ? 1 : 0); // ShowGuildDialog
         SetMasterInfo();
         SetGradeInfo();
         BuildMembers();                                                     // FUN_141975620
@@ -443,7 +524,8 @@ public sealed class GuildDialogController : UiController, IMessageBoxListener
     /// type 0x24 (<see cref="OnAttendRefresh"/>) and on a day change: GuildBook.Update (FUN_1413b5e80 @0x1413b5e80, guildmanager.cpp:218-235) raises AttendRefresh.</summary>
     void UpdateAttendBackground()
     {
-        if (Host.Child("m_attendBG") is { } attend) Host.SetVisible(attend, Book.CanAttend);
+        if (Native != null) Native.SetAttend(Book.CanAttend);
+        else if (Host.Child("m_attendBG") is { } attend) Host.SetVisible(attend, Book.CanAttend);
     }
 
     /// <summary>OpenCategoryPage (@0x141969040): HideAllPages, the page made, then ShowCategoryPage.</summary>
@@ -518,7 +600,8 @@ public sealed class GuildDialogController : UiController, IMessageBoxListener
     {
         if (!EnsurePageCreated("guild_member_page", ref memberPage)) return;
         BuildMembers();
-        if (Host.Child("m_sortDropdown", memberPage) is { } sort) Host.Set(sort, "selectedIndex", memberSort);
+        if (Native != null) Native.SetSort(memberSort);
+        else if (Host.Child("m_sortDropdown", memberPage) is { } sort) Host.Set(sort, "selectedIndex", memberSort);
     }
 
     /// <summary>CreateManagePage (@0x14196a1b0, uiguilddialog.cpp:1591): made now, SetGradeInfo, then the member rows (FUN_141975620).
@@ -528,7 +611,8 @@ public sealed class GuildDialogController : UiController, IMessageBoxListener
         if (!EnsurePageCreated("guild_manage_page", ref managePage)) return;
         SetGradeInfo();
         BuildMembers();
-        if (RegionNA && Host.Child("m_editGradePopup", managePage) is { } popup && Host.Child("m_gradeName", popup) is { } gradeName)
+        if (Native != null) { if (RegionNA) Native.SetGradeNameMax(NaGradeNameMaxChars); }
+        else if (RegionNA && Host.Child("m_editGradePopup", managePage) is { } popup && Host.Child("m_gradeName", popup) is { } gradeName)
             Host.Set(gradeName, "maxChars", (double)NaGradeNameMaxChars);
     }
 
@@ -597,7 +681,7 @@ public sealed class GuildDialogController : UiController, IMessageBoxListener
             };
             storageSlots.Add(name);
         }
-        if (!NoMovie) Host.Invoke(storagePage, "initItemData", Host.Obj(("bagId", StorageBagId)));
+        if (!NoMovie) Tell(storagePage, "initItemData", Host.Obj(("bagId", StorageBagId)));
     }
 
     public override IEnumerable<string> GetBagSlotBindings(string bag) => bag == StorageBagId ? storageSlots : base.GetBagSlotBindings(bag);
@@ -608,6 +692,29 @@ public sealed class GuildDialogController : UiController, IMessageBoxListener
         foreach (var n in storageSlots) Model?.UnregisterItemSlot(n);
         storageSlots.Clear();
     }
+
+    /// <summary>The members of a slot of the storage, for a window that draws it; false = no item.</summary>
+    public bool SlotMembers(string name, List<(string, object)> members)
+    {
+        members.Clear();
+        return Model != null && Model.ItemSlots.TryGetValue(name, out var slot) && slot.Members(members, Model, Model.ItemSlotSources);
+    }
+
+    /// <summary>The item in a slot of the storage, null for none.</summary>
+    public (int Id, int Rank, int Count, string Name)? StorageItemOf(string name) =>
+        name != null && Model != null && Model.ItemSlots.TryGetValue(name, out var slot) && slot.Item is { } i ? (i.ItemId, i.Rarity, (int)Math.Min(i.Count, int.MaxValue), Model.Tables.ItemDisplayName(i.ItemId)) : null;
+
+    /// <summary>What the window's tabs and buttons go by, watched on the original window with each switch on and off. The championship
+    /// belongs to the older system of guilds; the Korean client has a switch of its own for it too.</summary>
+    public GuildFeatures Features =>
+        (FeatureEnabled(GuildLevelsFeature) ? GuildFeatures.Levels : 0)
+        | (!FeatureEnabled(GuildLevelsFeature) && (RegionNA || FeatureEnabled(ChampionshipFeature)) ? GuildFeatures.Championship : 0)
+        | (FeatureEnabled(HouseFeature) ? GuildFeatures.House : 0) | (FeatureEnabled(StorageFeature) ? GuildFeatures.Storage : 0)
+        | (FeatureEnabled(RaidFeature) ? GuildFeatures.Raid : 0);
+    /// <summary>GuildSystem01: guilds have levels, and their members skills of their own.</summary>
+    public const int GuildLevelsFeature = 0x73;
+    /// <summary>GuildBank01.</summary>
+    public const int StorageFeature = 0x85;
 
     /// <summary>The last history text handed to the page's text area, raised just before it is set.</summary>
     public event Action<string> StorageHistoryTextBuilt;
@@ -641,6 +748,7 @@ public sealed class GuildDialogController : UiController, IMessageBoxListener
             sb.Append(line);
         }
         StorageHistoryTextBuilt?.Invoke(sb.ToString());
+        if (Native != null) { Native.SetText(storagePage, "m_history", sb.ToString()); return; }
         if (Host.Child("m_history", storagePage) is not { } clip) return;
         if (Host.Child("m_textArea", clip) is not { } area) return;
         Host.Set(area, "htmlText", sb.ToString());
@@ -669,7 +777,7 @@ public sealed class GuildDialogController : UiController, IMessageBoxListener
     {
         if (raidPage == null) return;
         if (Book.Me is not { } me) return;
-        if (Host.Child("m_info", raidPage) is not { } info) return;
+        if (Inside("m_info", raidPage) is not { } info) return;
         SetChildText(info, "m_scoreText", ClientFormat.Format(CommonByKey("s_guild_raid_info_score"), me.RaidTotal, Book.TotalRaidCount));
     }
 
@@ -693,7 +801,7 @@ public sealed class GuildDialogController : UiController, IMessageBoxListener
             rows.Add(Host.Obj(("isComplete", count > 0), ("text", text)));
         }
         RaidHistoryRowsBuilt?.Invoke(rows);
-        Host.Invoke(raidPage, "setHistory", rows);
+        Tell(raidPage, "setHistory", rows);
     }
 
     /// <summary>CGameRule::IsGuildChampionshipOpen (@0x14047e880), the flag GameEventGuildChampionship::OnStart (@0x1403c6a10, gameevent.cpp:3109) sets
@@ -751,7 +859,7 @@ public sealed class GuildDialogController : UiController, IMessageBoxListener
     void UpdateChampionshipInfo()
     {
         if (!FeatureEnabled(ChampionshipFeature) || championshipPage == null) return;
-        Host.Invoke(championshipPage, "SetInformArena", InformArena());
+        Tell(championshipPage, "SetInformArena", InformArena());
         string title = "", period = "";
         var season = Book.GetSeason();
         if (season.Id != 0)
@@ -785,7 +893,7 @@ public sealed class GuildDialogController : UiController, IMessageBoxListener
     {
         if (championshipPage == null) return;
         int score = Book.Score;
-        Host.Invoke(championshipPage, "SetPvPState", Book.PvpState);
+        Tell(championshipPage, "SetPvPState", Book.PvpState);
         var season = Book.GetSeason();
         int grade = season.GetRankForScore(score);
         string strGrade = StringTableText(0x2d, grade);
@@ -803,12 +911,12 @@ public sealed class GuildDialogController : UiController, IMessageBoxListener
         }
         string strScore = ClientFormat.Format(Common(0x3ed), strGrade, score);
         ChampionshipRatingBuilt?.Invoke(score, rate, grade, strScore);
-        Host.Invoke(championshipPage, "setRating", score, (double)rate, grade, strScore);
+        Tell(championshipPage, "setRating", score, (double)rate, grade, strScore);
         int win = Book.WinCount, lose = Book.LoseCount;
         string result = ClientFormat.Format(Common(0x3ee), win + lose, win, lose);
         SetChildText(championshipPage, "m_seasonResult", result);
         if (Book.Me is { } me) SetChildText(championshipPage, "m_participate", ClientFormat.Format(Common(0x3f5), me.Fe0));
-        if (pvpHistoryPage != null) Host.Invoke(pvpHistoryPage, "setSeasonResult", result);
+        if (pvpHistoryPage != null) Tell(pvpHistoryPage, "setSeasonResult", result);
     }
 
     /// <summary>FUN_141974240 (@0x141974240, :2806): the battle rows, newest first, to buildHistory. Nothing without the battle page.
@@ -826,7 +934,7 @@ public sealed class GuildDialogController : UiController, IMessageBoxListener
             guildIds.Add(h.SecondGuildId);
         }
         PvpHistoryRowsBuilt?.Invoke(rows);
-        Host.Invoke(pvpHistoryPage, "buildHistory", rows);
+        Tell(pvpHistoryPage, "buildHistory", rows);
         if (guildIds.Count == 0) return;
         RequestHistoryGuildMarks(guildIds);
     }
@@ -876,7 +984,7 @@ public sealed class GuildDialogController : UiController, IMessageBoxListener
             if (marks.Count == 0) return;
             if (pvpHistoryPage != null)
                 foreach (var (id, mark) in marks)
-                    Host.Invoke(pvpHistoryPage, "setGuildMark", id.ToString(System.Globalization.CultureInfo.InvariantCulture), GuildMarkPath((long)id, mark));
+                    Tell(pvpHistoryPage, "setGuildMark", id.ToString(System.Globalization.CultureInfo.InvariantCulture), GuildMarkPath((long)id, mark));
             marks = new();
             marksPending = false;
         }
@@ -897,12 +1005,13 @@ public sealed class GuildDialogController : UiController, IMessageBoxListener
             win += h.Wins; lose += h.Losses;
         }
         PvpSeasonRowsBuilt?.Invoke(rows);
-        Host.Invoke(pvpHistoryPage, "buildPrevHistory", rows);
-        Host.Invoke(pvpHistoryPage, "setPrevSeasonResult", ClientFormat.Format(Common(0x3ee), win + lose, win, lose));
+        Tell(pvpHistoryPage, "buildPrevHistory", rows);
+        Tell(pvpHistoryPage, "setPrevSeasonResult", ClientFormat.Format(Common(0x3ee), win + lose, win, lose));
     }
 
-    /// <summary>FUN_141977050 (@0x141977050): "id,mark:id,mark" into the marks, an entry not of two parts left out, joined with ",".</summary>
-    public static string MemberMarks(string text)
+    /// <summary>FUN_141977050 (@0x141977050): "id,name:id,name" into the names, an entry not of two parts left out, joined with ",".
+    /// <paramref name="label"/>: the name as it is drawn.</summary>
+    public static string MemberMarks(string text, Func<string, string> label = null)
     {
         var marks = new List<string>();
         foreach (var entry in (text ?? "").Split(':'))
@@ -910,7 +1019,7 @@ public sealed class GuildDialogController : UiController, IMessageBoxListener
             if (entry.Length < 1) continue;
             var parts = entry.Split(',');
             if (parts.Length != 2) continue;
-            marks.Add(parts[1]);
+            marks.Add(label == null ? parts[1] : label(parts[1]));
         }
         return string.Join(",", marks);
     }
@@ -965,11 +1074,12 @@ public sealed class GuildDialogController : UiController, IMessageBoxListener
         fields.Add(("isNofight", noFight));
         for (int i = 0; i < 5; i++)
         {
-            fields.Add(("left" + (i + 1), MemberMarks(own ? h.FirstMembers[i] : h.SecondMembers[i])));
-            fields.Add(("right" + (i + 1), MemberMarks(own ? h.SecondMembers[i] : h.FirstMembers[i])));
+            fields.Add(("left" + (i + 1), MemberMarks(own ? h.FirstMembers[i] : h.SecondMembers[i], MemberLabel)));
+            fields.Add(("right" + (i + 1), MemberMarks(own ? h.SecondMembers[i] : h.FirstMembers[i], MemberLabel)));
             fields.Add(("result" + (i + 1), h.RoundResults[i] == (own ? 'W' : 'L')));
         }
         fields.Add(("time", time));
+        fields.Add(("endedAt", h.Time.ToString(System.Globalization.CultureInfo.InvariantCulture)));     // only the native windows read it: which battle this is
         return Host.Obj(fields.ToArray());
     }
 
@@ -989,9 +1099,9 @@ public sealed class GuildDialogController : UiController, IMessageBoxListener
     {
         if (!FeatureEnabled(HouseFeature) || housePage == null) return;
         if (Book.Houses?.Get(Book.HouseLevel, Book.HouseTheme) is not { } house) return;
-        if (Host.Child("m_house", housePage) is not { } houseClip) return;
+        if (Inside("m_house", housePage) is not { } houseClip) return;
         SetChildText(houseClip, "m_themeTitle", StringTableText(0x36, house.StringKey));
-        if (Host.Child("m_houseInfo", houseClip) is { } info)
+        if (Inside("m_houseInfo", houseClip) is { } info)
         {
             SetChildText(info, "m_areaText", ClientFormat.Format(CommonByKey("s_home_info_area"), house.AreaSize));
             var rows = new List<object>();
@@ -1003,9 +1113,9 @@ public sealed class GuildDialogController : UiController, IMessageBoxListener
                 rows.Add(Host.Obj(row.ToArray()));
             }
             HouseFacilityRowsBuilt?.Invoke(rows);
-            Host.Invoke(housePage, "setHouseFacility", rows);
+            Tell(housePage, "setHouseFacility", rows);
         }
-        Host.Invoke(housePage, "setPreviewImage", house.ImagePath);
+        Tell(housePage, "setPreviewImage", house.ImagePath);
     }
 
     /// <summary>FUN_141971ac0 (@0x141971ac0, uiguilddialog.cpp:2499-2553): a row per npc kind of the table to setNpc: its name (s_guild_ui_house_npc_name
@@ -1048,7 +1158,7 @@ public sealed class GuildDialogController : UiController, IMessageBoxListener
             rows.Add(Host.Obj(("type", kind), ("shopName", name), ("condition", condition), ("canUpgrade", canUpgrade), ("upgradeCost", cost)));
         }
         NpcRowsBuilt?.Invoke(rows);
-        Host.Invoke(housePage, "setNpc", rows);
+        Tell(housePage, "setNpc", rows);
     }
 
     /// <summary>The Manager page (m_managePage) once made.</summary>
@@ -1068,7 +1178,7 @@ public sealed class GuildDialogController : UiController, IMessageBoxListener
     void CreateSkillPage()
     {
         if (!EnsurePageCreated("guild_skill_page", ref skillPage)) return;
-        Host.Invoke(skillPage, "setType", 0);
+        Tell(skillPage, "setType", 0);
         BuildGuildSkills();
         UpdateSkillFund();
     }
@@ -1077,7 +1187,7 @@ public sealed class GuildDialogController : UiController, IMessageBoxListener
     void CreateMemberSkillPage()
     {
         if (!EnsurePageCreated("guild_skill_page", ref skillPage2)) return;
-        Host.Invoke(skillPage2, "setType", 1);
+        Tell(skillPage2, "setType", 1);
         BuildPersonalSkills();
     }
 
@@ -1094,6 +1204,14 @@ public sealed class GuildDialogController : UiController, IMessageBoxListener
     void CreateEventPage()
     {
         if (!EnsurePageCreated("UIGuildDialog_EventPage", ref eventPage)) return;
+        if (Native != null)
+        {
+            eventVsGame = eventPage;
+            Native.VsGamePicked = register => { if (register) OnEventRegisterClick(); else OnEventUnregisterClick(); };
+            BuildEvents();
+            SetVsGame();
+            return;
+        }
         eventVsGame = Host.Child("m_guildEventVsGame", eventPage);
         if (eventVsGame == null) return;
         eventRegisterButton = Host.Child("m_guildEventVsGameRegisterButton", eventVsGame);
@@ -1147,7 +1265,7 @@ public sealed class GuildDialogController : UiController, IMessageBoxListener
                 ("eventDesc", StringTableText(0x26, ev.Id)), ("imgpath", ev.ImagePath), ("state", state), ("isOpenTag", open)));
         }
         EventRowsBuilt?.Invoke(rows);
-        Host.Invoke(eventPage, "buildGuildEvent", rows);
+        Tell(eventPage, "buildGuildEvent", rows);
     }
 
     /// <summary>The rows handed to the page's buildGuildEvent (the value objects of the call), raised just before it.</summary>
@@ -1161,13 +1279,14 @@ public sealed class GuildDialogController : UiController, IMessageBoxListener
         if (eventVsGame == null) return;
         SetChildText(eventVsGame, "m_eventName", CommonByKey("s_guild_ui_vsGame_title"));
         SetChildText(eventVsGame, "m_maxUserCount", CommonByKey("s_guild_ui_vsGame_userCount"));
-        if (Host.Child("m_eventName", eventVsGame) is { } name && Host.Child("m_eventInfo", eventVsGame) is { } info)
+        if (Native == null && Host.Child("m_eventName", eventVsGame) is { } name && Host.Child("m_eventInfo", eventVsGame) is { } info)
         {
             double x = Convert.ToDouble(Host.Get(name, "x") ?? 0.0), w = Convert.ToDouble(Host.Get(name, "textWidth") ?? 0.0);
             Host.Set(info, "x", (double)(uint)(x + w + 10.0));
         }
         SetChildText(eventVsGame, "m_eventDesc", CommonByKey(FeatureEnabled(VsGameFeature) ? "s_guild_ui_vsGame_description" : "s_guild_ui_vsGame_description_close"));
-        if (eventLoader != null)
+        if (Native != null) Native.SetText(eventPage, "m_guildEventImageArea", "img://icon:" + VsGameImage);
+        else if (eventLoader != null)
         {
             // FUN_140d011c0: UnloadAndStop(true), Load(ASURLRequest(GetIconUrl(path), 2))
             Host.Invoke(eventLoader, "unloadAndStop", true);
@@ -1205,8 +1324,9 @@ public sealed class GuildDialogController : UiController, IMessageBoxListener
     /// (FUN_141968140, :1247), here <see cref="GuildBook.VsGameRefresh"/>.</summary>
     public void UpdateEventButtons()
     {
-        if (eventRegisterButton == null || eventUnregisterButton == null) return;
+        if (Native == null && (eventRegisterButton == null || eventUnregisterButton == null)) return;
         bool on = FeatureEnabled(VsGameFeature), registered = on && Book.VsGameRegistered;
+        if (Native != null) { if (eventPage != null) Native.SetVsGame(on, registered); return; }
         Host.SetVisible(eventUnregisterButton, registered);
         Host.SetVisible(eventRegisterButton, on && !registered);
     }
@@ -1230,11 +1350,11 @@ public sealed class GuildDialogController : UiController, IMessageBoxListener
     {
         if (NoMovie) return;
         int fund = Book.Info?.Fund ?? 0, eventFund = Book.Info?.EventFund ?? 0;
-        if (infoPage != null) Host.Invoke(infoPage, "setGuildFund", GroupText(fund));
+        if (infoPage != null) Tell(infoPage, "setGuildFund", GroupText(fund));
         if (skillPage == null) return;
         SetChildText(skillPage, "m_guildFund", GroupText(fund));
         SetChildText(skillPage, "m_guildEventFund", GroupText(eventFund));
-        Host.Invoke(skillPage, "onChangedFund", fund);
+        Tell(skillPage, "onChangedFund", fund);
     }
 
     /// <summary>The guild page (FUN_14196e590, :2213) writes the duration with FormatTimeSpan; the member page (FUN_14196f830, :2324)
@@ -1250,6 +1370,13 @@ public sealed class GuildDialogController : UiController, IMessageBoxListener
             info += ClientFormat.Format(CommonByKey("s_guild_ui_skill_cooldown"), ShortTimeText((uint)s.Cooltime));
         }
         return info;
+    }
+
+    /// <summary>The time a skill in use has left, in its largest unit.</summary>
+    public string SkillLeftText(int seconds)
+    {
+        var (n, unit) = seconds switch { < 60 => (seconds, "s_word_sec"), < 3600 => (seconds / 60, "s_word_min"), < 86400 => (seconds / 3600, "s_word_hour"), _ => (seconds / 86400, "s_word_day") };
+        return n + " " + CommonByKey(unit);
     }
 
     /// <summary>FUN_141b708a0 (@0x141b708a0, util.cpp:999) without the seconds: s_common ids 0x97b-0x97f.</summary>
@@ -1308,7 +1435,7 @@ public sealed class GuildDialogController : UiController, IMessageBoxListener
             if (Book.SkillTable.Get(rec.Id, rec.Level) is not { } s) continue;
             if (EffectIcon((uint)s.AdditionalEffectId, (ushort)s.AdditionalEffectLevel) is not { } icon) continue;
             int require = Book.SkillCostWithEventDiscount(s.Id, s.Level);
-            bool bEvent = s.IsEvent;
+            bool bEvent = Book.FromEventFund(s);
             int remainDuration = Book.RemainingDuration(rec), remainCool = Book.RemainingCooldown(rec);
             var (state, stateText) = SkillState(s, remainDuration, remainCool);
             if (state == 3) active.Add(Host.Obj(("imgpath", icon)));
@@ -1327,8 +1454,8 @@ public sealed class GuildDialogController : UiController, IMessageBoxListener
             if (remainCool > 0 || remainDuration > 0) activeSkills.Add(rec.Id);
         }
         if (Book.Me == null) return;
-        Host.Invoke(skillPage, "buildGuildSkill", CanUseSkills(), rows);
-        Host.Invoke(skillPage, "setSimpleActiveIcon", active);
+        Tell(skillPage, "buildGuildSkill", CanUseSkills(), rows);
+        Tell(skillPage, "setSimpleActiveIcon", active);
         UpdateSkillInfo();
     }
 
@@ -1351,7 +1478,7 @@ public sealed class GuildDialogController : UiController, IMessageBoxListener
                 ("rate", SkillRate(s.Duration, remainDuration))));
             if (remainCool == 0 && remainDuration == 0) { BuildGuildSkills(); return; }
         }
-        Host.Invoke(skillPage, "updateSkillInfo", rows);
+        Tell(skillPage, "updateSkillInfo", rows);
     }
 
     /// <summary>The per-frame part of vfunc_72 (@0x1419614e0): UpdateSkillInfo, FUN_141975c80, PurgeExpiredRequests and the pending marks.</summary>
@@ -1409,8 +1536,8 @@ public sealed class GuildDialogController : UiController, IMessageBoxListener
             if (remainDuration > 0) AddPersonalActive(id);
         }
         if (Book.Me == null) return;
-        Host.Invoke(skillPage2, "buildGuildSkill", CanUseSkills(), rows);
-        Host.Invoke(skillPage2, "setSimpleActiveIcon", active);
+        Tell(skillPage2, "buildGuildSkill", CanUseSkills(), rows);
+        Tell(skillPage2, "setSimpleActiveIcon", active);
     }
 
     /// <summary>m_1c0 is a set: an id already there stays once, the ids stay in order.</summary>
@@ -1447,7 +1574,7 @@ public sealed class GuildDialogController : UiController, IMessageBoxListener
             rows.Add(Host.Obj(("id", id), ("remainCoolSec", 0), ("remainDurationSec", remain),
                 ("rate", SkillRate(s.Duration, remain))));
         }
-        Host.Invoke(skillPage2, "updateSkillInfo", rows);
+        Tell(skillPage2, "updateSkillInfo", rows);
     }
 
     /// <summary>FUN_14196da70 (@0x14196da70): the requests' count to the root, then (with the accept page up) its rows,
@@ -1456,7 +1583,7 @@ public sealed class GuildDialogController : UiController, IMessageBoxListener
     {
         if (NoMovie) return;
         var all = Book.RequestsForGuild;
-        Host.Invoke(Host.Entity, "setAcceptMemberCount", all.Count);
+        Tell(Host.Entity, "setAcceptMemberCount", all.Count);
         if (acceptRequestPage == null) return;
         int start = (acceptPage - 1) * 7;
         if (all.Count <= start)
@@ -1481,7 +1608,7 @@ public sealed class GuildDialogController : UiController, IMessageBoxListener
         }
         // FUN_14028d780(CGuildManager::FUN_1404d1860()) (uiguilddialog.cpp:2041): the guild's "listed in the search" flag (CGuildInfo f154), as an unsigned char
         bool bAuto = (byte)Book.PropensityFocus != 0;
-        Host.Invoke(acceptRequestPage, "buildRequestMemberPage", acceptPage, pages, bAuto, rows);
+        Tell(acceptRequestPage, "buildRequestMemberPage", acceptPage, pages, bAuto, rows);
     }
 
     void OnGuildInfoRefresh()
@@ -1506,9 +1633,9 @@ public sealed class GuildDialogController : UiController, IMessageBoxListener
         if (IsClosed || NoMovie || Book.FindMemberByName(name) is not { } m) return;
         var row = MemberRow(m);
         MemberRowDrawn?.Invoke(name);
-        Host.Invoke(Host.Entity, "addOrUpdateMember", row);
-        if (memberPage != null) Host.Invoke(memberPage, "addGuildMember", row);
-        if (managePage != null) Host.Invoke(managePage, "addGuildMember", row);
+        Tell(Host.Entity, "addOrUpdateMember", row);
+        if (memberPage != null) Tell(memberPage, "addGuildMember", row);
+        if (managePage != null) Tell(managePage, "addGuildMember", row);
         if (Book.IsMaster(name)) SetMasterInfo();
         if (PlayerName() == name) SetPlayer();
     }
@@ -1556,7 +1683,7 @@ public sealed class GuildDialogController : UiController, IMessageBoxListener
     void SetGuildName(string name)
     {
         if (IsClosed || NoMovie || infoPage == null) return;
-        Host.Invoke(infoPage, "setGuildName", Ms2.Formats.Options.StreamerMode.GuildName(name, IsStreamerMode));
+        Tell(infoPage, "setGuildName", Ms2.Formats.Options.StreamerMode.GuildName(name, IsStreamerMode));
     }
 
     /// <summary>RefreshMembersOfGrade (@0x141973f60, uiguilddialog.cpp:2774): SetGradeInfo, then FUN_141973b20 for each member
@@ -1576,7 +1703,7 @@ public sealed class GuildDialogController : UiController, IMessageBoxListener
     {
         if (IsClosed || NoMovie || infoPage == null || Book.GuildId == 0) return;
         string path = GuildMarkPath(Book.GuildId, code);
-        if (path.Length > 0) Host.Invoke(infoPage, "setGuildMark", path);
+        if (path.Length > 0) Tell(infoPage, "setGuildMark", path);
     }
 
     /// <summary>SetGuildMarkIfOpen (@0x141976980, uiguilddialog.cpp:3209), the guild mark upload's preview: with the dialog open,
@@ -1584,7 +1711,7 @@ public sealed class GuildDialogController : UiController, IMessageBoxListener
     public void SetGuildMarkIfOpen(string path)
     {
         if (IsClosed || NoMovie || infoPage == null) return;
-        Host.Invoke(infoPage, "setGuildMark", path ?? "");
+        Tell(infoPage, "setGuildMark", path ?? "");
     }
 
     /// <summary>SetOwnGuildMark (@0x1419769d0, :3218), the guild mark viewer's restore: SetGuildMark(the guild's mark code
@@ -1602,7 +1729,7 @@ public sealed class GuildDialogController : UiController, IMessageBoxListener
         if (Book.GuildId == guildId) SetGuildMarkFromCode(code);
         if (pvpHistoryPage == null) return;
         string path = GuildMarkPath(guildId, code ?? "");
-        Host.Invoke(pvpHistoryPage, "setGuildMark", ((ulong)guildId).ToString(System.Globalization.CultureInfo.InvariantCulture), path);
+        Tell(pvpHistoryPage, "setGuildMark", ((ulong)guildId).ToString(System.Globalization.CultureInfo.InvariantCulture), path);
     }
 
     /// <summary>RemoveMember (@0x141973df0).</summary>
@@ -1610,14 +1737,15 @@ public sealed class GuildDialogController : UiController, IMessageBoxListener
     {
         if (IsClosed || NoMovie) return;
         string shown = MemberLabel(name);                   // the pages keep their rows by the drawn name
-        Host.Invoke(Host.Entity, "removeMember", shown);
-        if (memberPage != null) Host.Invoke(memberPage, "removeMember", shown);
-        if (managePage != null) Host.Invoke(managePage, "removeMember", shown);
+        Tell(Host.Entity, "removeMember", shown);
+        if (memberPage != null) Tell(memberPage, "removeMember", shown);
+        if (managePage != null) Tell(managePage, "removeMember", shown);
     }
 
     void SetChildText(object page, string name, string text)
     {
-        if (Host.Child(name, page) is { } t) Host.Set(t, "text", text);
+        if (Native != null) Native.SetText(page, name, text);
+        else if (Host.Child(name, page) is { } t) Host.Set(t, "text", text);
     }
 
     /// <summary>UpdateGuildInfo (@0x14196b620).</summary>
@@ -1633,6 +1761,7 @@ public sealed class GuildDialogController : UiController, IMessageBoxListener
         SetChildText(infoPage, "m_guildNotifyText", Ms2.Formats.Options.StreamerMode.GuildNotice(Book.Info?.Notice ?? "", sm));
         void Total(string clip, string icon, long value)
         {
+            if (Native != null) { Native.SetText(infoPage, clip, GroupText(value)); return; }
             if (Host.Child(clip, infoPage) is not { } c) return;
             if (Host.Child("m_totalIcon", c) is { } i) Host.Invoke(i, "gotoAndStop", icon);   // vfunc_15
             SetChildText(c, "m_totalText", ClientFormat.Format("{0}", GroupText(value)));
@@ -1742,7 +1871,7 @@ public sealed class GuildDialogController : UiController, IMessageBoxListener
     public void SetGuildExpEvent(bool show)
     {
         if (infoPage == null) return;
-        Host.Invoke(infoPage, "setGuildExpEvent", show);
+        Tell(infoPage, "setGuildExpEvent", show);
     }
 
     /// <summary>UpdateGuildExp (@0x14196e0a0, uiguilddialog.cpp:2046): setGuildExp(level, max, rate) on the Info page.</summary>
@@ -1758,23 +1887,23 @@ public sealed class GuildDialogController : UiController, IMessageBoxListener
         if (rate > 1f) rate = 1f;
         bool max = false;
         if (MaxLevel() == level) { max = true; rate = 1f; }
-        Host.Invoke(infoPage, "setGuildExp", level, max, rate);
+        Tell(infoPage, "setGuildExp", level, max, rate);
     }
 
     /// <summary>FUN_14196e2c0: the fund text on the Info page.</summary>
     void SetGuildFund()
     {
         if (NoMovie) return;
-        if (infoPage != null) Host.Invoke(infoPage, "setGuildFund", GroupText(Book.Info?.Fund ?? 0));
+        if (infoPage != null) Tell(infoPage, "setGuildFund", GroupText(Book.Info?.Fund ?? 0));
     }
 
     /// <summary>FUN_14196b3a0: the player's name on the root and the player's rights on the Info page.</summary>
     void SetPlayer()
     {
         if (NoMovie || PlayerName() is not { } name) return;
-        Host.Invoke(Host.Entity, "setPlayer", MemberLabel(name));    // the root reads the rights of the row with this name (haveAuth)
+        Tell(Host.Entity, "setPlayer", MemberLabel(name));    // the root reads the rights of the row with this name (haveAuth)
         if (infoPage != null)
-            Host.Invoke(infoPage, "setPlayer", Book.IsMaster(name), Book.HasMemberPermission(name, 8), Book.HasMemberPermission(name, 0x40));
+            Tell(infoPage, "setPlayer", Book.IsMaster(name), Book.HasMemberPermission(name, 8), Book.HasMemberPermission(name, 0x40));
     }
 
     /// <summary>SetMasterInfo (@0x14196c860): the master's name on the root, and on the Info page the name, the rank text and the mark.</summary>
@@ -1785,8 +1914,8 @@ public sealed class GuildDialogController : UiController, IMessageBoxListener
         if (Book.GetGrade(master.Grade) is { } g)
             grade = ClientFormat.Format(Common(0x3d9), (ushort)master.Level, JobName(master.JobCode), g.Name);
         string mark = ImagePath(master.CharId, master.Code);
-        Host.Invoke(Host.Entity, "setMasterInfo", MemberLabel(master.Name));
-        if (infoPage != null) Host.Invoke(infoPage, "setMasterInfo", MemberLabel(master.Name), grade, mark);
+        Tell(Host.Entity, "setMasterInfo", MemberLabel(master.Name));
+        if (infoPage != null) Tell(infoPage, "setMasterInfo", MemberLabel(master.Name), grade, mark);
     }
 
     /// <summary>SetGradeInfo (@0x14196cd30): the grades 0..5 to the root and the Manager page.</summary>
@@ -1799,8 +1928,8 @@ public sealed class GuildDialogController : UiController, IMessageBoxListener
             if (Book.GetGrade(i) is not { } g) continue;
             rows.Add(Host.Obj(("gradeRank", i), ("gradeName", g.Name), ("gradeAuth", g.Permissions)));
         }
-        Host.Invoke(Host.Entity, "setGradeInfo", rows);
-        if (managePage != null) Host.Invoke(managePage, "setGradeInfo", rows);
+        Tell(Host.Entity, "setGradeInfo", rows);
+        if (managePage != null) Tell(managePage, "setGradeInfo", rows);
     }
 
     /// <summary>FUN_141975620: the member rows to the root and the Member page.</summary>
@@ -1809,9 +1938,9 @@ public sealed class GuildDialogController : UiController, IMessageBoxListener
         if (NoMovie) return;
         var rows = new List<object>();
         foreach (var m in Book.Members) rows.Add(MemberRow(m));
-        Host.Invoke(Host.Entity, "buildGuildMembers", rows);
-        if (memberPage != null) Host.Invoke(memberPage, "buildGuildMembers", rows);
-        if (managePage != null) Host.Invoke(managePage, "buildGuildMembers", rows);
+        Tell(Host.Entity, "buildGuildMembers", rows);
+        if (memberPage != null) Tell(memberPage, "buildGuildMembers", rows);
+        if (managePage != null) Tell(managePage, "buildGuildMembers", rows);
     }
 
     /// <summary>FUN_1419771b0 (:3462): one member's row.</summary>
@@ -1870,7 +1999,8 @@ public sealed class GuildDialogController : UiController, IMessageBoxListener
     void SetPageVisible(object page, bool visible)
     {
         if (page == null) return;
-        Host.SetVisible(page, visible);
+        if (Native != null) Native.SetPageVisible(page, visible);
+        else Host.SetVisible(page, visible);
     }
 
     /// <summary>EnsurePageCreated (@0x141969d10): false when made already; else ASUIComponent(linkage, 2) added to the movie
@@ -1878,6 +2008,7 @@ public sealed class GuildDialogController : UiController, IMessageBoxListener
     bool EnsurePageCreated(string linkage, ref object page)
     {
         if (page != null) return false;
+        if (Native != null) return (page = Native.MakePage(linkage)) != null;
         var cls = Host.RT.GetClass(linkage);
         if (cls == null) return false;
         object v = null;
@@ -1942,7 +2073,7 @@ public sealed class GuildDialogController : UiController, IMessageBoxListener
             else row.Add(("state", 0));
             rows.Add(Host.Obj(row.ToArray()));
         }
-        Host.Invoke(joinPage, "buildSearchGuild", searchPage, pages, rows);   // FUN_141979e60
+        Tell(joinPage, "buildSearchGuild", searchPage, pages, rows);   // FUN_141979e60
     }
 
     /// <summary>FUN_14196d660 (:1976): this character's join requests on the Join page.</summary>
@@ -1963,7 +2094,7 @@ public sealed class GuildDialogController : UiController, IMessageBoxListener
                 ("trophy", r.TrophyTotal),
                 ("capacityText", ClientFormat.Format("{0} / {1}", r.MemberCount, r.Capacity))));
         }
-        Host.Invoke(joinPage, "buildSearchMy", rows);                        // InvokeWithArray
+        Tell(joinPage, "buildSearchMy", rows);                        // InvokeWithArray
     }
 
     /// <summary>The master's name check of onChangeMaster, onChangeMemberGrade and onExpelMember: the master's own name
@@ -1997,7 +2128,7 @@ public sealed class GuildDialogController : UiController, IMessageBoxListener
                 return true;
             }
             case "onsearchguild":
-                if (!NoMovie) Host.Invoke(Host.Entity, "showPropensity", Book.SearchPropensity, 1, true);
+                if (!NoMovie) Tell(Host.Entity, "showPropensity", Book.SearchPropensity, 1, true);
                 return true;
             case "onsearchguildbyname":
             {
@@ -2066,7 +2197,7 @@ public sealed class GuildDialogController : UiController, IMessageBoxListener
                 OpenDungeonRoomDialog?.Invoke(DungeonRoomGroupType);
                 return true;
             case "onbreakguild":
-                AskInGuild(MessageBoxQueue.Create(1, Common(0x3df), this, "breakGuild"));   // ShowMessageBox(BlockFormat(0x3df), 1, ...)
+                AskInGuild(MessageBoxQueue.Create(1, AboutGuild(0x3df), this, "breakGuild"));   // ShowMessageBox(BlockFormat(0x3df), 1, ...)
                 return true;
             case "onleaveguild":
                 ConfirmLeave();
@@ -2082,6 +2213,7 @@ public sealed class GuildDialogController : UiController, IMessageBoxListener
                 return true;
             case "onchageregistsearch":                 // the movie's spelling (:1423)
                 if (args.Length > 0) Book.SetPropensity(Rt.ToBoolean(args[0]) ? 1 : 0, Book.Propensity);
+                if (!Book.Waiting) UpdateListed();
                 return true;
             case "onclickdonate":
             {
@@ -2094,7 +2226,7 @@ public sealed class GuildDialogController : UiController, IMessageBoxListener
                 int count = Book.DonationToday(member), max = property.DonationMax;
                 if (count >= max) { ShowBox(MessageBoxQueue.Create(0, CommonByKey("s_guild_err_donateMax"), null, "")); return true; }
                 string text = ReplaceValueWords(ClientFormat.Format(CommonByKey("s_guild_ui_donate_popup"), GroupText(DonateMeso()), count, max));
-                Host.Invoke(Host.Entity, "showDonatePopup", count, max, text);
+                Tell(Host.Entity, "showDonatePopup", count, max, text);
                 return true;
             }
             case "ondonate":
@@ -2123,6 +2255,9 @@ public sealed class GuildDialogController : UiController, IMessageBoxListener
                 // BlockFormat(0x238), else the notice of common 0x244
                 if (MailText() is { Title.Length: > 0, Body.Length: > 0 }) AskInGuild(MessageBoxQueue.Create(1, Common(0x238), this, "sendMail"));
                 else Book.NoticeId(0x244);
+                return true;
+            case "onextendcapacity":
+                ExtendCapacityBox();
                 return true;
             case "onregistpvp":
                 RegistPvp();
@@ -2153,7 +2288,7 @@ public sealed class GuildDialogController : UiController, IMessageBoxListener
                 // :1210: the receiver, the item id, the rank and the count; the gift sent (all checks passed) and the page made: onGiftPopDown
                 if (args.Length == 0) return true;
                 var item = new GuildStorageItem(Int(1), (ushort)Int(2), Int(3), false, false, false, false);
-                if (Book.SendStorageGift(item, RealName(Str(0))) && storagePage != null && !NoMovie) Host.Invoke(storagePage, "onGiftPopDown");
+                if (Book.SendStorageGift(item, RealName(Str(0))) && storagePage != null && !NoMovie) Tell(storagePage, "onGiftPopDown");
                 return true;
             }
             case "requeststoragehistory":
@@ -2175,7 +2310,7 @@ public sealed class GuildDialogController : UiController, IMessageBoxListener
             {
                 // :776: showPropensity(GetPropensity(), 2, IsMaster(the local player)); nothing without a local player
                 if (PlayerName() is not { } me || NoMovie) return true;
-                Host.Invoke(Host.Entity, "showPropensity", Book.Propensity, 2, Book.IsMaster(me));
+                Tell(Host.Entity, "showPropensity", Book.Propensity, 2, Book.IsMaster(me));
                 return true;
             }
             case "onclickmemobutton":
@@ -2222,13 +2357,10 @@ public sealed class GuildDialogController : UiController, IMessageBoxListener
             case "onviewpvprank": return OpenRanks(5, PvpRankUrl);
             case "onchangegrade":                       // (:931) the client falls through to return 0
             {
-                if (args.Length == 0 || args[0] is not AsArray grades || NoMovie) return false;
+                if (args.Length == 0 || GradeEdits(args[0]) is not { } grades || NoMovie) return false;
                 var errors = new System.Text.StringBuilder();
-                for (int i = 0; i < grades.Items.Count; i++)
+                foreach (var (i, gradeName, auth) in grades)
                 {
-                    if (grades.Items[i] is not AsObject row) continue;               // FUN_1409e7dc0: an object or null
-                    string gradeName = Rt.ToString(Host.Get(row, "gradeName")) ?? "";
-                    int auth = (int)Rt.ToNumber(Host.Get(row, "gradeAuth"));          // Value::GetInt
                     if (Book.GetGrade(i) is not { } old) continue;
                     if (old.Name == gradeName && old.Permissions == auth) continue;
                     if (Book.CheckGradeName?.Invoke(gradeName) is { } ban)
@@ -2257,7 +2389,41 @@ public sealed class GuildDialogController : UiController, IMessageBoxListener
         return false;
     }
 
+    /// <summary>The names and rights of an onChangeGrade by their place: the movie's array of objects, or the rows of the window drawn
+    /// by the engine.</summary>
+    List<(int Index, string Name, int Rights)> GradeEdits(object from)
+    {
+        var all = new List<(int, string, int)>();
+        if (from is GuildGradeRow[] rows)
+        {
+            foreach (var g in rows) all.Add((g.Index, g.Name, g.Rights));
+            return all;
+        }
+        if (from is not AsArray grades) return null;
+        for (int i = 0; i < grades.Items.Count; i++)
+            if (grades.Items[i] is AsObject row)               // FUN_1409e7dc0: an object or null
+                all.Add((i, Rt.ToString(Host.Get(row, "gradeName")) ?? "", (int)Rt.ToNumber(Host.Get(row, "gradeAuth"))));     // Value::GetInt
+        return all;
+    }
+
     string SkillName(Ms2.Formats.World.GuildSkillTable.Skill s) => EffectText((uint)s.AdditionalEffectId, (ushort)s.AdditionalEffectLevel, "name");
+
+    /// <summary>OnExtendCapacity of the global client (@0x140d66680 there), in the older guilds only: the question with the price
+    /// and the places of the next step, or the refusal when there is none. The texts are by key: that client's ids (0x3f0, 0x3f1) are other
+    /// texts here.</summary>
+    void ExtendCapacityBox()
+    {
+        if (!Book.OldLevels) return;
+        if (Question() == null) ShowBox(MessageBoxQueue.Create(0, CommonByKey("s_guild_ui_extend_max"), null, ""));
+        else AskPrice(Question, () => Book.ExtendCapacity());
+
+        MessageBoxData Question()
+        {
+            int next = OldGuildLevels.NextPlaces(Book.Capacity), price = OldGuildLevels.NextPlacesPrice(Book.Capacity);
+            return next <= 0 || price <= 0 || !Book.CanExtendCapacity ? null
+                : MessageBoxQueue.Create(1, ClientFormat.Format(CommonByKey("s_guild_ui_extend_member"), price, next), null, "");
+        }
+    }
 
     /// <summary>OnGuildSkillUse (uiguilddialog.cpp:1084): a type 0x1f box of s_guild_ui_skill_use_skill (the _event text for an event
     /// skill) with the cost after the sale and the skill's name, the yes / no preset, the terms check box and the skill id as
@@ -2265,65 +2431,73 @@ public sealed class GuildDialogController : UiController, IMessageBoxListener
     /// (<see cref="NextBox"/>) closes the open box first.</summary>
     void GuildSkillUseBox(int id)
     {
+        if (GuildSkillUseQuestion(id) == null) return;
+        NextBox();
+        AskPrice(() => GuildSkillUseQuestion(id), () => Book.UseSkill(id));
+    }
+
+    MessageBoxData GuildSkillUseQuestion(int id)
+    {
         int level = Book.SkillLevel(id);
-        if (Book.SkillTable?.Get(id, level) is not { } s) return;
+        if (Book.SkillTable?.Get(id, level) is not { } s) return null;
         string cost = GroupText(Book.SkillCostWithEventDiscount(s.Id, s.Level));
-        string msg = ClientFormat.Format(CommonByKey(s.IsEvent ? "s_guild_ui_skill_use_skill_event" : "s_guild_ui_skill_use_skill"), cost, SkillName(s));
+        string msg = ClientFormat.Format(CommonByKey(Book.FromEventFund(s) ? "s_guild_ui_skill_use_skill_event" : "s_guild_ui_skill_use_skill"), cost, SkillName(s));
         var box = new MessageBoxData(0x1f) { Msg = ReplaceValueWords(msg) };
         box.SetButtonPreset(2);
         box.Append(id);
         box.SetCheckbox0(CommonByKey("s_guild_ui_skill_use_skill_term_agree"), false);
         box.SetAgreement(false);
-        box.Callback = (n, b) => { if (n == 0) Book.UseSkill(b.ArgInt(0, 0)); return true; };
-        NextBox();
-        AskInGuild(box);
+        return box;
     }
 
     /// <summary>OnGuildMemberSkillUse (:1115): a yes / no box (type 1) of s_guild_ui_skill_use_personal_skill with the discounted
     /// cost and the name, for a personal skill only; yes (FUN_141974bf0) is <see cref="GuildBook.UsePersonalSkill"/>.</summary>
-    void PersonalSkillUseBox(int id)
+    void PersonalSkillUseBox(int id) => AskPrice(() => PersonalSkillUseQuestion(id), () => Book.UsePersonalSkill(id));
+
+    MessageBoxData PersonalSkillUseQuestion(int id)
     {
         int level = Book.SkillLevel(id);
-        if (Book.SkillTable?.Get(id, level) is not { IsPersonal: true } s) return;
+        if (Book.SkillTable?.Get(id, level) is not { IsPersonal: true } s) return null;
         string msg = ClientFormat.Format(CommonByKey("s_guild_ui_skill_use_personal_skill"),
             GroupText(Book.PersonalSkillDiscountedCost(id, level)), SkillName(s));
         var box = MessageBoxQueue.Create(1, ReplaceValueWords(msg), null, "");
         box.Append(id);
-        box.Callback = (n, b) => { if (n == 0) Book.UsePersonalSkill(b.ArgInt(0, 0)); return true; };
-        AskInGuild(box);
+        return box;
     }
 
     /// <summary>OnGuildSkillUpgrade / OnGuildMemberSkillUpgrade (:1141): a yes / no box (type 1) of
     /// s_guild_ui_event_skill_upgrade_popup (s_guild_ui_skill_upgrade_popup) with the next level's upgrade cost, the name and the
     /// next level; both rows must exist. Yes (OnUpgradeSkillConfirm @0x141974c40) is <see cref="GuildBook.UpgradeSkill"/>.</summary>
-    void SkillUpgradeBox(int id)
+    void SkillUpgradeBox(int id) => AskPrice(() => SkillUpgradeQuestion(id), () => Book.UpgradeSkill(id));
+
+    MessageBoxData SkillUpgradeQuestion(int id)
     {
         int level = Book.SkillLevel(id);
-        if (Book.SkillTable?.Get(id, level) is not { } cur || Book.SkillTable.Get(id, level + 1) is not { } next) return;
-        string msg = ClientFormat.Format(CommonByKey(next.IsEvent ? "s_guild_ui_event_skill_upgrade_popup" : "s_guild_ui_skill_upgrade_popup"),
+        if (Book.SkillTable?.Get(id, level) is not { } cur || Book.SkillTable.Get(id, level + 1) is not { } next) return null;
+        string msg = ClientFormat.Format(CommonByKey(Book.FromEventFund(next) ? "s_guild_ui_event_skill_upgrade_popup" : "s_guild_ui_skill_upgrade_popup"),
             GroupText(next.UpgradeCost), SkillName(cur), level + 1);
         var box = MessageBoxQueue.Create(1, msg, null, "");
         box.Append(id);
-        box.Callback = (n, b) => { if (n == 0) Book.UpgradeSkill(b.ArgInt(0, 0)); return true; };
-        AskInGuild(box);
+        return box;
     }
 
     /// <summary>OnUpgradeNpc (uiguilddialog.cpp:1187-1206): the next level's npc row must exist; a yes / no box (FUN_140d73f20(text, 1))
     /// of s_guild_ui_house_npc_upgrade_popup with the row's cost (FUN_1409404f0), its name (string table 0x3f) and the next level, or at
     /// level 0 of s_guild_ui_house_npc_upgrade_popup_first with the name. Yes (OnUpgradeNpcConfirm @0x141974c90) is
     /// <see cref="GuildBook.UpgradeNpc"/> of the kind kept in the box.</summary>
-    void NpcUpgradeBox(int kind)
+    void NpcUpgradeBox(int kind) => AskPrice(() => NpcUpgradeQuestion(kind), () => Book.UpgradeNpc(kind));
+
+    MessageBoxData NpcUpgradeQuestion(int kind)
     {
         int level = Book.NpcLevel(kind);
-        if (Book.Npcs?.Get(kind, level + 1) is not { } npc) return;
+        if (Book.Npcs?.Get(kind, level + 1) is not { } npc) return null;
         string name = StringTableText(0x3f, npc.StringKey);
         string msg = level == 0
             ? ClientFormat.Format(CommonByKey("s_guild_ui_house_npc_upgrade_popup_first"), name)
             : ClientFormat.Format(CommonByKey("s_guild_ui_house_npc_upgrade_popup"), GroupText(npc.UpgradeCost), name, level + 1);
         var box = MessageBoxQueue.Create(1, msg, null, "");
         box.Append(kind);
-        box.Callback = (n, b) => { if (n == 0) Book.UpgradeNpc(b.ArgInt(0, 0)); return true; };
-        AskInGuild(box);
+        return box;
     }
 
     /// <summary>FUN_141974ed0 (@0x141974ed0, :3022) and OnSendMail's read: m_guildMail's m_title and m_content texts; null without
@@ -2331,6 +2505,7 @@ public sealed class GuildDialogController : UiController, IMessageBoxListener
     (string Title, string Body)? MailText()
     {
         if (NoMovie) return null;
+        if (Native != null) return Native.Mail;
         string title = "", body = "";
         if (Host.Child("m_guildMail") is { } mail)
         {
@@ -2344,7 +2519,7 @@ public sealed class GuildDialogController : UiController, IMessageBoxListener
     void SendMail()
     {
         if (MailText() is not { } mail) return;
-        if (Book.SendMail(mail.Title, mail.Body)) Host.Invoke(Host.Entity, "closeSendMailPopup");
+        if (Book.SendMail(mail.Title, mail.Body)) Tell(Host.Entity, "closeSendMailPopup");
     }
 
     /// <summary>
@@ -2382,7 +2557,7 @@ public sealed class GuildDialogController : UiController, IMessageBoxListener
     /// <summary>The leave-guild question, ShowMessageBox(BlockFormat(0x3e0), 1, this dialog, "leaveGuild"): the dialog's own
     /// onLeaveGuild and the chat command's ConfirmLeaveGuild (usercommandcli.cpp:1992, @0x14136c880) both ask it, so the answer is
     /// this dialog's (<see cref="OnMessageBox"/>, SendGuildMode7) whether its movie is open or not.</summary>
-    public void ConfirmLeave() => AskInGuild(MessageBoxQueue.Create(1, Common(0x3e0), this, "leaveGuild"));
+    public void ConfirmLeave() => AskInGuild(MessageBoxQueue.Create(1, AboutGuild(0x3e0), this, "leaveGuild"));
 
     /// <summary>OnMessage (:560): a box's answer. The client closes the box (FUN_14151f200) unless an answer of 0
     /// with a one-part tag (which closes it first) or a two-part tag whose handler says to keep it; here the box closes

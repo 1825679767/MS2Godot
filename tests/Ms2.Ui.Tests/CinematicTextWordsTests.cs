@@ -41,7 +41,7 @@ public class CinematicTextWordsTests
         var packs = new PackSet(dir);
         var tables = new GameTables(packs, DataSets.Var == "MS2_DATA" ? "kr" : "en");
         var rw = tables.ReservedWords;
-        string path = new[] { "kr", "en" }.Select(l => $"string/{l}/stringtrigger.xml").FirstOrDefault(p => packs.Exists("Xml", p));
+        string path = new[] { "kr", "en", "cn" }.Select(l => $"string/{l}/stringtrigger.xml").FirstOrDefault(p => packs.Exists("Xml", p));
         Assert.That(path, Is.Not.Null, DataSets.Var);
         var doc = GameStrings.Parse(packs.Read("Xml", path));
         int withGender = 0, withName = 0, total = 0;

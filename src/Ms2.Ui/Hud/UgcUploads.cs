@@ -630,7 +630,9 @@ public sealed class UgcManager
     public Action<UgcUploadCtrl> SendConfirm;
     /// <summary>Cancels any in-flight HTTP upload posts (bound to ProfileImageService.CancelUploads on the host).</summary>
     public Action CancelPosts;
-    /// <summary>CN region flag for ConvertTexture (FUN_1418a4470, ugcviewerequip.cpp:1595).</summary>
+    /// <summary>The picture format of the CN client's uploads for ConvertTexture (FUN_1418a4470, ugcviewerequip.cpp:1595). Never set
+    /// by the game, with the Chinese files too: the format is the server's, and every server this client talks to takes the
+    /// Korean client's.</summary>
     public Func<bool> IsRegionCn = () => false;
     /// <summary>FindItemByUid (g_143ab2a90): the bag item ResponseCube 0x3f made (FUN_14188ff10, ugcmanager_4.cpp:3931), or null.</summary>
     public Func<long, Ms2.Net.Packets.EquipItem> FindItem = _ => null;

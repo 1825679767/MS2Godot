@@ -179,7 +179,6 @@ public partial class HudScene : Node, IUiStageHost
         var dataDir = Settings.DataDir;
         if (string.IsNullOrEmpty(dataDir)) { GD.PushError("Set MS2_DATA (the client's Data folder), or fill in local.cfg."); GetTree().Quit(2); return; }
         assets = UiAssets.Shared(PackSet.Shared(dataDir));   // the field's pack set: its archives and its UI assets are shared with the session's other layers
-        DataCache.BuildTablesOnce(assets.Packs);   // before the first table is read; nothing after a setup step or a start through the login
         PrepareBuffArt();
         PrepareTargetBarArt();
         PrepareKillCastArt();
@@ -192,7 +191,7 @@ public partial class HudScene : Node, IUiStageHost
         PreparePartyArt();
         PrepareQuestGuideArt();
 
-        xblock = World.FieldContents.PendingXBlock ?? ArgField() ?? Field.StartField;   // as Field picks it; the field scene consumes the move
+        xblock = World.FieldContents.PendingXBlock ?? ArgField() ?? Field.StartFieldOf(assets.Packs);   // as Field picks it; the field scene consumes the move
         xblockFieldId = XblockFieldId();
         worldMapTrail.Entered(xblockFieldId, null);
         ApplyPlayerScale();          // before the field's load builds its loading screen
@@ -719,6 +718,8 @@ public partial class HudScene : Node, IUiStageHost
         RelayoutPhoneCommunity();
         RelayoutPhoneCommunityQuery();
         RelayoutPhoneMail();
+        RelayoutPhoneGuild();
+        RelayoutPhoneGuildHouse();
         RelayoutPhoneMarket();
         RelayoutPhoneTrade();
         RelayoutPhonePartySearch();
@@ -3993,7 +3994,7 @@ public partial class HudScene : Node, IUiStageHost
     /// <summary>
     /// The session's quest tables (<see cref="questTable"/>), read once for every dialog that asks (the quest log, the
     /// achievements, mail, fame, mastery, the fishing book, the side popups): the ones the npc dialogs read
-    /// (<see cref="TextTables.Quests"/>), from the per-install cache, so the first of them to open does not parse the quest XML.
+    /// (<see cref="TextTables.Quests"/>), read by the field load's worker, so the first of them to open does not read the quest files.
     /// The scene keeps the ones it took: a language change shows from the next scene, and this one is whole until it goes.
     /// </summary>
     QuestTable SessionQuestTable() => questTable ??= TextTables.Quests.Get(assets.Packs, assets.Language);
@@ -4014,7 +4015,7 @@ public partial class HudScene : Node, IUiStageHost
             SessionQuestTable();
             perf?.Step("quest-table");
             perf?.Done();
-            fieldCodes ??= QuestTable.FieldCodes(assets.Packs, FieldData.Document(assets.Packs));   // the session's parsed table
+            fieldCodes ??= QuestTable.FieldCodes(assets.Packs);
             var live = Ms2Godot.Net.LiveSession.Instance;
             IQuestState state = questFixture ? new QuestShotState(questTable, data.Player.Level)
                 : live?.GameSession != null
@@ -6466,6 +6467,7 @@ public partial class HudScene : Node, IUiStageHost
             ItemTab = id => live?.Inventory?.TabOfItem(id) ?? -1,
             InventoryTabName = InventoryTabName,
             Categories = UgcItemCategories,
+            RegionCn = GameOptions.RegionCn,
             EditItem = editItem,
             SendItemUpload = Ugc().SendItemUpload,   // CUgcManager::SendItemUpload (@0x141881b90, ugcmanager_4.cpp:1110)
             AddGuideTrigger = t => Ms2.Ui.Guide.GuideManager.Current?.AddTrigger(t, 0, 0),
@@ -7071,6 +7073,8 @@ public partial class HudScene : Node, IUiStageHost
         PrepareStoreArt();
         OptionArt.Prepare(assets, PhoneUi.Chosen(GetWindow()));
         PrepareMailArt();
+        PrepareGuildArt();
+        PrepareGuildHouseArt();
         PrepareMarketArt();
         PrepareTradeArt();
         PreparePartySearchArt();
@@ -8396,6 +8400,7 @@ public partial class HudScene : Node, IUiStageHost
         if (AchieveOpen) achieve.Process();  // UIAchieveDialog::vfunc_15: the trophies a packet named
         StoreTick();                         // UIStoreDialog::vfunc_15
         MailSendTick();
+        PhoneGuildTick();
         MailTick();                          // FUN_1408e48f0 and UIMailListDialog::vfunc_15
         RevivalTick();                       // UIRevivalDialog::vfunc_72 and its open on the own death
         SurvivalGameTick();                  // UISurvivalKillLogDialog::vfunc_72

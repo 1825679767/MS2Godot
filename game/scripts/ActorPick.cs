@@ -609,7 +609,7 @@ public static class ActorPick
         w.InBone = false;
         w.Clip = null;
         // a bake with bones of the nif's own controllers draws rows of two clips at once: each bone is posed on its own (BoneGlobal)
-        if (Cull && w.Baked != null && w.Baked.Current != null && w.Baked.Bake.FreeBone == null && !w.Baked.Fading(w.Now))
+        if (Cull && w.Baked != null && w.Baked.Current != null && !w.Baked.Live && w.Baked.Bake.FreeBone == null && !w.Baked.Fading(w.Now))
         {
             var inv = w.SkelGlobal.AffineInverse();
             w.SkelStart = inv * new Vector3(w.Start.X, w.Start.Y, w.Start.Z);
@@ -643,7 +643,7 @@ public static class ActorPick
             // On a baked skeleton a bound whose box over the clip the ray misses cannot be hit now: its bone is not posed.
             float[] reach = null;
             // the actor's box (the budget's box point) takes the part's box over the current clip, faded into or not
-            var clip = w.Baked?.Current;
+            var clip = w.Baked is { Live: false } ? w.Baked.Current : null;   // a live one has no rows to bound: its bones are posed in the engine
             if (clip != null)
             {
                 var r = CullData(part, w.Baked.Bake);
