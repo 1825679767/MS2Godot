@@ -10,11 +10,11 @@ using Ms2Godot.Ui;
 namespace Ms2Godot;
 
 /// <summary>
-/// The tables the game derives from the player's client, kept per install (built by the setup screen, read at field
-/// entry instead of parsed): user://uigen/data-KEY/, where KEY hashes the archives they are read from (Xml.m2d and its
-/// index). Each file's own key adds the load's configuration and the build of the code (<see cref="CacheStore"/>), so a
-/// changed client, language or build reads as a missing file and that table is parsed again (and its file rewritten).
-/// MS2_UICACHE=off parses as without the cache; =check reads both and logs the first difference.
+/// What the game keeps per install of the player's client (built by the setup screen): the archives' file lists and the asset
+/// catalog in user://uigen/data-KEY/, where KEY hashes the archives the client's tables are in (Xml.m2d and its index), and the UI's
+/// layouts, fonts and images next to the UI code. The tables themselves are read from the client's files (no copy is kept). Each file's
+/// own key adds the hash of its archive and the build of the code (<see cref="CacheStore"/>), so a changed client or build reads as a
+/// missing file. MS2_UICACHE=off reads the archives as without the files; =check reads both and logs the first difference.
 /// </summary>
 public static class DataCache
 {
@@ -26,9 +26,9 @@ public static class DataCache
     // The caches are in place before the first archive opens (the Xml index is read before any UI asset exists), whichever
     // scene the game starts in (called by the module initializer, <see cref="Precompiled"/>, after the libraries' precompiled
     // images are loaded). Only the hooks are set here; nothing is read or hashed until a pack set asks.
-    internal static void Init() => UiCode.UseCaches();
+    internal static void Init() => Use();
 
-    /// <summary>Points the tables the libraries read once per pack set (<see cref="CacheStore.Of"/>) at this install's store.</summary>
+    /// <summary>Points the per-install files the libraries read (<see cref="CacheStore.Of"/>) at this install's store.</summary>
     public static void Use()
     {
         CacheStore.Of = p => Store(p.DataDir);
@@ -101,13 +101,6 @@ public static class DataCache
         }
     }
 
-    /// <summary>The archives' bytes hashed again (not by stamp) are the ones the folder <paramref name="dir"/> is named for.</summary>
-    static bool InputsMatch(string dataDir, string dir)
-    {
-        try { return InputsOf(dir) is { } had && Inputs(dataDir).Select(f => UiCode.Stamps.Hash(f, reread: true)).SequenceEqual(had); }
-        catch (System.Exception e) when (e is System.IO.IOException or System.UnauthorizedAccessException) { return true; }
-    }
-
     /// <summary>The archive hashes a data-KEY folder was made for, or null when it is not one.</summary>
     public static string[] InputsOf(string dir)
     {
@@ -174,81 +167,51 @@ public static class DataCache
         }
     }
 
-    /// <summary>The setup step (a worker thread): writes the files of the tables that are missing; the names of those built.</summary>
-    public static List<string> Build(PackSet packs, QuestConfig quests, System.Action<string, double> progress) =>
-        Build(packs, quests, progress, again: true);
+    static (string Data, string Language, System.Threading.Tasks.Task Read) tables;
 
-    static readonly object tablesGate = new();
-    static volatile string tablesTried;   // the data folder whose tables were built, or tried, in this process
-    static System.Threading.Tasks.Task tablesTask = System.Threading.Tasks.Task.CompletedTask;
-
-    /// <summary><see cref="BuildTablesOnce(PackSet)"/> on a worker, for the loading screen of the start: the task to wait for (the same
-    /// one each time), null when there is nothing to build. Main thread.</summary>
-    public static System.Threading.Tasks.Task TablesOnce(PackSet packs)
+    /// <summary>The language's game tables (<see cref="Ms2.Ui.GameTables.Shared"/>), read from the client's files on a worker: the start's read,
+    /// and a chosen language's before it is put to use, so no scene reads them on its own frame. One task for the same data folder and
+    /// language; a read that fails is logged and the first reader tries again. Main thread.</summary>
+    public static System.Threading.Tasks.Task ReadTables(PackSet packs, string language)
     {
-        if (!tablesTask.IsCompleted) return tablesTask;
-        if (tablesTried == packs.DataDir) return null;
-        _ = UiCode.RootPath;   // an engine call: read here, not on the worker
-        var tables = QuestConfig.Current(packs);
-        return tablesTask = System.Threading.Tasks.Task.Run(() => BuildTablesOnce(packs, tables));
-    }
-
-    /// <summary>The tables of <see cref="Build(PackSet, QuestConfig, System.Action{string, double})"/> when no setup step built them in
-    /// this process (the game scene started on its own, or the setup's build failed), so that no reader parses one on the main thread
-    /// later. Tried once per data folder, table by table: one that fails is parsed by its first reader. A game or field scene started
-    /// on its own has no loading screen and calls this before its first table; a start through the login waits for
-    /// <see cref="TablesOnce"/> under its loading screen, and finds them here.</summary>
-    public static void BuildTablesOnce(PackSet packs)
-    {
-        if (tablesTried != packs.DataDir) BuildTablesOnce(packs, QuestConfig.Current(packs));
-    }
-
-    static void BuildTablesOnce(PackSet packs, QuestConfig quests)
-    {
-        lock (tablesGate)
+        if (tables.Read != null && tables.Data == packs.DataDir && tables.Language == language) return tables.Read;
+        tables = (packs.DataDir, language, System.Threading.Tasks.Task.Run(() =>
         {
-            if (tablesTried == packs.DataDir) return;
-            var built = new List<string>();
-            var failed = new List<string>();
-            try
-            {
-                if (Store(packs.DataDir) is { } s && CacheStore.Mode != "off") BuildTables(packs, quests, s, built, null, failed);
-            }
-            catch (System.Exception e) { failed.Add(e.GetBaseException().Message); }
-            tablesTried = packs.DataDir;
-            if (built.Count > 0) EngineCalls.Print("table cache built by the game's start: " + string.Join(", ", built));
-            if (failed.Count > 0) EngineCalls.Warn("table cache: not built: " + string.Join(", ", failed));
-        }
+            try { Ms2.Ui.GameTables.Shared(packs, language); }
+            catch (System.Exception e) { EngineCalls.Warn($"game tables for {language}: {e.GetBaseException().Message}"); }
+        }));
+        return tables.Read;
     }
 
-    static List<string> Build(PackSet packs, QuestConfig quests, System.Action<string, double> progress, bool again)
+    /// <summary>The copies of the client's tables an earlier version kept: every table is read from the client's own files now.</summary>
+    static void RemoveTableFiles(string dataDir, string dir)
+    {
+        var old = System.IO.Directory.GetFiles(dir, "*.bin").Where(f => System.IO.Path.GetFileName(f) is var n
+            && !n.StartsWith("index-", System.StringComparison.Ordinal) && !n.StartsWith("asset-web-", System.StringComparison.Ordinal)).ToList();
+        var code = System.IO.Path.GetDirectoryName(UiCode.DllPath(dataDir));
+        if (System.IO.Directory.Exists(code)) old.AddRange(System.IO.Directory.GetFiles(code, "additional-*"));
+        old.AddRange(System.IO.Directory.GetFiles(UiCode.RootPath, "xml-stamp*.txt"));
+        foreach (var f in old)
+            try { System.IO.File.Delete(f); } catch (System.Exception e) when (e is System.IO.IOException or System.UnauthorizedAccessException) { }
+    }
+
+    /// <summary>The setup step (a worker thread): writes the files that are missing; the names of those built.</summary>
+    public static List<string> Build(PackSet packs, System.Action<string, double> progress)
     {
         var built = new List<string>();
         var s = Store(packs.DataDir);
         if (s == null || CacheStore.Mode == "off") return built;
         s.RemoveLeftovers();
-        const string phase = "Reading the client's quest data";
+        RemoveTableFiles(packs.DataDir, s.Dir);
+        const string phase = "Reading the client's archives";
         progress?.Invoke(phase, 0);
-        BuildTables(packs, quests, s, built, f => progress?.Invoke(phase, 0.99 * f));
-        lock (tablesGate) tablesTried = packs.DataDir;
-        // a table built: the archive was read, so its bytes are hashed again; a folder named for other bytes than the ones
-        // its files were built from (a file changed under its stamp) is removed and the tables are built in the folder of
-        // the file as it is, so no session reads tables of other bytes
-        if (built.Count > 0 && !InputsMatch(packs.DataDir, s.Dir))
-        {
-            EngineCalls.Warn("table cache: the client's tables changed under their stamp; building them again");
-            try { System.IO.Directory.Delete(s.Dir, true); } catch (System.Exception e) when (e is System.IO.IOException or System.UnauthorizedAccessException) { }
-            lock (gate) { storeData = null; store = null; }
-            if (again) return Build(packs, quests, progress, again: false);
-            return built;
-        }
         // the archives' file lists (each keyed by its own index file): a session opens them from these, not the .m2h
         var archives = PackIndex.Archives(packs.DataDir).ToList();
         for (var i = 0; i < archives.Count; i++)
         {
             var m2d = PackSet.ResolveFile(packs.DataDir, archives[i] + ".m2d") ?? System.IO.Path.Combine(packs.DataDir, archives[i] + ".m2d");
             if (PackIndex.BuildCache(archives[i], m2d, s)) built.Add("index " + archives[i]);
-            progress?.Invoke(phase, 0.99 + 0.01 * (i + 1) / archives.Count);
+            progress?.Invoke(phase, (double)(i + 1) / archives.Count);
         }
         // the asset-web catalog (keyed by its own archive): a field build resolves its models' llids from this file
         if (AssetIndex.BuildCache(packs, s)) built.Add("asset catalog");
@@ -266,71 +229,5 @@ public static class DataCache
         int atlases = AtlasCache.BuildAll(packs, f => progress?.Invoke(atlasPhase, f));
         if (atlases > 0) built.Add(atlases + " atlases");
         return built;
-    }
-
-    /// <summary>The client's tables. With <paramref name="failed"/> as in <see cref="BuildLanguage"/>.</summary>
-    static void BuildTables(PackSet packs, QuestConfig quests, CacheStore s, List<string> built, System.Action<double> progress, List<string> failed = null)
-    {
-        void Table(string name, System.Func<bool> build)
-        {
-            try { if (build()) built.Add(name); }
-            catch (System.Exception e) when (failed != null) { failed.Add($"{name} ({e.GetBaseException().Message})"); }
-        }
-        Table("glide rows", () => Ms2.Ui.Skills.GlideDataTable.BuildCache(packs, s));
-        // the skills' elements, read back skill by skill: the skill tables of a session read what is cast
-        Table("skill elements", () => Ms2.Ui.Skills.SkillElementStore.BuildCache(packs, s));
-        progress?.Invoke(0.3);
-        BuildLanguage(packs, quests, s, built, f => progress?.Invoke(0.3 + 0.7 * f), failed);
-    }
-
-    /// <summary>The tables that hold a language's text (after the ones that hold none). A table with a language in its key belongs here, not in
-    /// <see cref="Build(PackSet, QuestConfig, System.Action{string, double})"/>'s own list: a language chosen in the session
-    /// finds only these missing. With <paramref name="failed"/> (that language's build) a table that cannot be built or written is
-    /// named there and the others are still built, and the build ends between two tables once <paramref name="wanted"/> says no;
-    /// without (the setup) it throws.</summary>
-    static void BuildLanguage(PackSet packs, QuestConfig c, CacheStore s, List<string> built, System.Action<double> progress,
-        List<string> failed = null, System.Func<bool> wanted = null)
-    {
-        void Table(string name, System.Func<bool> build, double done)
-        {
-            if (wanted?.Invoke() == false) return;
-            try { if (build()) built.Add(name); }
-            catch (System.Exception e) when (failed != null) { failed.Add($"{name} ({e.GetBaseException().Message})"); }
-            progress?.Invoke(done);
-        }
-        Table("gametables", () => Ms2.Ui.GameTables.BuildCache(packs, c.Language, s), 0.5);
-        // the npc talk scripts and their texts: every field's first talk check reads them
-        Table("npc scripts", () => NpcScriptTable.BuildCache(packs, c.Language, s), 1);
-    }
-
-    /// <summary>The chosen languages' builds: one at a time, and only the language the player wants now.</summary>
-    static readonly LanguageTableBuilds languageBuilds = new();
-
-    /// <summary>The language that waits to be put to use (null: none): only its tables are still built.</summary>
-    public static void WantLanguage(string dataDir, string language) => languageBuilds.Choose(dataDir, language);
-
-    /// <summary>The setup step's part for a language chosen in the session (<see cref="GameOptions.PendingLanguageTables"/>): the
-    /// setup built the files of the language it started with, so the first use of another one parsed its tables and wrote
-    /// their files on whichever thread asked, the main one too. The task ends when they are written (at once when they are
-    /// current); a table that fails is logged and then parsed on its first use as before (the result is false), and a build whose
-    /// language is no longer wanted ends early. Main thread.</summary>
-    public static System.Threading.Tasks.Task<bool> PrepareLanguage(PackSet packs, string language)
-    {
-        _ = UiCode.RootPath;   // an engine call: read here, not on the worker
-        return languageBuilds.For(packs.DataDir, language, wanted => System.Threading.Tasks.Task.Run(() =>
-        {
-            var failed = new List<string>();
-            try
-            {
-                if (Store(packs.DataDir) is not { } s || CacheStore.Mode == "off") return true;
-                var sw = System.Diagnostics.Stopwatch.StartNew();
-                var built = new List<string>();
-                BuildLanguage(packs, QuestConfig.Of(packs, language), s, built, null, failed, wanted);
-                if (built.Count > 0) EngineCalls.Print($"table cache built for {language}: {string.Join(", ", built)} in {sw.Elapsed.TotalSeconds:F1} s");
-            }
-            catch (System.Exception e) { failed.Add(e.GetBaseException().Message); }
-            if (failed.Count > 0) EngineCalls.Warn($"table cache for {language}: {string.Join("; ", failed)}: parsed on first use instead");
-            return failed.Count == 0;
-        }));
     }
 }

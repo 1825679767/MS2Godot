@@ -20,7 +20,7 @@ public sealed class QuestRewards
 {
     // CExpTable
     readonly long[] nextExp = new long[100];                            // m_nextExp
-    [NonSerialized] BalanceView<long[]> nextExpInUse;                   // the same with the connected server's numbers
+    BalanceView<long[]> nextExpInUse;                   // the same with the connected server's numbers
     readonly Dictionary<uint, ExpCurve> curves = new();                 // m_curves
     readonly ExpCurve[] typeCurves = Enumerable.Range(0, 0x30).Select(_ => new ExpCurve()).ToArray();
     // RewardContentsTable
@@ -34,7 +34,7 @@ public sealed class QuestRewards
 
     public const int MultiQuestRewardMeso = 5;                          // CGloabalFactor::MULTI_QUEST_REWARD_MESO
 
-    [NonSerialized] BalanceOverlay balance;                             // the session's, not the table's: never in its cache file
+    BalanceOverlay balance;                             // the session's, not the table's
     readonly string locale;                                            // what set_locale of the client Lua is called with
 
     public QuestRewards(string locale = "KR", BalanceOverlay balance = null)

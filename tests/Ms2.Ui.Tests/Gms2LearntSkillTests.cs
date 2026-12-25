@@ -1,4 +1,5 @@
 using System.Xml.Linq;
+using Ms2.Formats.Text;
 using Ms2.Net.Packets;
 using Ms2.Ui.Hud;
 using Ms2.Ui.Skills;
@@ -17,6 +18,7 @@ public class Gms2LearntSkillTests
     const uint Swim = 20000001, Climb = 20000011, Free = 100, Attack = 101, OtherAttack = 102, Emotion = 103;
 
     static List<XElement> Rows(XElement x, string n, string _) => x.Elements(n).ToList();
+    static List<TableXml.Node> JobRows(TableXml.Node x, string n, string _) => x.Elements(n).ToList();
 
     static string Row(uint id, string kinds, string mainType) =>
         $"<skill id=\"{id}\"><basic mainType=\"{mainType}\"><kinds {kinds}/></basic><level value=\"1\"><motion sequenceName=\"A\"/></level></skill>";
@@ -54,7 +56,7 @@ public class Gms2LearntSkillTests
         Assert.That((QuickSlotEdit.JobSkillUse(w, Swim, out _), QuickSlotEdit.JobSkillUse(w, Attack, out _)), Is.EqualTo((false, true)));
         // climbing and the swim dash as states, by whichever skill: a player with a book needs the two skills
         var job = new JobTable(XDocument.Parse("<ms2><job code=\"010\"><skills><skill main=\"20000011\"/><skill main=\"20000001\"/></skills></job></ms2>"),
-            Rows, XDocument.Parse("<ms2><JobGroup jobCode=\"10\" subJobLevel=\"0\" subJobCode=\"100\"/></ms2>"));
+            JobRows, XDocument.Parse("<ms2><JobGroup jobCode=\"10\" subJobLevel=\"0\" subJobCode=\"100\"/></ms2>"));
         var book = new JobSystem(new SkillTables(job, t.Skills));
         Assert.That(SkillCast.StateSkillLearnt(SkillCast.ClimbState, book), Is.True, "no book yet");
         book.Read(0, 10, [new BookSkill((int)Climb, 1, false, true, false)]);

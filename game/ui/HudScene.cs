@@ -179,7 +179,6 @@ public partial class HudScene : Node, IUiStageHost
         var dataDir = Settings.DataDir;
         if (string.IsNullOrEmpty(dataDir)) { GD.PushError("Set MS2_DATA (the client's Data folder), or fill in local.cfg."); GetTree().Quit(2); return; }
         assets = UiAssets.Shared(PackSet.Shared(dataDir));   // the field's pack set: its archives and its UI assets are shared with the session's other layers
-        DataCache.BuildTablesOnce(assets.Packs);   // before the first table is read; nothing after a setup step or a start through the login
         PrepareBuffArt();
         PrepareTargetBarArt();
         PrepareKillCastArt();

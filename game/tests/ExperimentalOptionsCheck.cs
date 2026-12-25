@@ -441,7 +441,7 @@ public partial class ExperimentalOptionsDriver : Node
     /// <summary>The line that says a language is being prepared, while <paramref name="tables"/> are still written.</summary>
     void CheckLine(string where, System.Threading.Tasks.Task tables)
     {
-        if (tables.IsCompleted) { Fail($"{where}: the tables were there already, use a fresh user folder"); return; }
+        if (tables.IsCompleted) return;   // read within these frames: no line to see
         string text = UiAssets.Shared(PackSet.Shared(Settings.DataDir)).Str(LanguageTablesLine.TextKey);
         if (LanguageTablesLine.Instance?.Text != text || text.StartsWith('$')) Fail($"{where}: the line is '{LanguageTablesLine.Instance?.Text}', not '{text}'");
     }
@@ -452,6 +452,9 @@ public partial class ExperimentalOptionsDriver : Node
     {
         int was = Settings.TextSize;
         float before = 0;
+        var held = new System.Threading.Tasks.TaskCompletionSource();   // the line stays while it is looked at, however short the read is
+        LanguageTablesLine.ShowWhile(held.Task);
+        await Frames(2);
         try
         {
             foreach (var (percent, times, name) in new[] { (100, 1, "100"), (150, 1, "150"), (150, 3, "long") })
@@ -472,7 +475,7 @@ public partial class ExperimentalOptionsDriver : Node
                 Shot($"{shot}_{name}.png");
             }
         }
-        finally { Settings.TextSize = was; }
+        finally { Settings.TextSize = was; held.SetResult(); }
     }
 
     /// <summary>--eo-lang-goes-on &lt;code&gt;,&lt;code&gt;: the player does not wait. The first language is chosen on the login screen and

@@ -1,6 +1,5 @@
 using System.Buffers.Binary;
 using System.Text;
-using Ms2.Formats.Cache;
 using Ms2.Formats.Pack;
 using Ms2.Formats.Text;
 using Ms2.Formats.World;
@@ -14,9 +13,6 @@ namespace Ms2.Ui.Items;
 /// keeping the non-empty tags with "\n" turned into line breaks. With several string languages, the first language that
 /// has the row is used (the client loads one language's file). The texts are stored as read; the object words are
 /// replaced by <see cref="GameTables.ItemDescription"/> on first use (CDesc::FUN_141813a30, :574).
-/// <para>The block is a file of the per-install cache (<see cref="CacheStore"/>, piece "itemdescription"), built at the
-/// setup step (<see cref="BuildCache"/>): a session reads it instead of the language files (15.3 MB of XML on the KMS
-/// data, 7.5 MB on GMS2), and the block is the table, so nothing is rebuilt from it.</para>
 /// </summary>
 public sealed class ItemDescriptionTable
 {
@@ -98,7 +94,7 @@ public sealed class ItemDescriptionTable
         return -1;
     }
 
-    /// <summary>The table read from the data's description files of <paramref name="languages"/> (the cache's reference).</summary>
+    /// <summary>The table read from the data's description files of <paramref name="languages"/> one after the other.</summary>
     public static ItemDescriptionTable Parse(PackSet packs, IReadOnlyList<string> languages)
     {
         var built = new Dictionary<int, string[]>();
@@ -108,7 +104,8 @@ public sealed class ItemDescriptionTable
                 string entry = $"string/{lang}/koritemdescription.xml";
                 if (!packs.Exists("Xml", entry)) continue;
                 var file = new Dictionary<int, string[]>();
-                foreach (var r in XmlRows.Elements(packs, "Xml", entry, "key", rootChildren: true))    // Root.Elements("key"), streamed
+                using var table = TableXml.Read(packs, "Xml", entry);
+                foreach (var r in table.Root.Elements("key"))
                 {
                     if (!FeatureElements.IsAvailable(packs, r["locale"] ?? "", r["feature"] ?? "")) continue;
                     var desc = new string[Tags.Length];
@@ -148,40 +145,6 @@ public sealed class ItemDescriptionTable
         return b;
     }
 
-    /// <summary>The first difference of two tables, null when they have the same rows and texts.</summary>
-    public static string FirstDifference(ItemDescriptionTable a, ItemDescriptionTable b)
-    {
-        if (a.count != b.count) return $"rows {a.count} against {b.count}";
-        for (int i = 0; i < a.count; i++)
-        {
-            int id = Id(a.body, i);
-            if (Id(b.body, i) != id) return $"row {i}: id {id} against {Id(b.body, i)}";
-            for (int t = 0; t < Tags.Length; t++)
-                if (a.Text(id, t) != b.Text(id, t)) return $"item {id} {Tags[t]}";
-        }
-        return null;
-    }
-
-    const string CachePiece = "itemdescription";
-
-    static string CacheConfig(PackSet packs, IReadOnlyList<string> languages) =>
-        $"{string.Join(",", languages)}|{LobbyFeatures.Stamp(packs)}|{LobbyFeatures.LocaleOf(packs)}";   // the feature filter reads both
-
-    static string CacheBuild => CacheStore.Build(typeof(ItemDescriptionTable).Assembly, typeof(XmlRows).Assembly);
-
-    /// <summary>The table of <paramref name="languages"/> from the install's cache file, or parsed (and the file written) when
-    /// it has none; parsed without a store (<see cref="CacheStore.Of"/>).</summary>
-    public static ItemDescriptionTable Load(PackSet packs, IReadOnlyList<string> languages)
-    {
-        var store = CacheStore.Of?.Invoke(packs);
-        if (store == null) return Parse(packs, languages);
-        var t = store.Get(CachePiece, CacheConfig(packs, languages), CacheBuild, () => Parse(packs, languages),
-            x => x.body, b => new ItemDescriptionTable(b), FirstDifference, out var outcome);
-        CacheStore.Logged?.Invoke(outcome);
-        return t;
-    }
-
-    /// <summary>Writes the cache file of <paramref name="languages"/>' table when it is missing (the setup step); true when written.</summary>
-    public static bool BuildCache(PackSet packs, IReadOnlyList<string> languages, CacheStore cache) =>
-        cache.Ensure(CachePiece, CacheConfig(packs, languages), CacheBuild, () => Parse(packs, languages), x => x.body);
+    /// <summary>The table of <paramref name="languages"/>, from the language files.</summary>
+    public static ItemDescriptionTable Load(PackSet packs, IReadOnlyList<string> languages) => Parse(packs, languages);
 }

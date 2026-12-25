@@ -31,56 +31,6 @@ public static class UiCode
     public static string DllPath(string dataDir) =>
         System.IO.Path.Combine(RootPath, UiGenerator.KeyOf(Stamps.Hash(System.IO.Path.Combine(dataDir, "Resource", "Gfx.m2d"))), UiGenerator.DllName);
 
-    static readonly System.Collections.Concurrent.ConcurrentDictionary<string, string> xmlStamps = new();
-
-    /// <summary>The Xml.m2d stamp of a data folder: each folder has its own, so a start with another one leaves it as it is. The one file
-    /// all folders shared before becomes that of the first folder asked for (its stamp still has to match).</summary>
-    static string XmlStampFile(string dataDir) => xmlStamps.GetOrAdd(dataDir, dir =>
-    {
-        string name = System.Convert.ToHexString(System.Security.Cryptography.SHA1.HashData(System.Text.Encoding.UTF8.GetBytes(System.IO.Path.GetFullPath(dir))))[..12].ToLowerInvariant();
-        string path = System.IO.Path.Combine(RootPath, $"xml-stamp-{name}.txt"), shared = System.IO.Path.Combine(RootPath, "xml-stamp.txt");
-        try { if (!System.IO.File.Exists(path) && System.IO.File.Exists(shared)) System.IO.File.Move(shared, path); }
-        catch (System.Exception e) when (e is System.IO.IOException or System.UnauthorizedAccessException) { }     // it is hashed again
-        return path;
-    });
-
-    /// <summary>
-    /// The additional effect table cache (<see cref="Ms2.Ui.Skills.AdditionalCache"/>) next to the assembly:
-    /// user://uigen/KEY/additional-XMLKEY-vN.bin. With <paramref name="hash"/> (the setup step) a stale Xml.m2d stamp is
-    /// hashed again; without it (the game) a stale stamp gives null, so the tables parse the XML until the next setup.
-    /// </summary>
-    public static string AdditionalCachePath(string dataDir, bool hash = false)
-    {
-        if (string.IsNullOrEmpty(dataDir)) return null;
-        var key = Ms2.Ui.Skills.AdditionalCache.XmlKey(dataDir, XmlStampFile(dataDir), hash);
-        return key == null ? null : System.IO.Path.Combine(System.IO.Path.GetDirectoryName(DllPath(dataDir)), Ms2.Ui.Skills.AdditionalCache.FileName(key));
-    }
-
-    /// <summary>Points the game tables at this install's caches (before the first table is built).</summary>
-    public static void UseCaches()
-    {
-        Ms2.Ui.GameTables.AdditionalCacheOf = d => AdditionalCachePath(d);
-        DataCache.Use();
-    }
-
-    /// <summary>Builds the additional effect table cache when it is missing (a worker thread), then removes the ones built for
-    /// other Xml.m2d keys or versions. Returns the build time in seconds, or -1 when it was there.</summary>
-    public static double BuildTables(string dataDir)
-    {
-        var path = AdditionalCachePath(dataDir, true);
-        if (path == null || System.IO.File.Exists(path)) return -1;
-        var sw = System.Diagnostics.Stopwatch.StartNew();
-        using (var packs = new Ms2.Formats.Pack.PackSet(dataDir)) Ms2.Ui.Skills.AdditionalCache.Build(packs, path);
-        var dir = System.IO.Path.GetDirectoryName(path);
-        // another client's folder can have the same movies and other tables: its file stays
-        string version = System.IO.Path.GetFileName(path)["additional-".Length..][16..];
-        var known = Stamps.Known().Concat(FoldersUsed.Others(dataDir)).ToList();
-        bool Other(string f) => System.IO.Path.GetFileName(f)["additional-".Length..] is { Length: > 16 } name && name[16..] == version && known.Any(h => h.StartsWith(name[..16], System.StringComparison.Ordinal));
-        foreach (var f in System.IO.Directory.GetFiles(dir, "additional-*"))
-            if (f != path && !Other(f)) try { System.IO.File.Delete(f); } catch (System.Exception e) { EngineCalls.Warn($"UI tables: {f}: {e.Message}"); }
-        return sw.Elapsed.TotalSeconds;
-    }
-
     /// <summary>The assembly for this data folder is built, and is whole (<see cref="UiCodeFile.Whole"/>: read through once a launch).</summary>
     public static bool Built(string dataDir) => UiCodeFile.Whole(DllPath(dataDir));
 

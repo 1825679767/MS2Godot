@@ -7,12 +7,12 @@ using Ms2.Formats.Pack;
 namespace Ms2Godot.Tests;
 
 /// <summary>
-/// Headless run (res://tests/data_cache_build.tscn, MS2_DATA = the data folder) of the setup step's table build
-/// (<see cref="DataCache.Build"/>: the tables, the archive indexes, the asset catalog, the layouts and the UI atlases) on the
+/// Headless run (res://tests/data_cache_build.tscn, MS2_DATA = the data folder) of the setup step's build of the per-install files
+/// (<see cref="DataCache.Build"/>: the archive indexes, the asset catalog, the layouts and the UI atlases) on the
 /// install's real cache folder (put XDG_DATA_HOME on a folder of its own): prints what was built and the time, the way the
 /// setup step does. Run it after a build, again after a build that changed only Ms2.Formats: the layouts, the atlases and the
 /// archive indexes are keyed by their data and a format version (not by the library's build), so the second run builds none
-/// of them (the tables keyed by the module version ids are built again, as they must be).
+/// of them (the asset catalog, keyed by the library's build, is built again).
 /// </summary>
 public partial class DataCacheBuildCheck : Node
 {
@@ -22,12 +22,11 @@ public partial class DataCacheBuildCheck : Node
         try
         {
             var packs = PackSet.Shared(Settings.DataDir);
-            var quests = DataCache.QuestConfig.Current(packs);
             CacheStore.CheckBodies = true;
             var sw = Stopwatch.StartNew();
             var cpu0 = Process.GetCurrentProcess().TotalProcessorTime;
             string last = null;
-            var built = DataCache.Build(packs, quests, (phase, f) =>
+            var built = DataCache.Build(packs, (phase, f) =>
             {
                 if (phase != last) { GD.Print($"  {sw.Elapsed.TotalSeconds:F2} s: {phase}"); last = phase; }
             });

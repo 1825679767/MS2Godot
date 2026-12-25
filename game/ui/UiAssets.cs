@@ -334,7 +334,7 @@ public sealed class UiAssets
         return (m.Height, m.Leading);
     }
 
-    public UiAssets(PackSet packs) { Packs = packs; Ms2Godot.UiCode.UseCaches(); }
+    public UiAssets(PackSet packs) { Packs = packs; DataCache.Use(); }
 
     static readonly PackCache<UiAssets> sharedAssets = new();
 

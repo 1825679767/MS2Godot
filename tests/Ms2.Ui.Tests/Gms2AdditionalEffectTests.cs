@@ -150,47 +150,17 @@ public class Gms2AdditionalEffectTests
         Assert.That(t.GetLevel(100000003, 1).SpecialAbilities, Is.Null, "the revival penalty has none");
     }
 
-    /// <summary>The per-install cache of the GMS2 data holds the GMS2 effects.</summary>
+    /// <summary>A stun effect's Motion stun (the own pc's StateStun), and the names and tooltips of the split koradditionaldescription files.</summary>
     [Test]
     [GameData("gms2")]
-    public void TheGms2CacheHasTheEffects()
+    public void TheGms2EffectsHaveTheirStunAndTexts()
     {
-        var d = DataSets.Dir();
-        var dir = Path.Combine(Path.GetTempPath(), "ms2-gms2-additional-" + Guid.NewGuid().ToString("N"));
-        var path = Path.Combine(dir, AdditionalCache.FileName("test"));
-        try
-        {
-            using var packs = new PackSet(d);
-            AdditionalCache.Build(packs, path);
-            var cache = AdditionalCache.Open(path);
-            Assert.That(cache.Valid, Is.True);
-            var xml = GameTables.NewAdditionalTable(packs);
-            var cached = GameTables.NewAdditionalTable(packs, cache);
-            foreach (var (id, lv) in new (uint, ushort)[] { (100000003, 1), (120020133, 7), (100000055, 11), (70000110, 1), (10900074, 10), (10900155, 1) })
-            {
-                var (a, b) = (xml.GetLevel(id, lv), cached.GetLevel(id, lv));
-                Assert.That(b, Is.Not.Null, $"{id}");
-                Assert.That((b.Level, b.IsBuff, b.DurationTick, b.Icon, b.IconOnOff), Is.EqualTo((a.Level, a.IsBuff, a.DurationTick, a.Icon, a.IconOnOff)), $"{id}");
-                Assert.That(Show(b.SpecialAbilities), Is.EqualTo(Show(a.SpecialAbilities)), $"{id} abilities");
-            }
-            // a stun effect's Motion stun (the own pc's StateStun) from the cache as from the XML
-            var (sx, sc) = (xml.GetLevel(40353001, 1), cached.GetLevel(40353001, 1));
-            Assert.That(sc, Is.Not.Null, "40353001");
-            Assert.That((sx.Stun, sx.StunAnimation, sx.MaxBuffCount), Is.EqualTo((2u, "", 1u)), "40353001 stun in the XML");
-            Assert.That((sc.Stun, sc.StunAnimation, sc.MaxBuffCount), Is.EqualTo((sx.Stun, sx.StunAnimation, sx.MaxBuffCount)), "40353001 stun in the cache");
-            // the names and tooltips from the split koradditionaldescription files, the same from the cache
-            var keep = GameTables.AdditionalCacheOf;
-            try
-            {
-                var fromXml = new GameTables(packs, "en");
-                GameTables.AdditionalCacheOf = _ => path;
-                var fromCache = new GameTables(packs, "en");
-                foreach (var (id, lv) in new (uint, ushort)[] { (100000003, 1), (120020133, 7), (100000001, 1) })
-                    foreach (var tag in new[] { "name", "tooltipDescription" })
-                        Assert.That(fromCache.AdditionalDescription(id, lv, tag), Is.Not.Empty.And.EqualTo(fromXml.AdditionalDescription(id, lv, tag)), $"{id} {tag}");
-            }
-            finally { GameTables.AdditionalCacheOf = keep; }
-        }
-        finally { if (Directory.Exists(dir)) Directory.Delete(dir, true); }
+        using var packs = new PackSet(DataSets.Dir());
+        var stun = GameTables.NewAdditionalTable(packs).GetLevel(40353001, 1);
+        Assert.That((stun.Stun, stun.StunAnimation, stun.MaxBuffCount), Is.EqualTo((2u, "", 1u)));
+        var t = new GameTables(packs, "en");
+        foreach (var (id, lv) in new (uint, ushort)[] { (100000003, 1), (120020133, 7), (100000001, 1) })
+            foreach (var tag in new[] { "name", "tooltipDescription" })
+                Assert.That(t.AdditionalDescription(id, lv, tag), Is.Not.Empty, $"{id} {tag}");
     }
 }

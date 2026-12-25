@@ -251,12 +251,11 @@ public partial class SetupScreen : Control
         backdrop.ShowProgress("Building the UI from your client's movies (first launch with this client)...", indeterminate: false);
         shownPhase = null;
         Ms2.Formats.Pack.PackSet packs = null;
-        DataCache.QuestConfig quests = null;
         // the archives' index files (2 MB) decide the entry lists a session reads: hashed again at every setup, so a changed
         // index never opens with an old list (the archives themselves are hashed again before a build reads them)
         try { foreach (var a in Ms2.Formats.Pack.PackIndex.Archives(data)) UiCode.Stamps.Hash(System.IO.Path.Combine(data, a + ".m2h"), reread: true); }
         catch (System.Exception e) when (e is System.IO.IOException or System.UnauthorizedAccessException) { GD.PushWarning("table cache: " + e.Message); }
-        try { packs = Ms2.Formats.Pack.PackSet.Shared(data); quests = DataCache.QuestConfig.Current(packs); }
+        try { packs = Ms2.Formats.Pack.PackSet.Shared(data); DataCache.ReadTables(packs, GameOptions.StringLanguage); }
         catch (System.Exception e) { GD.PushWarning("table cache: " + e.Message); }
         backdrop.SetTipPacks(packs);
         // the worker makes no engine call: the per-install folder and the build folders are read here, its log lines go
@@ -287,20 +286,12 @@ public partial class SetupScreen : Control
                 double? s = Precompiled.Compile(UiCode.DllPath(data));
                 if (s >= 0) EngineCalls.Print($"UI code precompiled in {s:F1} s");
             }
-            // the client tables the UI reads, parsed once per install (after the code: a new code key starts a new folder)
-            uiPhase = "Building the UI tables";
-            try
-            {
-                double s = UiCode.BuildTables(data);
-                if (s >= 0) EngineCalls.Print($"UI tables built: additional effects in {s:F1} s");
-            }
-            catch (System.Exception e) { EngineCalls.Warn("UI tables build failed: " + e.Message); }
-            // the client's tables the field and HUD read, once per install (UiCode.Prune keeps them with their client)
+            // the archives' file lists and the UI's layouts, fonts and images, once per install (UiCode.Prune keeps them with their client)
             if (packs != null)
                 try
                 {
                     var sw = System.Diagnostics.Stopwatch.StartNew();
-                    var built = DataCache.Build(packs, quests, progress);
+                    var built = DataCache.Build(packs, progress);
                     if (built.Count > 0) { EngineCalls.Print($"table cache built: {string.Join(", ", built)} in {sw.Elapsed.TotalSeconds:F1} s"); if (r == null) UiCode.Prune(data, servers); }
                     else if (Ui.PerfLog.On) EngineCalls.Print($"table cache: all current, checked in {sw.Elapsed.TotalMilliseconds:F0} ms");
                 }
