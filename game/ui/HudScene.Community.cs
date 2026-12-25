@@ -95,7 +95,7 @@ public partial class HudScene
         void Packet(Ms2.Net.Packets.BuddyMessage m)
         {
             if (CommunityOpen) community.OnPacket(m);
-            if (CommunityQueryOpen) communityQuery.OnPacket(m);
+            communityQuery?.OnPacket(m);                // closed too: a refusal that comes late still says so
             closingPhotoWindow?.OnBuddyPacket(m);       // UIDungeonClosingPhotoDialog::vfunc_79, an open dialog only
         }
         book.Notice += Notice;
@@ -321,6 +321,11 @@ public partial class HudScene
     /// <summary>Enter answers the question for a name, or ends the note that is written; it would open the chat else.</summary>
     bool CommunityEnterKey(InputEvent e) =>
         e is InputEventKey { Pressed: true, Echo: false, Keycode: Key.Enter or Key.KpEnter } k && !UiFocus.IsTyping && !AnyChatInputActive() && CommunityKeys(k);
+
+    /// <summary>A letter typed at the open question while neither of its boxes has the keys (<see cref="CommunityQueryController.HoldsLetters"/>).</summary>
+    bool CommunityLetterKey(InputEvent e) =>
+        e is InputEventKey { Pressed: true, CtrlPressed: false, AltPressed: false, MetaPressed: false } k && (k.Unicode >= ' ' || k.Keycode is >= Key.Space and < Key.Special)
+            && communityQuery is { HoldsLetters: true } && ViewShown(communityQueryMovie) && !UiFocus.IsTyping && !AnyChatInputActive() && !Ms2.Ui.InputBlock.TextFieldFocused();
 
     /// <summary>
     /// The friend dialogs' vfunc_13: UIDialog's first (Escape closes), then the query's Enter (onEnterKey) and Tab

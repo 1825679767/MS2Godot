@@ -16,6 +16,11 @@ public interface ICommunityQueryWindow
     /// <summary>A request went out: OK rests until <see cref="Answered"/>.</summary>
     void Asked();
     void Answered();
+    /// <summary>How long OK still rests, in seconds.</summary>
+    double Rest { get; }
+    /// <summary>OK goes on to rest in a window that took the place of another one.</summary>
+    void Resume(double rest);
+    AsTextField Field(bool name);
     void Enter();
     void Tab();
     string Name { get; set; }
@@ -81,10 +86,14 @@ public sealed class CommunityQueryModel(bool homeBlocks) : ICommunityQueryWindow
         (mode, waits) = (question, 0);
         (Name, Memo) = (name, memo);
         NameTyped = string.IsNullOrEmpty(name);
-        // a name that came with the question can be read, not changed; no box has the keys before the player takes one
+        // a name that came with the question can be read, not changed
         (NameField.type, NameField.selectable, NameField.mouseEnabled) = (NameTyped ? "input" : "dynamic", NameTyped, NameTyped);
         NameField.textColor = NameTyped ? Typed : Given;
         Changed?.Invoke();
+        // the original's waits for a click: until then the letters of the name open other windows
+        TakeKeys(NameTyped ? NameField : MemoField);
+        // a note is written on, not typed over with the first letter
+        if (!NameTyped && ReferenceEquals(player.Focus, MemoField)) MemoField.setSelection(Memo.Length, Memo.Length);
     }
 
     const uint Typed = 0xffffff, Given = 0xaaaaaa;
@@ -108,6 +117,9 @@ public sealed class CommunityQueryModel(bool homeBlocks) : ICommunityQueryWindow
 
     public void Asked() { waits = AnswerSeconds; Changed?.Invoke(); }
     public void Answered() { waits = 0; Changed?.Invoke(); }
+    public double Rest => waits;
+    public void Resume(double rest) { waits = rest; Changed?.Invoke(); }
+    public AsTextField Field(bool name) => name ? NameField : MemoField;
     public bool Counting => Waiting;
 
     /// <summary>A server that says nothing about the request does not hold the button for good.</summary>

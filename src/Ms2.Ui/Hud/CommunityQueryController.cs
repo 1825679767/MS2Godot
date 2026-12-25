@@ -89,6 +89,17 @@ public sealed class CommunityQueryController : ModalDialogController, IMessageBo
 
     public int Mode => mode;
 
+    /// <summary>What a box asks about, as it was when it came up. The client reads its members at the yes, and by then an answer of the
+    /// server or the window's close may have cleared them: the packet went out for nobody.</summary>
+    sealed record About(long Id, long HomeId, string Name, string Memo, int Question);
+    readonly System.Runtime.CompilerServices.ConditionalWeakTable<MessageBoxData, About> asked = new();
+    MessageBoxData lastBox;
+    int question;            // the number of the question the window shows; goes up when it is over
+    int awaited;             // the mode of the request the open window waits for, 0 for none
+
+    /// <summary>The box is up or waits behind another one (<see cref="MessageBoxQueue.Contains"/>).</summary>
+    public Func<MessageBoxData, bool> BoxWaits = MessageBoxQueue.Contains;
+
     bool NoMovie => Host?.Entity == null;
 
     /// <summary>OnLoadComplete (@0x1418da6b0): UIModalDialog's, then InitData.</summary>
@@ -108,6 +119,8 @@ public sealed class CommunityQueryController : ModalDialogController, IMessageBo
     /// <summary>ResetQuery (@0x1418db6d0).</summary>
     void ResetQuery()
     {
+        question++;
+        awaited = 0;
         name = "";
         memo = "";
         id = 0;
@@ -172,10 +185,73 @@ public sealed class CommunityQueryController : ModalDialogController, IMessageBo
     }
 
     /// <summary>A request of the open window: its OK rests until the answer.</summary>
-    void Ask(IOutPacket packet)
+    void Ask(IOutPacket packet, int m)
     {
-        if (!NoMovie) Native?.Asked();
+        Rest(m);
         Send(packet);
+    }
+
+    void Rest(int m)
+    {
+        if (IsClosed || NoMovie) return;
+        awaited = m;
+        Native?.Asked();
+    }
+
+    /// <summary>The texts of the open question with the box that has the keys, for a window that takes the place of this one.</summary>
+    public sealed record Draft(string Name, string Memo)
+    {
+        internal int Focused;            // 1 the name, 2 the text, 0 none
+        internal int Anchor, Caret, Awaited;
+        internal double Rest;
+        internal string Hidden;
+    }
+
+    static readonly string[] Boxes = { "", "m_inputID", "m_inputMemo" };
+
+    Avm2.Flash.AsTextField Field(int box)
+    {
+        if (box == 0 || NoMovie) return null;
+        if (Native != null) return Native.Field(box == 1);
+        var child = Host.Child(Boxes[box]);
+        return child as Avm2.Flash.AsTextField ?? (child == null ? null : Host.Get(child, "textField") as Avm2.Flash.AsTextField);
+    }
+
+    string TextOf(int box) => Native != null ? box == 1 ? Native.Name : Native.Memo
+        : Host.Child(Boxes[box]) is { } child ? Rt.ToString(Host.Get(child, "text")) ?? "" : "";
+
+    /// <summary>What the open window holds, null while it is closed. To be read before it goes.</summary>
+    public Draft Typed
+    {
+        get
+        {
+            if (IsClosed || NoMovie) return null;
+            var d = new Draft(TextOf(1), TextOf(2)) { Awaited = awaited, Rest = Native?.Rest ?? 0, Hidden = hiddenMemo };
+            for (int box = 1; box <= 2; box++)
+                if (Field(box) is { } f && Host.Player.Focus == f)
+                {
+                    d.Caret = f.caretIndex;
+                    (d.Focused, d.Anchor) = (box, d.Caret == f.selectionBeginIndex ? f.selectionEndIndex : f.selectionBeginIndex);
+                }
+            return d;
+        }
+    }
+
+    /// <summary>Puts it into the window that took the place of the other one. A request that is on its way stays the only one.</summary>
+    public void TypeAgain(Draft was)
+    {
+        if (was == null || IsClosed || NoMovie) return;
+        for (int box = 1; box <= 2; box++)
+        {
+            string text = box == 1 ? was.Name : was.Memo;
+            if (Native != null) { if (box == 1) Native.Name = text; else Native.Memo = text; }
+            else if (Host.Child(Boxes[box]) is { } child) Host.Set(child, "text", text);
+        }
+        (hiddenMemo, awaited) = (was.Hidden, was.Awaited);
+        Native?.Resume(was.Rest);
+        var focused = Field(was.Focused);
+        Host.Player.SetFocus(focused, null);
+        focused?.setSelection(was.Anchor, was.Caret);
     }
 
     /// <summary>
@@ -186,30 +262,36 @@ public sealed class CommunityQueryController : ModalDialogController, IMessageBo
     public bool OnQuery(int result, int queryMode, string queryName = "", string entryId = "", string queryHomeId = "")
     {
         if (queryMode is 3 or 5 or 8 && IsGms2()) return true;     // the GMS2 dialog has no home block modes
-        mode = queryMode;
-        name = queryName ?? "";
-        id = unchecked((long)ReservedWords.ParseUInt64(entryId ?? ""));
-        homeId = unchecked((long)ReservedWords.ParseUInt64(queryHomeId ?? ""));
-        if (result == 0)
+        string who = queryName ?? "";
+        long entry = unchecked((long)ReservedWords.ParseUInt64(entryId ?? "")), home = unchecked((long)ReservedWords.ParseUInt64(queryHomeId ?? ""));
+        if (result == 1)
         {
-            if (mode == 0 || mode >= 9) return true;
-            if (IsClosed)
-            {
-                OpenRequested?.Invoke();
-                return true;
-            }
+            // the box has its own player: an open question keeps the one it is about
+            var about = new About(entry, home, who, "", -1);
+            if (queryMode == 6) Box(0x5f8, 1, "delBuddy", about);
+            else if (queryMode == 7) Box(0x5f9, 1, "delBanBuddy", about);
+            else if (queryMode == 8) Box(0x5fa, 1, "delHomeBlock", about);
+            return false;
         }
-        else if (result == 1)
-        {
-            if (mode == 6) Box(0x5f8, 1, "delBuddy");
-            else if (mode == 7) Box(0x5f9, 1, "delBanBuddy");
-            else if (mode == 8) Box(0x5fa, 1, "delHomeBlock");
-        }
-        return false;
+        if (result != 0) return false;
+        if (queryMode is <= 0 or >= 9) return true;
+        if (!IsClosed) return false;                               // the open question stays about its player
+        (mode, name, id, homeId) = (queryMode, who, entry, home);
+        question++;
+        OpenRequested?.Invoke();
+        return true;
     }
 
-    void Box(int textId, int type, string tag) =>
-        ShowBox(MessageBoxQueue.Create(type, ClientFormat.Format(Common(textId), ShownName(name, false)), this, tag));
+    void Box(int textId, int type, string tag, About about)
+    {
+        // asked twice, one box: a second one would send the same again
+        if (BoxWaits(lastBox) && lastBox.Extra == tag && asked.TryGetValue(lastBox, out var before) && before == about) return;
+        lastBox = MessageBoxQueue.Create(type, ClientFormat.Format(Common(textId), ShownName(about.Name, false)), this, tag);
+        asked.Add(lastBox, about);
+        ShowBox(lastBox);
+    }
+
+    About Now => new(id, homeId, name, memo, question);
 
     void ShowText(string text) => ShowBox(MessageBoxQueue.Create(0, text, null, ""));
 
@@ -217,37 +299,37 @@ public sealed class CommunityQueryController : ModalDialogController, IMessageBo
     /// then FUN_14151f200. Not handled: it returns 0 (uibuddyeventlistener.cpp:1796).</summary>
     public bool OnMessageBox(MessageBoxController sender, int button, string tag)
     {
-        if (button == 0)
+        var box = sender?.CurrentBox ?? lastBox;
+        if (box != null && asked.TryGetValue(box, out var about))
         {
-            switch (tag ?? "")
-            {
-                case "delBuddy": Send(BuddyRequest.Remove(id)); break;
-                case "delBanBuddy": Send(BuddyRequest.Unblock(id)); break;
-                case "banBuddy":
-                    if (Checker == null) break;                 // the client checks and sends only inside if (pChecker)
-                    if (MemoCheck(out string banMessage))
-                    {
-                        memo = memo.Trim();                     // CStringW::Trim trims m_1a0 itself
-                        Ask(BuddyRequest.Block(id, name, memo));
-                    }
-                    else ShowText(banMessage);
-                    break;
-                case "homeBlock":
-                    if (Checker == null) break;
-                    if (MemoCheck(out string homeMessage))
-                    {
-                        memo = memo.Trim();
-                        if (!NoMovie) Native?.Asked();
-                        HomeBlocks.RequestAdd(homeId, memo);
-                    }
-                    else ShowText(homeMessage);
-                    break;
-                case "delHomeBlock": HomeBlocks.RequestRemove(id); break;
-            }
+            asked.Remove(box);                                  // one answer to a box
+            bool open = !IsClosed && about.Question == question;
+            if (button == 0) Yes(tag ?? "", about, open);
+            else if (open) Refuse();
         }
-        else Refuse();
         NextBox();
         return false;
+    }
+
+    /// <param name="open">The window still shows the question the box came from.</param>
+    void Yes(string tag, About about, bool open)
+    {
+        switch (tag)
+        {
+            case "delBuddy": Send(BuddyRequest.Remove(about.Id)); break;
+            case "delBanBuddy": Send(BuddyRequest.Unblock(about.Id)); break;
+            case "delHomeBlock": HomeBlocks.RequestRemove(about.Id); break;
+            case "banBuddy" or "homeBlock":
+            {
+                if (Checker == null) break;                     // the client checks and sends only inside if (pChecker)
+                if (Checker.CheckBuddyMemo(about.Memo, out string message) != 0) { ShowText(message); break; }
+                string text = about.Memo.Trim();                // CStringW::Trim trims m_1a0 itself
+                if (open) Rest(tag == "banBuddy" ? 2 : 3);
+                if (tag == "banBuddy") Send(BuddyRequest.Block(about.Id, about.Name, text));
+                else HomeBlocks.RequestAdd(about.HomeId, text);
+                break;
+            }
+        }
     }
 
     /// <summary>vfunc_28 (@0x1418da8c0): OnOk(mode, name, memo) runs the mode (1 handled); OnCancel closes (answers 0).</summary>
@@ -284,6 +366,10 @@ public sealed class CommunityQueryController : ModalDialogController, IMessageBo
         return false;
     }
 
+    /// <summary>The drawn question is open: a letter or a number that no text box took belongs to it and starts nothing in the game.
+    /// Not the client's, whose window hotkeys go on behind the question.</summary>
+    public bool HoldsLetters => Native != null && !IsClosed && !NoMovie;
+
     /// <summary>vfunc_79 (@0x1418da6e0): a Buddy packet of protocol 2, 5, 10 or 12 is the answer to the query.</summary>
     public void OnPacket(BuddyMessage m)
     {
@@ -293,17 +379,34 @@ public sealed class CommunityQueryController : ModalDialogController, IMessageBo
     /// <summary>vfunc_79 on a HomeBlock packet (0x138): its first int 2, 3 or 5 closes the dialog.</summary>
     public void OnHomeBlockResult(int result)
     {
-        if (result is 2 or 3 or 5) Close(); else if (!NoMovie) Native?.Answered();
+        // 2 added, 3 taken off the list, 5 the note changed; 6 refuses the request that is out
+        if (awaited == (result switch { 2 => 3, 5 => 5, _ => 0 }) && awaited != 0) { Close(); return; }
+        if (result != 6 || awaited is not (3 or 5)) return;
+        awaited = 0;
+        if (!NoMovie) Native?.Answered();
     }
 
+    /// <summary>The packet answers the request the open window waits for. The client takes any of the four for its answer: a note changed
+    /// in the list closed the question opened after it, with what was typed in it.</summary>
+    bool Answers(BuddyMessage m) => m.Protocol switch
+    {
+        2 => awaited == 1,
+        5 or 12 => awaited == 2,       // a friend who is blocked, a stranger
+        10 => awaited == 4,
+        _ => false,
+    };
+
     /// <summary>OnBuddyResponse (@0x1418dba00): 0 and 10 close; any other result shows its notice (9 closes first) and runs
-    /// errorName. Then ResetQuery.</summary>
+    /// errorName. The client's ResetQuery after it is left to the close: the window that stays open is still about its player,
+    /// and the client's next OK would go out for nobody.</summary>
     void OnBuddyResponse(BuddyMessage m)
     {
-        if (m.Result is 0 or 10) Close();
+        bool ours = Answers(m);
+        if (ours) awaited = 0;
+        if (m.Result is 0 or 10) { if (ours) Close(); }
         else
         {
-            if (m.Result == 9) Close();
+            if (m.Result == 9 && ours) { Close(); ours = false; }
             switch (m.Result)
             {
                 case 1: Notice(0x614); break;
@@ -317,9 +420,9 @@ public sealed class CommunityQueryController : ModalDialogController, IMessageBo
                 case 9: case 0xb: Notice(0x602, m.Name); break;
                 default: Notice(0x613); break;
             }
-            Refuse();
+            if (ours) Refuse();
         }
-        ResetQuery();
+        if (IsClosed) ResetQuery();
     }
 
     void Notice(int textId) => SystemNotice?.Invoke(Common(textId));
@@ -338,7 +441,7 @@ public sealed class CommunityQueryController : ModalDialogController, IMessageBo
                 if (Checker == null) break;
                 if (Checker.CheckInviteMessage(memo, out string message) == 0)
                 {
-                    Ask(BuddyRequest.Invite(name, memo));
+                    Ask(BuddyRequest.Invite(name, memo), 1);
                     Sound?.Invoke("PC_InviteSuccess");         // s_strPcInviteSuccess
                 }
                 else ShowText(message);
@@ -347,23 +450,23 @@ public sealed class CommunityQueryController : ModalDialogController, IMessageBo
             case 2:
                 if (RejectBlockName(name)) return;
                 memo = memo.Trim();
-                if (MemoPasses(memo)) Box(0x5fb, 1, "banBuddy");
+                if (MemoPasses(memo)) Box(0x5fb, 1, "banBuddy", Now);
                 break;
             case 3:
                 if (RejectName(name)) return;
                 memo = memo.Trim();
-                if (MemoPasses(memo)) Box(0x5fc, 1, "homeBlock");
+                if (MemoPasses(memo)) Box(0x5fc, 1, "homeBlock", Now);
                 break;
             case 4:
                 if (RejectName(name)) return;
                 memo = memo.Trim();
-                if (MemoPasses(memo)) Ask(BuddyRequest.EditMemo(id, name, memo));
+                if (MemoPasses(memo)) Ask(BuddyRequest.EditMemo(id, name, memo), 4);
                 break;
             case 5:
                 if (RejectName(name)) return;
                 memo = memo.Trim();
                 if (!MemoPasses(memo)) break;
-                if (!NoMovie) Native?.Asked();
+                Rest(5);
                 HomeBlocks.RequestMemo(id, memo);
                 break;
             default:
@@ -371,9 +474,6 @@ public sealed class CommunityQueryController : ModalDialogController, IMessageBo
                 break;
         }
     }
-
-    /// <summary>CheckBuddyMemo of m_1a0 as it is (the box tags check before the trim); the callers test the checker first.</summary>
-    bool MemoCheck(out string message) => Checker.CheckBuddyMemo(memo, out message) == 0;
 
     /// <summary>FUN_1418d3050: the block memo's check; a failed one shows its box (tag communityBanMemoFail, no listener).</summary>
     bool MemoPasses(string text)

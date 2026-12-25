@@ -63,7 +63,7 @@ public partial class HudScene
             m.View.ShowNative(new Native.CommunityCanvas(native, assets, art, m.View.ResolveImage, what =>
             {
                 communityArt.Refuse(what);
-                if (communityMovie == m && IsInsideTree()) communityMovie = m.ReplacedBy(() => NewCommunityMovie(c));
+                if (communityMovie == m && IsInsideTree()) ReplaceCommunity();
             }));
         return m;
     }
@@ -78,7 +78,7 @@ public partial class HudScene
             m.View.ShowNative(new Native.CommunityQueryCanvas(native, assets, art, m.View.ResolveImage, what =>
             {
                 communityQueryArt.Refuse(what);
-                if (communityQueryMovie == m && IsInsideTree()) communityQueryMovie = m.ReplacedBy(() => NewCommunityQueryMovie(c));
+                if (communityQueryMovie == m && IsInsideTree()) ReplaceCommunityQuery();
             }));
         return m;
     }
@@ -104,7 +104,7 @@ public partial class HudScene
         m.View?.ShowNative(new Native.PhoneCommunityCanvas(host, assets, set, m.View.ResolveImage, what =>
         {
             RefuseCommunityPhone(what);
-            if (communityMovie == m && IsInsideTree()) communityMovie = m.ReplacedBy(() => NewCommunityMovie(c));
+            if (communityMovie == m && IsInsideTree()) ReplaceCommunity();
         }));
         return m;
     }
@@ -117,7 +117,7 @@ public partial class HudScene
         m.View?.ShowNative(new Native.PhoneCommunityQueryCanvas(host, assets, set, m.View.ResolveImage, what =>
         {
             RefuseCommunityPhone(what);
-            if (communityQueryMovie == m && IsInsideTree()) communityQueryMovie = m.ReplacedBy(() => NewCommunityQueryMovie(c));
+            if (communityQueryMovie == m && IsInsideTree()) ReplaceCommunityQuery();
         }));
         return m;
     }
@@ -139,18 +139,28 @@ public partial class HudScene
     {
         if (PhoneCommunity is not { } open) return;
         string player = open.Chosen < 0 ? null : open.Model.Rows[open.Chosen].Id;
-        communityMovie = communityMovie.ReplacedBy(() => NewCommunityMovie(community));
+        ReplaceCommunity();
         PhoneCommunity?.Choose(player);
     }
 
     void RelayoutPhoneCommunityQuery()
     {
-        if (PhoneCommunityQuery is not { } open) return;
-        var (name, memo) = (open.Model.Name, open.Model.Memo);
+        if (PhoneCommunityQuery != null) ReplaceCommunityQuery();
+    }
+
+    /// <summary>The window in the form that is chosen now. A note typed in the list ends with the window it was typed in.</summary>
+    void ReplaceCommunity()
+    {
+        community.EndNote();
+        communityMovie = communityMovie.ReplacedBy(() => NewCommunityMovie(community));
+    }
+
+    /// <summary>The same for the question, with the words typed so far.</summary>
+    void ReplaceCommunityQuery()
+    {
+        var was = communityQuery.Typed;
         communityQueryMovie = communityQueryMovie.ReplacedBy(() => NewCommunityQueryMovie(communityQuery));
-        if (PhoneCommunityQuery is not { } again) return;
-        (again.Model.Name, again.Model.Memo) = (name, memo);
-        again.Refresh();
+        communityQuery.TypeAgain(was);
     }
 
     /// <summary>The open friend windows follow the choice of the original windows at once.</summary>
@@ -159,8 +169,8 @@ public partial class HudScene
         // the phone's windows have their own pictures
         bool Movie(CommunityArtSlot art) => Settings.OriginalInventory || art.Broken && !CommunityPhoneChosen;
         if (CommunityOpen && IsInstanceValid(communityMovie) && (community.Native != null) == Movie(communityArt))
-            communityMovie = communityMovie.ReplacedBy(() => NewCommunityMovie(community));
+            ReplaceCommunity();
         if (CommunityQueryOpen && IsInstanceValid(communityQueryMovie) && (communityQuery.Native != null) == Movie(communityQueryArt))
-            communityQueryMovie = communityQueryMovie.ReplacedBy(() => NewCommunityQueryMovie(communityQuery));
+            ReplaceCommunityQuery();
     }
 }

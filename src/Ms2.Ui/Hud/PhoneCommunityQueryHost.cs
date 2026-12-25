@@ -34,7 +34,6 @@ public sealed class PhoneCommunityQueryHost : PhoneWindowHost
     void Focus(AsTextField f)
     {
         PlaceAgain();
-        f.visible = true;
         Player.SetFocus(f, null);
         f.setSelection(f.text.Length, f.text.Length);
     }
@@ -46,7 +45,7 @@ public sealed class PhoneCommunityQueryHost : PhoneWindowHost
             var f = TextInput(e, field, Window.TextSize, most);
             f.visible = false;
             Listen(f, "change", _ => Window.Refresh());
-            Listen(f, "focusIn", _ => { focused(true); Window.Refresh(); });
+            Listen(f, "focusIn", _ => { f.visible = true; focused(true); Window.Refresh(); });
             Listen(f, "focusOut", _ => { f.visible = false; focused(false); Window.Refresh(); });
             return f;
         }
