@@ -124,7 +124,7 @@ public sealed class NativeArt
 
     (UiScope, int)? FindHead(string movie, string head)
     {
-        if (head.StartsWith('#')) return (ScopesOf(movie)[0], int.Parse(head[1..]));
+        if (head.StartsWith('#')) return int.TryParse(head[1..], out int id) ? (ScopesOf(movie)[0], id) : null;
         return FindClass(movie, head);
     }
 

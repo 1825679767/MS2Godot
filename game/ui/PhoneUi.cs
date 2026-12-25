@@ -33,7 +33,9 @@ static class PhoneUi
         (PhoneBagWindow.LayoutWidth, PhoneBagWindow.Pictures), (PhoneQuestWindow.LayoutWidth, PhoneQuestWindow.Pictures),
         (PhoneMapWindow.LayoutWidth, PhoneMapWindow.Pictures), (PhoneSkillWindow.LayoutWidth, PhoneSkillWindow.Pictures),
         (PhoneShopWindow.LayoutWidth, PhoneShopWindow.Pictures), (TalkPhoneWindow.ReferenceWidth, TalkPhoneWindow.Icons.ToArray()),
-        (PhoneUpgradeWindow.LayoutWidth, PhoneUpgradeWindow.Pictures), (PhoneMenuWindow.LayoutWidth, Array.Empty<string>()),
+        (PhoneUpgradeWindow.LayoutWidth, PhoneUpgradeWindow.Pictures),
+        (PhoneCommunityWindow.LayoutWidth, PhoneCommunityWindow.Pictures),
+        (PhoneMenuWindow.LayoutWidth, Array.Empty<string>()),
         (PhoneMailWindow.LayoutWidth, PhoneMailWindow.Pictures), (PhoneMailSendWindow.LayoutWidth, PhoneMailSendWindow.Pictures),
     };
 
@@ -111,6 +113,7 @@ static class PhoneUi
             PhoneArt art = null;
             try { art = PhoneArt.Finish(started[m.K]); }
             catch (Exception e) { GD.PushWarning($"phone windows: the desktop's open, their pictures cannot be made ({e.Message})"); }
+            art?.Missing.Remove(PhoneCommunityWindow.HomePicture);      // not in every data set, nor is its tab
             if (art?.Missing.Count > 0)
             {
                 GD.PushWarning($"phone windows: the desktop's open, the UI packs lack {string.Join(", ", art.Missing)}");

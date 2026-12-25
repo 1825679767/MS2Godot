@@ -11,7 +11,6 @@ public sealed partial class BagCanvas : NativeWindowCanvas
 {
     const string Dialog = "inven_dialog", Tab = "inven_renderer_category", Field = "inven_textinput_autocomplete", Row = "export_renderer_dropdown";
     const string Expand = "UIInventoryDialog_fla.effInfoTopMC02_25";
-    const int PulseFrames = 80;
 
     /// <summary>The button names of the window's symbols that are not called like the button.</summary>
     static readonly Dictionary<string, string> ButtonSymbols = new()
@@ -314,19 +313,7 @@ public sealed partial class BagCanvas : NativeWindowCanvas
     {
         search.Clear(); searchAdd.Clear();
         var at = new Vector2((float)BagWindow.SearchX, (float)BagWindow.SearchY);
-        if (win.SearchFocused)
-        {
-            int frame = pics.State(Field, "focused").End;
-            for (int f = 0; f < PulseFrames; f++)
-            {
-                var pic = pics.Get(Field, frame, SearchPlace, f);
-                RenderingServer.CanvasItemAddAnimationSlice(search.Id, PulseFrames / Fps, f / Fps, (f + 1) / Fps);
-                pic.Draw(search.Id, at, Colors.White);
-                if (!pic.HasAdd) continue;
-                RenderingServer.CanvasItemAddAnimationSlice(searchAdd.Id, PulseFrames / Fps, f / Fps, (f + 1) / Fps);
-                pic.Draw(searchAdd.Id, at, Colors.White, true);
-            }
-        }
+        if (win.SearchFocused) DrawPulse(search, searchAdd, Field, SearchPlace, at);
         else
         {
             bool over = win.Hover.Part == BagPart.Search;
