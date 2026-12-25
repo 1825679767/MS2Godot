@@ -633,6 +633,7 @@ public sealed class GameStrings
         // login and character select, while the chosen language's tables are written (the first time only)
         ["$s_ms2godot_language_preparing"] = "Preparing the new language. It is used as soon as it is ready.",
         ["$s_ms2godot_options_next_map"] = "Some changes take effect on the next map.",
+        ["$s_ms2godot_options_not_saved"] = "The settings could not be written to the disk. They are lost when you close the game.",
         ["$s_ms2godot_settings_not_ours"] = "This is not a settings archive of this client. Only an archive or folder made with Export settings can be imported.",
         // the phone bag: short words for its buttons, and why one of them cannot be used
         ["$s_ms2godot_bag_trade"] = "Trade",

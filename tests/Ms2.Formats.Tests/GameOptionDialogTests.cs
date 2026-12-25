@@ -81,7 +81,9 @@ public class GameOptionDialogTests
         public int SceneId => Scene;
         public bool GuideRestricted(int n) => false;
         public bool QuickSlotsBound => Bound;
-        public void SaveGameSettings() => Log.Add("save");
+        public void SaveGameSettings() { Log.Add("save"); if (DiskFull) FailedWrites++; }
+        public bool DiskFull;
+        public int FailedWrites { get; set; }
         public void SaveCharacterSettings() => Log.Add("savechar");
         public void SendBuddyMode20() => Log.Add("buddy");
         public void OpenSecondaryPassword() => Log.Add("password");
@@ -409,6 +411,25 @@ public class GameOptionDialogTests
         t.Selected["m_updateCheck"] = true;
         Apply();
         Assert.That(Notices(), Is.EqualTo(new[] { "notice 84e" }), "the update check is read at start");
+    }
+
+    /// <summary>A file that cannot be written is told of, instead of the notices that speak of the next start; once written again
+    /// nothing is said.</summary>
+    [Test]
+    public void ApplyTellsWhenTheFileCouldNotBeWritten()
+    {
+        var (d, h, _, _) = OpenWithOwn(13, new Store());
+        List<string> Notices() => h.Log.Where(l => l.StartsWith("notice ", StringComparison.Ordinal) || l.StartsWith("text ", StringComparison.Ordinal)).ToList();
+        void Apply() { h.Log.Clear(); d.Call("OnSave"); }
+        string told = "text " + Ms2.Formats.World.GameStrings.OwnFlashText[GameOptionDialog.NotSavedNoticeKey];
+        Show(d, OwnOptionTab.Backup);
+        h.T.Selected["m_updateCheck"] = true;
+        h.DiskFull = true;
+        Apply();
+        Assert.That(Notices(), Is.EqualTo(new[] { told }));
+        h.DiskFull = false;
+        Apply();
+        Assert.That(Notices(), Is.Empty);
     }
 
     /// <summary>Each check box's apply kind agrees with its tooltip's caveat line: "after a restart" only on the rows that

@@ -263,7 +263,7 @@ public static class GameOptions
         if (path == null) { GD.Print("options: no character chosen or its file could not be read, so the file is not written"); return; }
         if (CheckProfile.Refuses(path, quiet)) return;
         try { GameOption.WriteFile(path, d); }
-        catch (Exception ex) when (ex is System.IO.IOException or UnauthorizedAccessException) { GD.PushWarning("options: " + ex.Message); }
+        catch (Exception ex) when (ex is System.IO.IOException or UnauthorizedAccessException) { NotWritten(ex.Message); }
     }
 
     /// <summary>Whether the options were read yet (asking <see cref="Current"/> reads them).</summary>
@@ -703,9 +703,16 @@ public static class GameOptions
 
     static void WriteGameFile(bool quiet = false)
     {
-        if (fileUnread) { GD.PushWarning("options: GameOption.xml could not be read, so it is not written"); return; }
+        if (fileUnread) { NotWritten("GameOption.xml could not be read, so it is not written"); return; }
+        if (CheckProfile.Refuses(FilePath, quiet)) return;
         try { GameOption.WriteFile(FilePath, doc); FromDefault = false; }
-        catch (Exception ex) when (ex is System.IO.IOException or UnauthorizedAccessException) { GD.PushWarning("options: " + ex.Message); }
+        catch (Exception ex) when (ex is System.IO.IOException or UnauthorizedAccessException) { NotWritten(ex.Message); }
+    }
+
+    static void NotWritten(string why)
+    {
+        GD.PushWarning("options: " + why);
+        SettingsFile.FailedWrites++;
     }
 
     static XDocument Parse(byte[] bytes) => PackXml.Parse(bytes);
