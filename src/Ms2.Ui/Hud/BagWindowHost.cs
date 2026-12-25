@@ -85,7 +85,7 @@ public sealed partial class BagWindowHost : NativeWindowHost
                 return new(FingerHit.Target, FingerSpot.Slot, row, item, item);
             case BagPart.Button:
                 var b = Window.Buttons[h.Index];
-                return new(!b.Enabled ? FingerHit.None : WindowTargets.IsRiskyName(b.Name) ? FingerHit.Risky : FingerHit.Target, FingerSpot.Plain);
+                return new(!b.Enabled ? FingerHit.None : WindowTargets.IsRiskyName(b.Name) ? FingerHit.Risky : FingerHit.Target, FingerSpot.Plain, Off: !b.Enabled);
             case BagPart.Close or BagPart.Tab or BagPart.Search or BagPart.SearchGo or BagPart.Count:
                 return new(FingerHit.Target, FingerSpot.Plain);
             case BagPart.Candidate:

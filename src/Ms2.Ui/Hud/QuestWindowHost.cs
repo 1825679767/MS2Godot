@@ -79,7 +79,7 @@ public sealed partial class QuestWindowHost : NativeWindowHost
             case QuestSpot.None or QuestSpot.Panel or QuestSpot.Body or QuestSpot.DragBar or QuestSpot.Detail:
                 return new(FingerHit.None, FingerSpot.Plain, row);
             case >= QuestSpot.ListUp and <= QuestSpot.ListTrack or >= QuestSpot.DetailUp and <= QuestSpot.DetailTrack:
-                return new(Window.Enabled(h) ? FingerHit.Target : FingerHit.None, FingerSpot.Handle);
+                return new(Window.Enabled(h) ? FingerHit.Target : FingerHit.None, FingerSpot.Handle, Off: !Window.Enabled(h));
             case QuestSpot.Goal or QuestSpot.Reward:
                 return new(FingerHit.Target, FingerSpot.Slot, row);
             case QuestSpot.Action when WindowTargets.IsRiskyName(Window.Actions[h.Index].Name):

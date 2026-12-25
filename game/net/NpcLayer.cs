@@ -4022,7 +4022,9 @@ public sealed partial class NpcLayer
     {
         frame++;
         PrepFrame();
+        SpawnCost.Enter(SpawnCost.Part.Pet);
         ArrivedBodies();
+        SpawnCost.Leave();
         if (resync.Count > 0) Resync();
         if (pendingBake.Count > 0) MoveToBake();
         Now += dt;

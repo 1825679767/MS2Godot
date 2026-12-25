@@ -129,4 +129,48 @@ public class ChatSpeakerBalloonTests
         Assert.That(c.ClipsMade, Is.EqualTo(2));
         _ = h;
     }
+
+    /// <summary>A speaker who is in the field but whose body is still being read: the line shows when the body comes, the last
+    /// one only, and it is dropped when the speaker leaves first.</summary>
+    [Test]
+    [GameData]
+    public void ALineOfASpeakerWithoutABodyYetShowsWhenItComes()
+    {
+        long now = 1000;
+        var c = new ChatBalloonController { TickMs = () => now, ProgressiveLoading = true, Duration = 5000 };
+        var h = Load(c);
+        var me = new ChatBalloonController.Actor { ObjectId = 1, IsPc = true, IsMyPc = true };
+        var other = new ChatBalloonController.Actor { ObjectId = 2, IsPc = true, Distance = 100 };
+        bool here = false, awaited = true;
+        ChatBalloonController.Actor found = null;      // read again by LocalPlayer, as the field's list is
+        var s = new ChatSpeakerBalloon(c)
+        {
+            LocalPlayer = () => { found = here ? other : null; return me; },
+            FindPc = n => n == "Other" ? found : null,
+            Awaited = n => n == "Other" && awaited,
+            Status = () => new GameOption.Status(true),
+        };
+        Assert.That(s.Show("Nobody", "x", 0), Is.EqualTo(0));
+        Assert.That(s.Show("Other", "first", 0), Is.EqualTo(1));
+        Assert.That(s.Show("Other", "last", 0), Is.EqualTo(1));
+        s.ShowWaiting();
+        Assert.That(c.Entities, Is.Empty);
+        here = true; awaited = false;
+        s.ShowWaiting();
+        Assert.That(c.Entities[2].Text, Is.EqualTo("last"));
+        Assert.That(c.Entities[2].Active, Is.True);
+        // shown once: a later line is not replaced by the one that waited
+        Assert.That(s.Show("Other", "later", 0), Is.EqualTo(1));
+        s.ShowWaiting();
+        Assert.That(c.Entities[2].Text, Is.EqualTo("later"));
+        // the speaker leaves before the body comes: the line is dropped, also for a later one of the name
+        here = false; awaited = true;
+        Assert.That(s.Show("Other", "gone", 0), Is.EqualTo(1));
+        awaited = false;
+        s.ShowWaiting();
+        here = true;
+        s.ShowWaiting();
+        Assert.That(c.Entities[2].Text, Is.EqualTo("later"));
+        _ = h;
+    }
 }

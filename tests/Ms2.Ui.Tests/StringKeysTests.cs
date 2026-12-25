@@ -108,7 +108,7 @@ public class StringKeysTests
     /// wrapper that adds the "$" (Loc), is a GFxManager::Localize key of the Flash table (<see cref="GameStrings.FlashTable"/>); any other
     /// plain "s_" literal is a GetStringByKey / GetStringCommonByKey key of the common table (stringcommon.xml). A key that only the
     /// other table has is looked up in the wrong one (it shows as the raw key or as nothing). Keys in neither table are the data's
-    /// (the client shows the same) and are not checked; neither are generated files. A Flash row that is only our own English
+    /// (the client shows the same) and are not checked; neither are generated files and the list of rows with touch words. A Flash row that is only our own English
     /// (<see cref="GameStrings.OwnFlashText"/>) does not make a common lookup of the same key a wrong one.
     /// </summary>
     [Test]
@@ -153,7 +153,8 @@ public class StringKeysTests
             {
                 var rel = Path.GetRelativePath(root, f).Replace('\\', '/');
                 if (rel.Contains("/contracts/") || rel.Contains("/obj/") || rel.Contains("/bin/") || rel.Contains("/.godot/") || rel.EndsWith(".g.cs")
-                    || rel.EndsWith("/CommonStringIds.cs") || rel.EndsWith("/Gms2CommonStringIds.cs")) continue;
+                    || rel.EndsWith("/CommonStringIds.cs") || rel.EndsWith("/Gms2CommonStringIds.cs")
+                    || rel.EndsWith("/TouchWords.Keys.cs")) continue;     // the names of rows whose words it changes, in every table: no lookup
                 var lines = File.ReadAllLines(f);
                 for (int i = 0; i < lines.Length; i++)
                     foreach (Match m in KeyLiteral.Matches(lines[i]))

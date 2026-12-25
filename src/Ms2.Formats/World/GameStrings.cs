@@ -465,7 +465,7 @@ public sealed class GameStrings
         bool has = common.TryGetValue(id, out var s) && s != null;
         if ((!has || koreanGivesWay && IsKorean(s)) && OwnCommonText.TryGetValue(id, out var own)) return own;
         if (!has) return null;
-        return ReplaceKeys(s, keys).Replace("\\n", "\n");
+        return ReplaceKeys(TouchWords.Shown(id, s, null), keys).Replace("\\n", "\n");
     };
 
     /// <summary>"$key:57$" -> the key's name (keyname.xml, e.g. Space).</summary>

@@ -66,6 +66,16 @@ public class WindowFingerTests
         Assert.That(new Bench(At).Tap(65, 100).One(FingerAct.Press).X, Is.EqualTo(65f), "3.5 mm away: the press stays where the finger was");
     }
 
+    /// <summary>A tap on a disabled button is that button's, not its neighbour's; a tap beside it still finds the one that works.</summary>
+    [Test]
+    public void ATapOnADisabledButtonTakesNoNeighbour()
+    {
+        FingerPlace Off = Ground with { Off = true };
+        FingerPlace At(float x, float y) => In(x, y, 100, 0, 50, 200) ? Button : In(x, y, 40, 0, 50, 200) ? Off : Ground;
+        Assert.That(new Bench(At).Tap(85, 100).One(FingerAct.Press).X, Is.EqualTo(85f), "1.5 mm from the neighbour, on the disabled one");
+        Assert.That(new Bench(At).Tap(95, 100).One(FingerAct.Press).X, Is.InRange(100f, 150f), "between the two");
+    }
+
     /// <summary>The mouse rounds the point: one on the button's very edge would press beside it. A button of a single pixel is still taken.</summary>
     [Test]
     public void ATapBesideAButtonPressesInsideItsEdge()

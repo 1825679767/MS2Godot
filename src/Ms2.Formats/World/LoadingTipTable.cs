@@ -61,6 +61,16 @@ public sealed class LoadingTipTable
     public string Pick(Random rng, DateTime? now = null)
     {
         var c = Candidates(now ?? DateTime.Now).ToList();
-        return c.Count == 0 ? "" : c[rng.Next(c.Count)];
+        if (c.Count == 0) return "";
+        int at = rng.Next(c.Count);
+        if (!TouchWords.On) return c[at];
+        // ours, for a finger: a tip about a key or a click it has not gives way to another one
+        var first = TouchWords.Swapped(c[at]);
+        for (var tip = first; ; tip = TouchWords.Swapped(c[at = rng.Next(c.Count)]))
+        {
+            if (!TouchWords.NamesMouse(tip) && !TouchWords.NamesKey(tip)) return tip;
+            c.RemoveAt(at);
+            if (c.Count == 0) return first;
+        }
     }
 }

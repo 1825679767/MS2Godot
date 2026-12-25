@@ -110,11 +110,11 @@ public sealed partial class MessageBoxWindowHost : NativeWindowHost
         double row = Window.HasScroll && Window.Scroll.Last > 0 && Window.Laid.Message.Holds(x, y) ? Window.Laid.Line : 0;
         return h.Part switch
         {
-            BoxSpot.ScrollUp or BoxSpot.ScrollDown or BoxSpot.ScrollThumb or BoxSpot.ScrollTrack => new(Window.Enabled(h) ? FingerHit.Risky : FingerHit.None, FingerSpot.Handle),
+            BoxSpot.ScrollUp or BoxSpot.ScrollDown or BoxSpot.ScrollThumb or BoxSpot.ScrollTrack => new(Window.Enabled(h) ? FingerHit.Risky : FingerHit.None, FingerSpot.Handle, Off: !Window.Enabled(h)),
             BoxSpot.None or BoxSpot.Panel => new(FingerHit.None, FingerSpot.Plain, row),
             BoxSpot.Slot or BoxSpot.Needed => new(FingerHit.None, FingerSpot.Slot),   // it only has a tooltip
             BoxSpot.Link => new(FingerHit.Target, FingerSpot.Plain),
-            _ => new(Window.Enabled(h) ? FingerHit.Risky : FingerHit.None, FingerSpot.Plain),
+            _ => new(Window.Enabled(h) ? FingerHit.Risky : FingerHit.None, FingerSpot.Plain, Off: !Window.Enabled(h)),
         };
     }
 

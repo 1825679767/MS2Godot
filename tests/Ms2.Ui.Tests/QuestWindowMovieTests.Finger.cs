@@ -75,7 +75,7 @@ public partial class QuestWindowMovieTests
             foreach (var part in new[] { QuestSpot.DragBar, QuestSpot.Body })
                 Assert.That(seen[new(part)], Is.EqualTo(new WindowLook(FingerHit.None, FingerSpot.Plain)), part.ToString());
             foreach (var (h, look) in seen.Where(s => s.Key.Part is >= QuestSpot.ListUp and <= QuestSpot.ListTrack or >= QuestSpot.DetailUp and <= QuestSpot.DetailTrack))
-                Assert.That(look, Is.EqualTo(new WindowLook(w.Enabled(h) ? FingerHit.Target : FingerHit.None, FingerSpot.Handle)), h.ToString());
+                Assert.That(look, Is.EqualTo(new WindowLook(w.Enabled(h) ? FingerHit.Target : FingerHit.None, FingerSpot.Handle, Off: !w.Enabled(h))), h.ToString());
         });
         Assert.That(At(-20, -20).Hit, Is.EqualTo(FingerHit.None));
 
