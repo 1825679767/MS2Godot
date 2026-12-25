@@ -78,10 +78,19 @@ public sealed class FixtureReleaseAttribute : Attribute, ITestAction
         return n;
     }
 
+    /// <summary>A full collection stops every fixture running beside this one, so the release makes one only when the heap is
+    /// large with live data: what the last full collection left alive reaches this, and not within <see cref="CollectEvery"/> of the
+    /// last forced one. Below it the collector's own budget, bounded by the project's heap limit, does the work. (It used to
+    /// ask GC.GetTotalMemory, which counts the garbage too: past 3 GB it forced two collections after every class, 1478 in one group.)</summary>
+    const long CollectAboveLive = 2L << 30;
+    const long CollectEvery = 20_000;   // ms
+    static long lastForced = -CollectEvery;
+
+    /// <summary>Whether a release should force a full collection now; <paramref name="live"/> is what the last full collection left alive.</summary>
+    internal static bool ShouldCollect(long live, long nowMs, long lastForcedMs) => live >= CollectAboveLive && nowMs - lastForcedMs >= CollectEvery;
+
     /// <summary>Only nulls the fields; it never disposes. A handle nobody else holds is freed by its finalizer after the
     /// collection below, and one the product code hands out again (the session's shared pack set) stays alive through its owner.</summary>
-    const long CollectAbove = 3L << 30;
-
     internal static void Release(Type t)
     {
         const BindingFlags F = BindingFlags.Static | BindingFlags.Public | BindingFlags.NonPublic;
@@ -95,8 +104,13 @@ public sealed class FixtureReleaseAttribute : Attribute, ITestAction
             if (v == null) continue;
             f.SetValue(null, null);
         }
-        // a full collection stops every fixture running beside this one, so it is done only once the heap has grown large
-        if (GC.GetTotalMemory(false) < CollectAbove) return;
+        long now = Environment.TickCount64;
+        lock (gate)
+        {
+            if (!ShouldCollect(RunHeap.LastLive, now, lastForced)) return;
+            lastForced = now;
+        }
+        RunHeap.Forced();
         GC.Collect(); GC.WaitForPendingFinalizers(); GC.Collect();
     }
 }

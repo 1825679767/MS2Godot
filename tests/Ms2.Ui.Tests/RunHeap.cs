@@ -16,7 +16,7 @@ static class RunHeap
     static readonly object gate = new();
     static readonly string log = Environment.GetEnvironmentVariable("MS2_HEAP_LOG");
     static readonly DateTime start = DateTime.UtcNow;
-    static long peak;
+    static long peak, lastLive, forced;
     static string peakAfter = "", lastEnded = "";
     static int watching;
 
@@ -43,8 +43,17 @@ static class RunHeap
         if (i.Generation < GC.MaxGeneration) return;
         long live = i.HeapSizeBytes - i.FragmentedBytes;
         lock (gate)
+        {
+            lastLive = live;
             if (live > peak) { peak = live; peakAfter = lastEnded; }
+        }
     }
+
+    /// <summary>What the last full collection left alive; 0 before the first.</summary>
+    public static long LastLive { get { lock (gate) return lastLive; } }
+
+    /// <summary>A collection the release rule made (see <see cref="FixtureReleaseAttribute"/>), counted for the report.</summary>
+    public static void Forced() { lock (gate) forced++; }
 
     /// <summary>A fixture has ended and its statics are released.</summary>
     public static void Ended(string fixture)
@@ -55,7 +64,7 @@ static class RunHeap
             if (string.IsNullOrEmpty(log)) return;
             var i = GC.GetGCMemoryInfo(GCKind.Any);
             File.AppendAllText(log, FormattableString.Invariant(
-                $"{(DateTime.UtcNow - start).TotalSeconds:F0}\t{fixture}\tlive {(i.HeapSizeBytes - i.FragmentedBytes) >> 20}\tgen {i.Generation}\ttotal {GC.GetTotalMemory(false) >> 20}\tcommitted {i.TotalCommittedBytes >> 20}\tfragmented {i.FragmentedBytes >> 20}\tgen2 {GC.CollectionCount(2)}\tpeak {peak >> 20}\n"));
+                $"{(DateTime.UtcNow - start).TotalSeconds:F0}\t{fixture}\tlive {(i.HeapSizeBytes - i.FragmentedBytes) >> 20}\tgen {i.Generation}\ttotal {GC.GetTotalMemory(false) >> 20}\tcommitted {i.TotalCommittedBytes >> 20}\tfragmented {i.FragmentedBytes >> 20}\tgen2 {GC.CollectionCount(2)}\tpeak {peak >> 20}\tpause {GC.GetTotalPauseDuration().TotalSeconds:F0}\n"));
         }
     }
 
@@ -65,6 +74,12 @@ static class RunHeap
         lock (gate)
             foreach (var line in Lines(peak, GC.GetGCMemoryInfo(GCKind.Any).TotalAvailableMemoryBytes, GC.CollectionCount(2), peakAfter))
                 TestContext.Error.WriteLine(line);
+        // what every fixture's statics still hold once the last one is released: the run-long data (pack sets, tables, library movies)
+        double pause = GC.GetTotalPauseDuration().TotalSeconds;
+        GC.Collect(); GC.WaitForPendingFinalizers(); GC.Collect();
+        long kept = GC.GetTotalMemory(true);
+        TestContext.Error.WriteLine(FormattableString.Invariant(
+            $"HEAP kept after the last fixture {kept >> 20} MB, {pause:F0} s of garbage collection pauses, {Interlocked.Read(ref forced)} collections forced by the release rule"));
     }
 
     /// <summary>The run's line, and a second one when the peak passed <see cref="WarnAt"/> of the limit.</summary>

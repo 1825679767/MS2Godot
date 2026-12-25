@@ -26,14 +26,14 @@ public sealed partial class PipelineWarmup : Node
 {
     const string StampPath = "user://pipeline-warmup.txt";
     const string PlayScene = "res://ui/hud.tscn";
-    /// <summary>The field's load is given this long; a load that does not end in it ends the warm-up.</summary>
+    /// <summary>A field load that gets no further for this long ends the warm-up.</summary>
     const double LoadCapMs = 60000;
     /// <summary>A window that does not draw for this long after the load (minimized and left) ends the warm-up without a
     /// stamp: the next start warms up again.</summary>
     const double UndrawnCapMs = 60000;
     const double LabelEveryMs = 500;
-    const string LabelText = "Preparing the graphics for this computer (once)...", FieldText = "Loading the field",
-        FramesText = "Compiling the field's graphics: {0} frames so far";
+    internal const string LabelText = "Preparing the graphics for this device (once)...", OpeningText = "Opening the game's windows",
+        FieldText = "Loading the field", FramesText = "Compiling the field's graphics: {0} frames so far";
     // the texts of the client's files, for the cover's lines
     System.Collections.Generic.Dictionary<string, string> words;
     /// <summary>The settle wait's caps: path tracing's first frames compile for over 5 s on a 3060 (the loading screen's
@@ -44,16 +44,17 @@ public sealed partial class PipelineWarmup : Node
     const double LeastSaveChunk = 0.000001;   // the setting's range starts here
     const int FlushPipelines = 6;
     const double FlushGapMs = 100;
-    // frames the cover is drawn before the field's scene loads: that load holds the main thread for seconds, and the
-    // frames still queued for the screen at its start (the setup's) would stay up all that time
+    // frames the cover is drawn before the play scene opens: its windows are made in one frame, and the frames still queued
+    // for the screen at its start (the setup's) would stay up all that time. The field then loads in frames of its own
+    // (Field.SetupCover), and the bar shows how much of it is built
     const int CoverFrames = 3;
     const string FlushCode = "#version 450\nlayout(local_size_x = 1) in;\nlayout(constant_id = 0) const uint K = 0u;\n" +
         "layout(set = 0, binding = 0, std430) buffer B { uint v; } b;\nvoid main() { b.v = K; }\n";
 
     readonly string next, key;
     readonly bool tracing;
-    long since, settleSince, undrawnSince, labelAt;
-    double loadMs;
+    long since, movedAt, settleSince, undrawnSince, labelAt;
+    double loadMs, built = -1;
     PipelineWait wait = new(SettleCapFrames, SettleCapMs);
     bool loaded, settled, finished, masterMuted, inputDisabled, lampPass;
     int restarts, coverFrames, firstCompiling = -1;
@@ -137,7 +138,7 @@ public sealed partial class PipelineWarmup : Node
             catch (System.Exception e) { GD.PushWarning("pipeline warm-up texts: " + e.Message); }
             backdrop.SetTipPacks(packs);
         }
-        backdrop.ShowProgress(Shown(LabelText) + "\n" + Shown(FieldText), indeterminate: true);
+        backdrop.ShowProgress(Shown(LabelText) + "\n" + Shown(OpeningText), indeterminate: true);
         if (Settings.ReadableFont || Settings.TextSize > Ms2.Ui.Accessibility.TextSizePolicy.DefaultPercent)
         {
             var theme = new Theme { DefaultFontSize = Ui.UiAssets.ScaledControlSize(16) };
@@ -146,8 +147,22 @@ public sealed partial class PipelineWarmup : Node
         }
         cover.AddChild(backdrop);
         AddChild(cover);
-        since = System.Diagnostics.Stopwatch.GetTimestamp();
+        since = movedAt = System.Diagnostics.Stopwatch.GetTimestamp();
+        Field.SetupCover = FieldProgress;
         GD.Print("pipeline warm-up: loading the start field" + (tracing ? " (path tracing)" : ""));
+    }
+
+    /// <summary>The part of the field that is built (<see cref="Field.SetupCover"/>).</summary>
+    void FieldProgress(double part)
+    {
+        movedAt = System.Diagnostics.Stopwatch.GetTimestamp();
+        built = part;
+        backdrop.SetProgress(part);
+    }
+
+    public override void _ExitTree()
+    {
+        if (Field.SetupCover == FieldProgress) Field.SetupCover = null;
     }
 
     public override void _Input(InputEvent e) => GetViewport().SetInputAsHandled();
@@ -180,13 +195,16 @@ public sealed partial class PipelineWarmup : Node
                 loaded = true;
                 loadMs = System.Diagnostics.Stopwatch.GetElapsedTime(since).TotalMilliseconds;
                 settleSince = System.Diagnostics.Stopwatch.GetTimestamp();
+                Field.SetupCover = null;
+                backdrop.SetProgress(-1);   // how many pipelines the field needs is known only at the end
+                labelAt = 0;
             }
-            else if (System.Diagnostics.Stopwatch.GetElapsedTime(since).TotalMilliseconds >= LoadCapMs)
+            else if (System.Diagnostics.Stopwatch.GetElapsedTime(movedAt).TotalMilliseconds >= LoadCapMs)
             {
-                GD.PushWarning($"pipeline warm-up: the field's load did not end in {LoadCapMs / 1000:0} s");
-                Finish($"the field's load did not end in {LoadCapMs / 1000:0} s");
+                GD.PushWarning($"pipeline warm-up: the field's load got no further for {LoadCapMs / 1000:0} s");
+                Finish($"the field's load got no further for {LoadCapMs / 1000:0} s");
             }
-            ShowTime(false);
+            ShowTime(loaded);
             return;
         }
         if (!settled)
@@ -247,7 +265,7 @@ public sealed partial class PipelineWarmup : Node
         if (labelAt != 0 && System.Diagnostics.Stopwatch.GetElapsedTime(labelAt).TotalMilliseconds < LabelEveryMs) return;
         labelAt = System.Diagnostics.Stopwatch.GetTimestamp();
         double s = System.Diagnostics.Stopwatch.GetElapsedTime(since).TotalSeconds;
-        backdrop.SetPhase($"{Shown(LabelText)} {s:0} s\n" + (field ? string.Format(System.Globalization.CultureInfo.InvariantCulture, Shown(FramesText), wait.Compiling) : Shown(FieldText)));
+        backdrop.SetPhase($"{Shown(LabelText)} {s:0} s\n" + (field ? string.Format(System.Globalization.CultureInfo.InvariantCulture, Shown(FramesText), wait.Compiling) : Shown(built >= 0 ? FieldText : OpeningText)));
     }
 
     /// <summary>The flush pipelines' shader, used on the render thread only.</summary>
@@ -285,6 +303,7 @@ public sealed partial class PipelineWarmup : Node
     void Finish(string note, bool stamp = true)
     {
         finished = true;
+        Field.SetupCover = null;
         // the lamp-shadow form back to the lamps' own (LampShadows sets it again from the lamps' strength next frame)
         LampShadows.Warm = false;
         ModelBuilder.LampShadowForm = false;

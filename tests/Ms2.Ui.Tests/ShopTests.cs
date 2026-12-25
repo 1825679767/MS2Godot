@@ -12,6 +12,7 @@ namespace Ms2.Ui.Tests;
 
 /// <summary>The npc shop (uishopdialog) run by its own ActionScript with UIShopDialog's C++ side (needs MS2_DATA).</summary>
 [DataFixture]
+[Parallelizable(ParallelScope.Children)]   // 427 tests of ~2 s each: one after the other they were the whole wall time of their group; each builds its own host and model
 public partial class ShopTests
 {
     static PackSet packs { get => packsBySet.Value; set => packsBySet.Value = value; }
@@ -21,13 +22,16 @@ public partial class ShopTests
 
     static PackSet Packs()
     {
-        if (packs == null)
+        lock (packsBySet)   // the tests of a fixture run side by side
         {
-            var d = DataSets.Dir();
-            packs = TestData.Packs(d);
-            src = TestData.Movies(packs);
+            if (packs == null)
+            {
+                var d = DataSets.Dir();
+                packs = TestData.Packs(d);
+                src = TestData.Movies(packs);
+            }
+            return packs;
         }
-        return packs;
     }
 
     static UiModel NewModel() => NewModel(new GameTables(Packs(), "en"));

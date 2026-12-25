@@ -3,7 +3,7 @@ namespace Ms2.Formats.World;
 /// <summary>
 /// Our own texts in Chinese, written with escapes: machine written, with the words the Chinese data uses for the same things. The
 /// Chinese table takes them where neither the data nor a translation file has the key; the English of every key is in
-/// <see cref="GameStrings.OwnFlashText"/>. The rows of the npc shop and of the held finger are in <see cref="OwnPhoneText"/>.
+/// <see cref="GameStrings.OwnFlashText"/>. The rows the other languages have too are in <see cref="OwnPhoneText"/>.
 /// </summary>
 public static class OwnChineseText
 {
@@ -39,7 +39,6 @@ public static class OwnChineseText
         ["$s_ms2godot_bag_drop"] = "\u4E22\u5F03",
         ["$s_ms2godot_bag_keep"] = "\u4FDD\u7559",
         ["$s_ms2godot_bag_place"] = "\u8BF7\u70B9\u6309\u4F4D\u7F6E",
-        ["$s_ms2godot_bag_not_now"] = "\u73B0\u5728\u65E0\u6CD5\u8FDB\u884C",
         ["$s_ms2godot_bag_points"] = "\u5C5E\u6027\u70B9",
         ["$s_ms2godot_bag_no_points"] = "\u6CA1\u6709\u5269\u4F59\u7684\u5C5E\u6027\u70B9",
         ["$s_ms2godot_bag_reset"] = "\u521D\u59CB\u5316",
@@ -51,28 +50,14 @@ public static class OwnChineseText
         ["$s_ms2godot_bag_insignia"] = "\u5FBD\u7AE0",
         ["$s_ms2godot_bag_news"] = "\u6D88\u606F",
         ["$s_ms2godot_bag_wedding"] = "\u5A5A\u793C",
-        ["$s_ms2godot_community_more"] = "\u66F4\u591A",
         ["$s_ms2godot_community_choose"] = "\u8BF7\u4ECE\u540D\u5355\u4E2D\u9009\u62E9\u73A9\u5BB6",
         ["$s_ms2godot_guide_tap_menu"] = "\u70B9\u6309\u83DC\u5355",
-        ["$s_ms2godot_quest_track"] = "\u8FFD\u8E2A",
         ["$s_ms2godot_quest_tracked"] = "\u8FFD\u8E2A\u4E2D",
         ["$s_ms2godot_quest_always_tracked"] = "\u6B64\u4EFB\u52A1\u59CB\u7EC8\u88AB\u8FFD\u8E2A",
         ["$s_ms2godot_quest_tracked_quests"] = "\u8FFD\u8E2A\u4E2D\u7684\u4EFB\u52A1",
         ["$s_ms2godot_quest_of"] = "{0}/{1}",
         ["$s_ms2godot_quest_chapter"] = "\u4EFB\u52A1 {0}/{1}",
         ["$s_ms2godot_quest_ready"] = "\u53EF\u4EE5\u5B8C\u6210",
-        ["$s_ms2godot_mail_tick_first"] = "\u8BF7\u5148\u52FE\u9009\u90AE\u4EF6\u3002",
-        ["$s_ms2godot_mail_no_ticks"] = "\u8FD9\u91CC\u6CA1\u6709\u53EF\u4EE5\u52FE\u9009\u7684\u90AE\u4EF6\u3002",
-        ["$s_ms2godot_mail_no_answer"] = "\u6B64\u90AE\u4EF6\u65E0\u6CD5\u56DE\u590D\u3002",
-        ["$s_ms2godot_mail_nothing_inside"] = "\u6CA1\u6709\u53EF\u9886\u53D6\u7684\u7269\u54C1\u3002",
-        ["$s_ms2godot_mail_offer_runs"] = "\u5546\u54C1\u552E\u51FA\u6216\u5230\u671F\u540E\u624D\u80FD\u5220\u9664\u3002",
-        ["$s_ms2godot_map_show"] = "\u663E\u793A\uFF1A{0}",
-        ["$s_ms2godot_map_locate"] = "\u6211\u7684\u4F4D\u7F6E",
-        ["$s_ms2godot_map_finds"] = "\u641C\u7D22\u7ED3\u679C",
-        ["$s_ms2godot_map_taxi"] = "\u4E58\u5750\u51FA\u79DF\u8F66",
-        ["$s_ms2godot_map_air_taxi"] = "\u7A7A\u4E2D\u5FEB\u7EBF\uFF08{0}\uFF09",
-        ["$s_ms2godot_map_boss"] = "\u9996\u9886\u5956\u52B1",
-        ["$s_ms2godot_map_portal"] = "\u8FDB\u5165\u4F20\u9001\u95E8",
         ["$s_ms2godot_language_next_scene"] = "\u65B0\u8BED\u8A00\u5C06\u5728\u4E0B\u6B21\u8FDB\u5165\u89D2\u8272\u9009\u62E9\u753B\u9762\u65F6\u751F\u6548\u3002",
         ["$s_ms2godot_language_preparing"] = "\u6B63\u5728\u51C6\u5907\u65B0\u8BED\u8A00\uFF0C\u5B8C\u6210\u540E\u7ACB\u5373\u751F\u6548\u3002",
         ["$s_ms2godot_options_next_map"] = "\u90E8\u5206\u66F4\u6539\u5C06\u5728\u8FDB\u5165\u4E0B\u4E00\u5F20\u5730\u56FE\u65F6\u751F\u6548\u3002",
@@ -102,7 +87,6 @@ public static class OwnChineseText
         ["$s_ms2godot_skill_passive"] = "\u88AB\u52A8\u6280\u80FD\u59CB\u7EC8\u751F\u6548\uFF0C\u65E0\u9700\u653E\u5165\u5FEB\u6377\u680F\u3002",
         ["$s_ms2godot_skill_learn_first"] = "\u8BF7\u5148\u5B66\u4E60\u6B64\u6280\u80FD\u3002",
         ["$s_ms2godot_skill_save_first"] = "\u8BF7\u5148\u4FDD\u5B58\u6280\u80FD\u3002",
-        ["$s_ms2godot_skill_not_now"] = "\u73B0\u5728\u65E0\u6CD5\u8FDB\u884C\u3002",
         ["$s_ms2godot_skill_not_learnt"] = "\u5C1A\u672A\u5B66\u4E60",
         ["$s_ms2godot_skill_level"] = "\u6280\u80FD\u7B49\u7EA7",
         ["$s_ms2godot_skill_no_lower"] = "\u6B64\u7B49\u7EA7\u65E0\u6CD5\u6536\u56DE\u3002",
@@ -166,19 +150,5 @@ public static class OwnChineseText
         ["$s_ms2godot_server_ask_close"] = "\u6E38\u620F\u65E0\u6CD5\u5728\u6B64\u81EA\u52A8\u91CD\u65B0\u542F\u52A8\u3002\n\u8BF7\u5173\u95ED\u540E\u518D\u6B21\u542F\u52A8\uFF0C\u4E4B\u540E\u4F1A\u7EE7\u7EED\u8FDE\u63A5\u201C{0}\u201D\u3002",
         ["$s_ms2godot_server_close"] = "\u5173\u95ED",
         ["$s_ms2godot_server_not_started"] = "\u6E38\u620F\u65E0\u6CD5\u81EA\u52A8\u91CD\u65B0\u542F\u52A8\u3002",
-        ["$s_ms2godot_setup_checking"] = "\u6B63\u5728\u68C0\u67E5\u754C\u9762\u4EE3\u7801",
-        ["$s_ms2godot_setup_ui"] = "\u6B63\u5728\u7528\u5BA2\u6237\u7AEF\u6587\u4EF6\u5236\u4F5C\u754C\u9762\uFF08\u9996\u6B21\u542F\u52A8\uFF09...",
-        ["$s_ms2godot_setup_movies"] = "\u6B63\u5728\u8BFB\u53D6\u754C\u9762\u52A8\u753B",
-        ["$s_ms2godot_setup_translating"] = "\u6B63\u5728\u8F6C\u6362\u754C\u9762\u4EE3\u7801",
-        ["$s_ms2godot_setup_compiling"] = "\u6B63\u5728\u7F16\u8BD1\u754C\u9762\u4EE3\u7801",
-        ["$s_ms2godot_setup_machine"] = "\u6B63\u5728\u4E3A\u672C\u673A\u7F16\u8BD1\u754C\u9762\u4EE3\u7801",
-        ["$s_ms2godot_setup_layouts"] = "\u6B63\u5728\u8BFB\u53D6\u754C\u9762\u5E03\u5C40",
-        ["$s_ms2godot_setup_images"] = "\u6B63\u5728\u8BFB\u53D6\u754C\u9762\u56FE\u7247",
-        ["$s_ms2godot_setup_players"] = "\u6B63\u5728\u51C6\u5907\u89D2\u8272\u52A8\u4F5C",
-        ["$s_ms2godot_setup_lamps"] = "\u6B63\u5728\u8BFB\u53D6\u8DEF\u706F",
-        ["$s_ms2godot_setup_done"] = "\u5B8C\u6210",
-        ["$s_ms2godot_setup_graphics"] = "\u6B63\u5728\u4E3A\u672C\u673A\u51C6\u5907\u753B\u9762\uFF08\u4EC5\u4E00\u6B21\uFF09...",
-        ["$s_ms2godot_setup_field"] = "\u6B63\u5728\u8F7D\u5165\u5730\u56FE",
-        ["$s_ms2godot_setup_frames"] = "\u6B63\u5728\u7F16\u8BD1\u5730\u56FE\u753B\u9762\uFF1A\u5DF2\u5B8C\u6210{0}\u5E27",
     };
 }

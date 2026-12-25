@@ -35,7 +35,7 @@ public partial class SetupScreen : Control
     // the texts of the client's files, read by the build's thread: the status lines are English until they are there
     volatile System.Collections.Generic.Dictionary<string, string> uiWords;
     System.Collections.Generic.Dictionary<string, string> shownWords;
-    double uiFrac;
+    double uiFrac = -1;   // below 0: the step cannot tell how much of it is done
 
     public override void _Ready()
     {
@@ -281,7 +281,7 @@ public partial class SetupScreen : Control
             // its machine code, compiled ahead of time for this machine, so no dialog's first open waits for the JIT
             if (UiCode.Built(data))
             {
-                progress("Compiling the UI code for this machine", -1);
+                progress("Compiling the UI code for this device", -1);
                 double? s = Precompiled.Compile(UiCode.DllPath(data));
                 if (s >= 0) EngineCalls.Print($"UI code precompiled in {s:F1} s");
             }
