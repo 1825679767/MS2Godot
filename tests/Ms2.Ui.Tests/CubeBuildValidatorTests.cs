@@ -312,6 +312,32 @@ public class CubeBuildValidatorTests
         IsOpen(CubeBuildValidator.Build(c, Cell, Item(Obj)), CubeBuildValidator.OpenHousingTable);
     }
 
+    [Test]
+    public void AnItemWithoutAPriceNeedsOnePieceMoreThanStands()
+    {
+        priceXml = "";
+        Reload();
+        var stock = c.Stock = new Hud.FurnishingStock();
+        FurnishingStorage Stored(long uid) => new(3, 0, Obj, uid, 1, 0, new EquipItem { Amount = 1 }, 0);
+        IsFail(CubeBuildValidator.Build(c, Cell, Item(Obj)), 0x5b);
+        // one in the storage, none placed
+        stock.Apply(Stored(70));
+        Assert.That(CubeBuildValidator.Build(c, Cell, Item(Obj)).Fails, Is.False);
+        // it is placed: the storage has none left, the stock counts the one that stands
+        stock.Apply(new FurnishingStorage(4, 0, 0, 70, 0, 0, null, 0));
+        stock.Apply(new FurnishingInventory(1, Obj, 71, 1, false, null, 0));
+        map.Place(CubeCell.Key(7, 7, 1), Item(Obj), _ => true);
+        IsFail(CubeBuildValidator.Build(c, Cell, Item(Obj)), 0x5b);
+        // a second one bought
+        stock.Apply(Stored(72));
+        Assert.That(CubeBuildValidator.Build(c, Cell, Item(Obj)).Fails, Is.False);
+        int counts = c.Furnishings.Counts;
+        for (int i = 0; i < 50; i++) CubeBuildValidator.Build(c, Cell, Item(Obj));
+        Assert.That(c.Furnishings.Counts, Is.EqualTo(counts), "counted again only after a change");
+        stock.Clear();
+        IsFail(CubeBuildValidator.Build(c, Cell, Item(Obj)), 0x5b);
+    }
+
     // ---- vfunc_6: 0x5f ----
 
     [TestCase(TriggerObj, 0)]
