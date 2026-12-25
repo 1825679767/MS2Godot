@@ -84,7 +84,7 @@ public sealed class PadFocus
         var (kind, index) = window.FirstPlace;
         int at = parts.Find(kind, index);
         if (back.Window != null && Equals(back.Page, page) && parts.Count > 0)
-            at = parts.Find(back.At.Kind, back.At.Index) is >= 0 and var there ? there : parts.Nearest(back.At.MiddleX, back.At.MiddleY);
+            at = parts.Find(back.At.Kind, back.At.Index) is >= 0 and var there ? there : parts.InsteadOf(back.At);
         untouched = back.Window == null;
         if (at < 0 && parts.Count > 0) at = 0;
         if (at >= 0) Stand(parts[at]);
@@ -178,7 +178,7 @@ public sealed class PadFocus
                 return;
             }
             strange = at >= 0 && holds == coming ? 0 : AnswerWait;
-            if (at < 0) { Stand(parts[parts.Nearest(At.MiddleX, At.MiddleY)]); return; }
+            if (at < 0) { Stand(parts[parts.InsteadOf(At)]); return; }
             thing = holds;
             Version++;
         }

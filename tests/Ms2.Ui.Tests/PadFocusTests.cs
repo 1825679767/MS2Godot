@@ -129,6 +129,18 @@ public class PadFocusTests
         Assert.That(Place(f), Is.EqualTo((Cell, 0)), "another page begins at its first place");
     }
 
+    /// <summary>The last item of a list goes: the focus goes to the item before it, though a button lies closer.</summary>
+    [Test]
+    public void APlaceThatIsGoneLeavesTheFocusToOneOfItsKind()
+    {
+        var p = new PadParts();
+        p.Add(Button, 0, 100, 30, 50, 20);
+        p.Begin();
+        p.Add(Cell, 0, 0, 60, 50, 50);
+        Assert.That(p[p.InsteadOf(new(Cell, 1, 100, 60, 50, 50, 1))].Kind, Is.EqualTo(Cell));
+        Assert.That(p[p.InsteadOf(new(Tab, 1, 100, 60, 50, 50, 1))].Kind, Is.EqualTo(Button), "none of its kind is left: the nearest");
+    }
+
     [Test]
     public void AHeldDirectionGoesOnAfterAWaitAndNothingHeldBeforeCounts()
     {
