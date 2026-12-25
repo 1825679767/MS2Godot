@@ -1,3 +1,4 @@
+using System.Text.RegularExpressions;
 using Ms2.Audio;
 using NUnit.Framework;
 
@@ -54,4 +55,35 @@ public class LoopTailTests
     [TestCase(10, 10)]
     public void ALoopOutsideTheSoundIsRefused(int begin, int end) =>
         Assert.That(() => LoopTail.Write(new byte[40], new byte[64], 4, begin, end), Throws.InstanceOf<ArgumentOutOfRangeException>());
+
+    /// <summary>PCM goes to the engine as it is only with the loop's first frame after its end.</summary>
+    [Test]
+    public void TheFrameIsSeenOnlyWhereItIs()
+    {
+        byte[] pcm = [1, 2, 3, 4, 5, 6, 7, 8], with = [.. pcm, 3, 4];
+        Assert.That(LoopTail.Has(with, 2, 1, 4), Is.True);
+        Assert.That(LoopTail.Has(with, 2, 0, 4), Is.False, "another frame there");
+        Assert.That(LoopTail.Has(pcm, 2, 1, 4), Is.False, "none there");
+        Assert.That(LoopTail.Has(with.AsSpan(0, 9), 2, 1, 4), Is.False, "half of it");
+        Assert.That(LoopTail.Has(with, 2, -1, 4), Is.False);
+        Assert.That(LoopTail.Has(with, 2, 4, 4), Is.False);
+    }
+
+    /// <summary>The game makes a WAV stream loop in one place, WavData.SetLoop, which sees to that frame.</summary>
+    [Test]
+    public void EveryLoopingStreamIsMadeInOnePlace()
+    {
+        var root = new DirectoryInfo(AppContext.BaseDirectory);
+        while (root != null && !File.Exists(Path.Combine(root.FullName, "game", "project.godot"))) root = root.Parent;
+        if (root == null) Assert.Ignore("source tree not found");
+        var game = Path.Combine(root!.FullName, "game");
+        // a loop mode by its name, but not one that is compared; or set by the property's name
+        var write = new Regex(@"(?<!==\s*|!=\s*|\bis\s+)\b(AudioStreamWav\.)LoopModeEnum\.(Forward|Pingpong|Backward)\b|AudioStreamWav\.(PropertyName\.LoopMode|MethodName\.SetLoopMode)\b");
+        var found = Directory.EnumerateFiles(game, "*.cs", SearchOption.AllDirectories)
+            .Select(f => (Path: f, Name: Path.GetRelativePath(game, f).Replace(Path.DirectorySeparatorChar, '/')))
+            .Where(f => !f.Name.StartsWith(".godot/", StringComparison.Ordinal))
+            .Where(f => File.ReadLines(f.Path).Any(l => !l.TrimStart().StartsWith("//", StringComparison.Ordinal) && write.IsMatch(l)))
+            .Select(f => f.Name);
+        Assert.That(found, Is.EqualTo(new[] { "audio/WavData.cs" }), "set a looping stream with WavData.SetLoop");
+    }
 }

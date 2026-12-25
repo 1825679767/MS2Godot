@@ -19,19 +19,19 @@ public static class WavData
 
     /// <summary>16-bit <paramref name="pcm"/> that loops over its frames [<paramref name="begin"/>, <paramref name="end"/>), with the
     /// frame the engine's mixer reads at the loop's end (<see cref="Ms2.Audio.LoopTail"/>). Every looping stream is set here.
-    /// <paramref name="wav"/> has its Stereo already. PCM without a frame stays silent.</summary>
+    /// An event's PCM has that frame (<see cref="Ms2.Audio.EventFadeIn"/>) and goes over as it is; other PCM (a short music
+    /// segment) is copied with it. <paramref name="wav"/> has its Stereo already. PCM without a frame stays silent.</summary>
     public static void SetLoop(AudioStreamWav wav, ReadOnlySpan<byte> pcm, int begin, int end)
     {
         if (end <= begin) { Set(wav, pcm); return; }
-        int frameBytes = wav.Stereo ? 4 : 2, size = Ms2.Audio.LoopTail.Size(pcm.Length, frameBytes, end);
-        var pool = System.Buffers.ArrayPool<byte>.Shared;
-        var with = pool.Rent(size);
-        try
+        int frameBytes = wav.Stereo ? 4 : 2;
+        if (Ms2.Audio.LoopTail.Has(pcm, frameBytes, begin, end)) Set(wav, pcm);
+        else
         {
+            var with = new byte[Ms2.Audio.LoopTail.Size(pcm.Length, frameBytes, end)];
             Ms2.Audio.LoopTail.Write(pcm, with, frameBytes, begin, end);
-            Set(wav, with.AsSpan(0, size));
+            Set(wav, with);
         }
-        finally { pool.Return(with); }
         (wav.LoopMode, wav.LoopBegin, wav.LoopEnd) = (AudioStreamWav.LoopModeEnum.Forward, begin, end);
     }
 }
