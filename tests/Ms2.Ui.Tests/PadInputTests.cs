@@ -587,4 +587,39 @@ public class PadInputTests
         p.Update(true, Bits(South), 0, 0, 0, 0);
         Assert.That(p.IsActionKeyDown(0x493e1), Is.True, "jump 300001");
     }
+
+    /// <summary>A window drawn by the engine has the focus: its keys reach no gated read, nor do the combos of them; the left stick walks on.</summary>
+    [Test]
+    public void AWindowWithTheFocusTakesItsKeysOutOfTheField()
+    {
+        var p = Pad();
+        p.WindowFocus = true;
+        p.Update(true, Bits(South, DpadLeft, L2, GamePadKeys.Start), 0, -127, 0, 127);
+        foreach (int key in new[] { South, DpadLeft, L2, PadInput.RightStickDown })
+            Assert.That((p.IsKeyDownGated(key), p.WasKeyPressedGated(key)), Is.EqualTo((false, false)), "key " + key);
+        Assert.That(p.IsKeyDownGated(PadInput.LeftStickUp), Is.True);
+        Assert.That(p.WasKeyPressed(GamePadKeys.Start) && p.WasKeyPressed(South), Is.True, "the plain reads see all");
+        p.Clear();
+        p.WindowFocus = false;
+        p.Update(true, Bits(South), 0, 0, 0, 0);
+        Assert.That(p.WasKeyPressedGated(South), Is.True, "without the focus as before");
+    }
+
+    /// <summary>The press that closed the window does nothing in the field while it is still held, nor when it is let go.</summary>
+    [Test]
+    public void AKeyHeldWhenTheFocusGoesStaysTakenUntilItIsUp()
+    {
+        var p = Pad();
+        p.WindowFocus = true;
+        p.Update(true, Bits(South), 0, 0, 0, 0);
+        p.WindowFocus = false;
+        Assert.That((p.IsKeyDownGated(South), p.WasKeyPressedGated(South)), Is.EqualTo((false, false)));
+        p.Update(true, Bits(South, DpadLeft), 0, 0, 0, 0);
+        Assert.That((p.IsKeyDownGated(South), p.IsKeyDownGated(DpadLeft)), Is.EqualTo((false, true)), "a key pressed after it counts");
+        p.Update(true, 0, 0, 0, 0, 0);
+        Assert.That(p.WasKeyReleasedGated(South), Is.False);
+        p.Update(true, 0, 0, 0, 0, 0);
+        p.Update(true, Bits(South), 0, 0, 0, 0);
+        Assert.That(p.WasKeyPressedGated(South), Is.True);
+    }
 }

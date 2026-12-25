@@ -54,7 +54,7 @@ public interface IDrawnWindow : INativeWindow, IDrawn { }
 /// (what <see cref="UiController"/> places, layers, drags and hits) and the dragged item's picture. The mouse goes from that stage
 /// to the <see cref="INativeWindow"/>; what the window reports reaches its controller as the movie's callbacks do.
 /// </summary>
-public abstract class NativeWindowHost : INativeWindowHost
+public abstract partial class NativeWindowHost : INativeWindowHost
 {
     /// <summary>Movie frames a second of the player (its text caret and drags).</summary>
     public const int Fps = 60;
@@ -207,7 +207,7 @@ public abstract class NativeWindowHost : INativeWindowHost
             var (x, y) = Over(ev) ? At() : (-1, -1);
             window.RightUp(x, y);
         });
-        Listen(e, "rollOut", _ => { if (!window.Pressing) window.MouseGone(); });
+        Listen(e, "rollOut", _ => { if (!window.Pressing && !padOn) window.MouseGone(); });
         Listen(e, "rollOver", Move);   // a window over the resting mouse closed: no mouse move says so
         return e;
     }
@@ -265,7 +265,7 @@ public abstract class NativeWindowHost : INativeWindowHost
 
     void Move(AsMouseEvent ev)
     {
-        if (DragBinding != null && !HoversInDrag) return;
+        if (padOn || DragBinding != null && !HoversInDrag) return;
         if (!Over(ev) && !window.Pressing) { window.MouseGone(); return; }
         var (x, y) = At();
         window.MouseMove(x, y);
