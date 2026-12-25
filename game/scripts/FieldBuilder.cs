@@ -2414,6 +2414,9 @@ public sealed partial class FieldBuilder
         return highPrio || fluid ? Shell.Shared : Shell.Own;
     }
 
+    /// <summary>Whether a placed entity's blended meshes are keyed as a shell composite, by their box centre (<see cref="ShellOf"/>).</summary>
+    internal static bool IsShell(FieldEntity e) => ShellOf(e) != Shell.None;
+
     /// <summary>
     /// SceneGraphService::OnEntityAdded (SceneGraphService.cpp:2377-2380): an entity is static when its model contains Bakeable
     /// and its IsStatic is true (false when unset), and SetIsDynamic(!isStatic). A static entity goes to AddToUpdateOnce
