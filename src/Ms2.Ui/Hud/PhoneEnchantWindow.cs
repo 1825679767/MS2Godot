@@ -19,6 +19,7 @@ public sealed class PhoneEnchantWindow : PhoneUpgradeWindow
     sealed class Table(PhoneEnchantWindow w) : EnchantWindowState, IEnchantWindow
     {
         public bool Going => Runs;
+        public override bool CoversStage => true;
         public void Go(double dt) => Step(dt);
         protected override void Mark(EnchantDirty what) => w.Take(what);
         protected override void SlotFilled(string binding) => w.Filled(binding);

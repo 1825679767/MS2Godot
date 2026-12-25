@@ -36,6 +36,8 @@ public enum RemakePhase { Empty, Chosen, Film, Choice, Applied }
 /// </summary>
 public abstract class RemakeWindowState : IRemakeWindow
 {
+    public virtual bool CoversStage => false;
+
     /// <summary>The panel's clip: where each of its motions begins and rests.</summary>
     public const int EmptyRest = 9, ChooseFrom = 11, ChooseRest = 39, ChangeFrom = 41, ChangeRest = 69, FilmFrom = 71, FilmRest = 177, KeepFrom = 178, KeepRest = 202;
     /// <summary>Ticks of the film until its end is told and the sets can be chosen from.</summary>

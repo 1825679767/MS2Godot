@@ -15,6 +15,7 @@ public sealed class PhoneRemakeWindow : PhoneUpgradeWindow
     sealed class Table(PhoneRemakeWindow w) : RemakeWindowState, IRemakeWindow
     {
         public bool Going => Runs;
+        public override bool CoversStage => true;
         public void Go(double dt) => Step(dt);
         protected override void Mark(RemakeDirty what) => w.Take(what);
         protected override void SlotFilled(string binding) => w.Filled(binding);

@@ -38,6 +38,8 @@ public enum EnchantPhase { Empty, Chosen, Film, Done }
 /// </summary>
 public abstract class EnchantWindowState : IEnchantWindow
 {
+    public virtual bool CoversStage => false;
+
     /// <summary>The panel's clip: where each of its motions begins and rests.</summary>
     public const int EmptyRest = 9, ChooseFrom = 11, ChooseRest = 39, ChangeFrom = 41, ChangeRest = 69, FilmFrom = 71, FilmRest = 177;
     /// <summary>Ticks of the film: the window tells its end, the result's clips begin to play, the last of them rests.</summary>

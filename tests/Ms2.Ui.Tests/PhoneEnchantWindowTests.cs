@@ -1,3 +1,4 @@
+using Ms2.Avm2;
 using Ms2.Net.Packets;
 using Ms2.Ui.Hud;
 using Ms2.Ui.Items;
@@ -134,6 +135,17 @@ public partial class ItemEnchantDialogTests
         Assert.That(f.R.Boxes, Has.Count.EqualTo(2), "asked again after a no");
         f.Answer(1, 0);
         Assert.That(f.Tries, Is.EqualTo(1), "yes");
+    }
+
+    [GameData]
+    [Test]
+    public void OnAPhoneThePageStaysAtTheCornerWithATalkOpen()
+    {
+        var f = new Finger();
+        (f.R.C.LowerCutGlobalY, f.R.C.IllustGlobalX) = (() => 700, () => 640);
+        f.R.C.Layout(f.R.Host.Player.StageW, f.R.Host.Player.StageH);
+        var e = f.R.Host.Entity;
+        Assert.That((Rt.ToNumber(f.R.Host.Get(e, "x")), Rt.ToNumber(f.R.Host.Get(e, "y"))), Is.EqualTo((0d, 0d)));
     }
 
     [GameData]

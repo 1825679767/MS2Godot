@@ -72,6 +72,8 @@ public interface IRemakeWindow
 {
     /// <summary>Makes the window on its host's stage and gives the clip the dialog's placing, layer and drag work on.</summary>
     AsObject Open(UiHost host);
+    /// <summary>The window covers the whole stage (a phone's), also with a talk open.</summary>
+    bool CoversStage => false;
     /// <summary>The window is empty and waits for an item.</summary>
     void Start();
     /// <summary>The items whose attributes can be changed, by their slot bindings.</summary>

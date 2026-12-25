@@ -1,3 +1,4 @@
+using Ms2.Avm2;
 using Ms2.Net.Packets;
 using Ms2.Ui.Hud;
 using Ms2.Ui.Items;
@@ -162,6 +163,18 @@ public partial class ItemRemakeOptionDialogTests
         g.R.C.Leave = () => left++;
         g.R.C.Close();
         Assert.That(left, Is.EqualTo(1));
+    }
+
+    /// <summary>The PC's window stands beside the open talk, a phone's page fills the screen: it stays at the corner.</summary>
+    [GameData]
+    [Test]
+    public void OnAPhoneThePageStaysAtTheCornerWithATalkOpen()
+    {
+        var f = new Finger();
+        (f.R.C.LowerCutGlobalY, f.R.C.IllustGlobalX) = (() => 700, () => 640);
+        f.R.C.Layout(f.R.Host.Player.StageW, f.R.Host.Player.StageH);
+        var e = f.R.Host.Entity;
+        Assert.That((Rt.ToNumber(f.R.Host.Get(e, "x")), Rt.ToNumber(f.R.Host.Get(e, "y"))), Is.EqualTo((0d, 0d)));
     }
 
     /// <summary>Every part stands inside its area on every screen, in each state, and the button is large enough for a thumb.</summary>

@@ -101,6 +101,8 @@ public sealed class ItemEnchantDialogController : UiController, IDragSlotOwner
 
     public override AsObject FindEntity() => Native != null ? Native.Open(Host) : base.FindEntity();
 
+    public override bool CoversStage => Native is { CoversStage: true };
+
     public static string BagName(long uid) => Bag + "." + uid.ToString(CultureInfo.InvariantCulture);
     public static string EquipName(long uid) => EquipBag + "." + uid.ToString(CultureInfo.InvariantCulture);
 
@@ -112,10 +114,13 @@ public sealed class ItemEnchantDialogController : UiController, IDragSlotOwner
     /// <summary>UIItemModifyDialogBase::vfunc_43 (@0x1419be8e0, uiitemenchantdialog.cpp:336-352): placed above the talk
     /// window's lower cut at its illustration x - 0x50 (<see cref="TalkCinematicController.PlaceBesideTalk"/>); align 1
     /// (top centre) without the talk window.</summary>
-    public override void Layout(double stageW, double stageH) =>
+    public override void Layout(double stageW, double stageH)
+    {
+        if (CoversStage) { Host.Align(Host.Entity, 5, 0, 0); return; }
         TalkCinematicController.PlaceBesideTalk(Host,
             LowerCutGlobalY?.Invoke() ?? Talk()?.GetLowerCutGlobalY() ?? -1,
             IllustGlobalX?.Invoke() ?? Talk()?.GetIllustGlobalX() ?? -1);
+    }
 
     /// <summary>OnLoadComplete (@0x1419bf410): initData, the hidden debug buttons, mode 0, the enchantable bag, state 0.</summary>
     public override void OnLoadComplete()
