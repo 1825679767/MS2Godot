@@ -103,6 +103,85 @@ public partial class OptionWindowTests
         Assert.That(bad, Is.Empty, string.Join("\n", bad));
     }
 
+    /// <summary>The first two ticks or buttons to choose with of a page, whole in its view.</summary>
+    static OptionControl[] TwoTicks(Both b)
+    {
+        foreach (int tab in b.P.Tabs.Keys.Order())
+        {
+            b.Show(tab);
+            var two = b.W.Rows.Where(c => c.Kind == OptionKind.Check && c.Takes && c.Shown && b.W.BoxOf(c) is var o && b.W.HitTest(o.X + 8, o.Y + 8).Part == OptionSpot.Row).Take(2).ToArray();
+            if (two.Length == 2) return two;
+        }
+        Assert.Fail("no page has two ticks");
+        return null;
+    }
+
+    /// <summary>The right button takes a row back to its default as a click: it goes down and up on the same row, as the movie hears it.
+    /// Let go here after a press beside the window (the camera was turned), or on another row, it does nothing.</summary>
+    [Test, GameData]
+    public void TheRightButtonHasToGoDownOnTheRow()
+    {
+        var b = Open();
+        var (one, two) = TwoTicks(b) is var t ? (t[0], t[1]) : default;
+        (double X, double Y) At(OptionControl c) { var o = b.W.BoxOf(c); return (o.X + 8, o.Y + 8); }
+        var (x, y) = At(one);
+        // away from the default, so that a reset shows
+        b.Form.Reset(one);
+        b.Form.Press(one);
+        bool set = one.Selected;
+        b.W.RightUp(x, y);
+        Assert.That(one.Selected, Is.EqualTo(set), "pressed beside the window");
+        var (x2, y2) = At(two);
+        b.W.RightDown(x2, y2);
+        b.W.RightUp(x, y);
+        Assert.That(one.Selected, Is.EqualTo(set), "pressed on another row");
+        b.W.RightDown(x, y);
+        b.W.RightUp(-1, -1);
+        b.W.RightUp(x, y);
+        Assert.That(one.Selected, Is.EqualTo(set), "the press ended beside the window");
+        b.W.RightDown(x, y);
+        b.W.RightUp(x, y);
+        Assert.That(one.Selected, Is.EqualTo(!set), "a click");
+    }
+
+    /// <summary>A row is pressed and another page comes before the button is let go: what lies there now was not pressed.</summary>
+    [Test, GameData]
+    public void APressDoesNotGoOverToAnotherPage()
+    {
+        var b = Open();
+        var row = TwoTicks(b)[0];
+        int tab = b.Form.Current.Index;
+        var o = b.W.BoxOf(row);
+        b.W.MouseDown(o.X + 8, o.Y + 8);
+        Assert.That(b.W.Pressing);
+        b.Form.ShowTab(b.P.Tabs.Keys.Order().First(i => i != tab));
+        Assert.That(b.W.Pressing, Is.False);
+        bool set = row.Selected;
+        b.Form.ShowTab(tab);
+        b.W.MouseUp(o.X + 8, o.Y + 8, false);
+        Assert.That(row.Selected, Is.EqualTo(set));
+    }
+
+    /// <summary>The list of matches speaks the player's language: how many there are, and the page of each as the window's own lists
+    /// call it.</summary>
+    [Test, GameData]
+    public void TheMatchesAreInThePlayersLanguage()
+    {
+        var host = new Host();
+        OptionFormTests.Same(host, false, true, null);
+        var form = host.Form = new OptionForm(host.Dialog, s => s == "$s_ms2godot_option_matches" ? "{0} Treffer" : "words of " + s[1..], s => s.Length * 9, (_, _) => true);
+        host.Dialog.OnLoadComplete();
+        form.Loaded();
+        var w = new OptionWindow(form);
+        form.Search("a");
+        Assert.That(w.MenuText(0), Is.EqualTo(form.Hits.Count + " Treffer"));
+        var lists = form.Groups.SelectMany(g => g.Sheets.Select(s => form.Read(s.Label)).Append(form.Read(g.Label))).ToHashSet();
+        for (int i = 0; i < form.Hits.Count; i++) Assert.That(lists, Does.Contain(w.MenuText(i + 1)[..^(form.Hits[i].Label.Length + 2)]));
+        Assert.That(form.Hits.Any(h => !lists.Contains(h.Page)), "a page whose own name is another one");
+        form.Search("no such row");
+        Assert.That(w.MenuText(0), Is.EqualTo("words of s_ms2godot_option_no_match"));
+    }
+
     /// <summary>A key table with one skill slot that has a key or none.</summary>
     sealed class OneSlot : IKeyTable
     {

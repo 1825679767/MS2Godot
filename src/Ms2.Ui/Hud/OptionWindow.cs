@@ -162,7 +162,10 @@ public sealed partial class OptionWindow : IOptionWindow, IDrawnWindow
     {
         if (Page == null) return;
         CloseMenu();
-        held = focused = null;
+        // what is held was pressed on the old page
+        LetGo();
+        rightPressed = OptionHit.None;
+        focused = null;
         PadBegin();
         shown = Page;
         placing = true;
@@ -413,7 +416,7 @@ public sealed partial class OptionWindow : IOptionWindow, IDrawnWindow
 
     // ---- the mouse
 
-    OptionHit hover = OptionHit.None, pressed = OptionHit.None;
+    OptionHit hover = OptionHit.None, pressed = OptionHit.None, rightPressed = OptionHit.None;
     OptionControl openedBefore;
     bool hitsBefore, barTaken;
     double mouseX, mouseY;
@@ -565,14 +568,22 @@ public sealed partial class OptionWindow : IOptionWindow, IDrawnWindow
         }
     }
 
-    public void RightDown(double x, double y) { if (!Pressing) MouseMove(x, y); }
+    public void RightDown(double x, double y)
+    {
+        rightPressed = OptionHit.None;
+        if (Pressing) return;
+        MouseMove(x, y);
+        rightPressed = hover;
+    }
 
-    /// <summary>The right button takes a row back to its default, and a key off its cell.</summary>
+    /// <summary>The right button takes a row back to its default, and a key off its cell, where it went down on it too.</summary>
     public void RightUp(double x, double y)
     {
+        var from = rightPressed;
+        rightPressed = OptionHit.None;
         if (Pressing || x < 0) return;
         var h = HitTest(x, y);
-        if (!Enabled(h)) return;
+        if (h != from || !Enabled(h)) return;
         if (h.Part is OptionSpot.Row) Form.Reset(Rows[h.Index]);
         else if (h.Part == OptionSpot.Cell) Form.ClearKey(Page.KeyRows[h.Index / 4], h.Index % 4);
     }
