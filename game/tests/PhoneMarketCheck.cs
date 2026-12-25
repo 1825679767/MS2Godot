@@ -405,24 +405,25 @@ public partial class PhoneMarketDriver : Node
         for (int i = 0; i < 90 && MessageBoxQueue.Current() == null; i++) await Frames(1);
         if (MessageBoxQueue.Current() == null) { Check(false, $"no question to answer with {how}"); return; }
         await Seconds(0.8);      // a box takes no key right after it came
+        if (MessageBoxQueue.Current().Extra == "terms" && how is not ("no" or "back"))
+        {
+            // terms agreed to once come with their tick for the rest of the session
+            if (!MessageBoxQueue.IsAgreed(6))
+            {
+                await Press(Key.Enter);
+                Check(MessageBoxQueue.Current()?.Extra == "terms", "the terms wait for their tick");
+            }
+            MessageBoxLayer.Instance?.Tick(0);
+            await Seconds(0.2);
+        }
         switch (how)
         {
             case "yes":
-                if (MessageBoxQueue.Current().Extra == "terms") { MessageBoxLayer.Instance?.Tick(0); await Seconds(0.2); }
                 hud.ClickMessageBox(0); hud.ClickMessageBox(0);
                 break;
             case "no": hud.ClickMessageBox(1); break;
             case "back": await Back(); break;
-            default:
-                if (MessageBoxQueue.Current().Extra == "terms")
-                {
-                    await Press(Key.Enter);
-                    Check(MessageBoxQueue.Current()?.Extra == "terms", "the terms wait for their tick");
-                    MessageBoxLayer.Instance?.Tick(0);
-                    await Seconds(0.2);
-                }
-                await Press(Key.Enter); await Press(Key.Enter);
-                break;
+            default: await Press(Key.Enter); await Press(Key.Enter); break;
         }
         await Seconds(0.5);
     }
