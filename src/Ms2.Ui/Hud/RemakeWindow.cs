@@ -18,7 +18,7 @@ public readonly record struct RemakeHit(RemakePart Part, int Index = 0)
 /// The attribute window beside the smith's talk: its places, its scroll bar and what the mouse does. The places are the ones of the
 /// original window's layout (uiitemenchantdialog) and those its panel takes at rest.
 /// </summary>
-public sealed class RemakeWindow : RemakeWindowState, IDrawnWindow
+public sealed partial class RemakeWindow : RemakeWindowState, IDrawnWindow
 {
     public const double Width = 835, Height = 688;
     /// <summary>The panel, its lines at rest and the item's slot before and after a set was kept.</summary>

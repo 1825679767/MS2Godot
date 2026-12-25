@@ -738,6 +738,14 @@ public sealed class ItemRemakeOptionDialogController : UiController, IDragSlotOw
         SendRemakeRequest(uid, option, confirm);
     }
 
+    /// <summary>A change without a lock would be sent at once: <see cref="StartRemake"/> asks only for a rare item with a high roll.</summary>
+    internal bool SendsUnasked(long uid)
+    {
+        if (State == 3 || Confirming || Waits != RemakeWait.None || FindItem(uid) is not { Data: not null } item) return false;
+        Tip.RemakeHighRollText(item, out bool best);
+        return item.Rarity < 5 || !best;
+    }
+
     /// <summary>
     /// SendRemakeRequest (@0x1412a2380, :988): the item checks of StartRemake again; with an option to lock, more than one row, a
     /// lock item kind and one held (FUN_140a5f7b0(lock, level) &gt; 0) are needed, and the option's stat or special

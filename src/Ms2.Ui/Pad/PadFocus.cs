@@ -368,6 +368,21 @@ public sealed class PadFocus
 
     // ---- the labels
 
+    // what the labels said of the focused place last, and the window's drawing that was looked at for it
+    (string Word, bool Adjusts, bool Menu) said;
+    int drawings;
+
+    (string, bool, bool) Says() => On ? (Window.WordFor(At), Window.Adjusts(At), Window.HasMenu(At)) : default;
+
+    /// <summary>The place is the same, but a button on it stopped working or works again: the labels are to say so. The words are asked
+    /// for only after the window was drawn anew.</summary>
+    void Reword()
+    {
+        if (Window.Drawings == drawings) return;
+        drawings = Window.Drawings;
+        if (Says() != said) Version++;
+    }
+
     /// <summary>What the buttons do now, in the order they are shown.</summary>
     /// <param name="own">A word of the pad's own.</param>
     /// <param name="windows">How many windows the focus can go to.</param>
@@ -375,6 +390,7 @@ public sealed class PadFocus
     {
         into.Clear();
         if (Window is not { } window || !Shown) return;
+        said = Says();
         if (Menu.Open)
         {
             if (Menu.Lines[Menu.At].Why == null) into.Add(new(PadSign.Confirm, own("choose")));
@@ -415,6 +431,7 @@ public sealed class PadFocus
         if (steps.Step(dx + 4 * dy, seconds)) Move(dy == 0 ? dx : 0, dy);
         if (scrolls.Step(roll, seconds)) Roll(roll);
         Refresh();
+        Reword();
     }
 }
 

@@ -10,7 +10,7 @@ namespace Ms2.Ui.Tests;
 /// <summary>The choice of the guild's house drawn by the engine, for the mouse and for fingers, over the controller and the guild's
 /// state of the movie's window, on both data sets.</summary>
 [DataFixture]
-public class GuildHouseWindowTests
+public partial class GuildHouseWindowTests
 {
     static GuildBook Guild(bool master)
     {

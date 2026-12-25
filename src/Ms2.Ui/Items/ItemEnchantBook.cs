@@ -450,6 +450,10 @@ public sealed class ItemEnchantBook
         return ConfirmProtector(0);
     }
 
+    /// <summary><see cref="Enchant"/> would send at once, without any of its questions.</summary>
+    internal bool SendsUnasked => Waits == EnchantWait.None && Find(SelectedUid) is { } item && !NeedsRefund(item)
+        && (ExpMode == ExpPeachy ? !NeedsBindingBox(item) : MathF.Abs(Rates.Protect) < 1e-6f && !(item.Record?.Enchant?.Charge > 0));
+
     /// <summary>The binding box's Yes: mode 6 (SendRequestItemEnchantMode6 @0x1419c0c70 sends only for an existing item).</summary>
     public void ConfirmBinding() { if (Waits == EnchantWait.None && Find(SelectedUid) != null) { Out(new ItemEnchantExpRequest(SelectedUid)); Sent(SelectedUid); } }
 

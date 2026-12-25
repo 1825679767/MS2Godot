@@ -34,7 +34,9 @@ public class PadFocusTests
         public void FocusOn(in PadPart p) => LitAt = p.Kind * 100 + p.Index;
         public void FocusGone() => LitAt = -1;
         public void BringForward() => Did.Add("front");
-        public string WordFor(in PadPart p) => p.Is(Button, 1) ? null : "do";
+        public bool Waits;
+        public int Drawings { get; set; }
+        public string WordFor(in PadPart p) => Waits || p.Is(Button, 1) ? null : "do";
         public void Confirm(in PadPart p, PadMenu menu)
         {
             Did.Add($"confirm {p.Kind}.{p.Index}");
@@ -475,6 +477,31 @@ public class PadFocusTests
     {
         var menu = new PadMenu().Begin("<b>Taxi</b>").Add("<FONT color='#FFD200' size='15' >Rotors Air Taxi</FONT>", null);
         Assert.That((menu.Title, menu.Lines[0].Label), Is.EqualTo(("Taxi", "Rotors Air Taxi")));
+    }
+
+    [Test]
+    public void AButtonThatWorksAgainHasItsLabelBack()
+    {
+        var (f, w) = Entered();
+        List<PadLabel> labels = new();
+        int version = f.Version;
+        // as the view does it: the labels are asked for only with another version
+        bool Confirm(bool waits)
+        {
+            (w.Waits, w.Drawings) = (waits, w.Drawings + 1);
+            f.Tick(0, 0, 0, 0.016);
+            if (f.Version != version) f.Labels(labels, s => s, 1);
+            version = f.Version;
+            return labels.Any(l => l.Sign == PadSign.Confirm);
+        }
+        f.Labels(labels, s => s, 1);
+        Assert.That(labels.Any(l => l.Sign == PadSign.Confirm));
+        Assert.That(Confirm(true), Is.False, "the window waits for an answer");
+        Assert.That(Confirm(false), Is.True, "the answer is there");
+        int now = f.Version;
+        w.Drawings++;
+        f.Tick(0, 0, 0, 0.016);
+        Assert.That(f.Version, Is.EqualTo(now), "a drawing that changes no word leaves the labels");
     }
 
     [Test]

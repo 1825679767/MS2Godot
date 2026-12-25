@@ -35,6 +35,9 @@ public interface IPadWindow
     /// <summary>The window comes in front of the others.</summary>
     void BringForward();
 
+    /// <summary>Goes up when the window is drawn anew: what the buttons do on the focused place may be another thing then (a button that
+    /// waited for the server's answer works again).</summary>
+    int Drawings => 0;
     /// <summary>What the confirm button does on a place, in a word; null: nothing.</summary>
     string WordFor(in PadPart place);
     /// <summary>The confirm button: what a click does there, or for an item what its main click does.</summary>

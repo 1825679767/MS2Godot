@@ -32,8 +32,12 @@ static class PadHand
     }
 
     /// <summary>Leads the cursor to a pixel of the window and presses there; false when it does not get there.</summary>
-    public static async Task<bool> Click(Node check, Vector2 at)
+    /// <param name="half">Half the size of what is pressed, where that can be smaller than the cursor's usual miss: a press beside a
+    /// thin row would be one on the row next to it.</param>
+    public static async Task<bool> Click(Node check, Vector2 at, Vector2? half = null)
     {
+        var usual = Vector2.One * 9 * Scale(check);
+        var reach = half is { } h ? usual.Min(h * 0.7f) : usual;
         // on a busy computer the display tells of the last steps some frames late and a slow frame makes a long step: only a cursor that
         // rests at its place counts, and one that went past it takes single steps with a rest after each
         bool there = false, single = false;
@@ -42,8 +46,8 @@ static class PadHand
             var way = at - Cursor;
             bool near = Close(way);
             Send(JoyButton.LeftShoulder, !near && way.Length() < 90 * Scale(check));
-            Lean(JoyAxis.LeftX, near ? 0 : Push(way.X));
-            Lean(JoyAxis.LeftY, near ? 0 : Push(way.Y));
+            Lean(JoyAxis.LeftX, near ? 0 : Push(way.X, reach.X));
+            Lean(JoyAxis.LeftY, near ? 0 : Push(way.Y, reach.Y));
             await Frames(check, 1);
             if (!near && !single) continue;
             Lean(JoyAxis.LeftX, 0);
@@ -58,9 +62,8 @@ static class PadHand
         Send(JoyButton.LeftStick, false); await Frames(check, 3);
         return true;
 
-        float Near() => 9 * Scale(check);
-        bool Close(Vector2 way) => Mathf.Abs(way.X) < Near() && Mathf.Abs(way.Y) < Near();
-        float Push(float way) => Mathf.Abs(way) < Near() ? 0 : Mathf.Sign(way) * Mathf.Clamp(Mathf.Abs(way) / 300f, 0.3f, 1f);
+        bool Close(Vector2 way) => Mathf.Abs(way.X) < reach.X && Mathf.Abs(way.Y) < reach.Y;
+        float Push(float way, float near) => Mathf.Abs(way) < near ? 0 : Mathf.Sign(way) * Mathf.Clamp(Mathf.Abs(way) / 300f, 0.3f, 1f);
     }
 
     static async Task Frames(Node check, int n) { for (int i = 0; i < n; i++) await check.ToSignal(check.GetTree(), SceneTree.SignalName.ProcessFrame); }

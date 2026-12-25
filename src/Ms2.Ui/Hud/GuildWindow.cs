@@ -57,7 +57,7 @@ public struct GuildPart
 /// (<see cref="GuildWindowState"/> holds what they show). It has no engine reference: the canvas reads it, <see cref="GuildWindowHost"/>
 /// feeds it. The numbers are the places of the player's file (symbol guild_dialog and those of its pages).
 /// </summary>
-public sealed class GuildWindow : GuildWindowState, IDrawnWindow
+public sealed partial class GuildWindow : GuildWindowState, IDrawnWindow
 {
     public const double Width = 780, Height = 717, BarHeight = 55;
     /// <summary>Where the pages have their corner.</summary>
@@ -225,9 +225,10 @@ public sealed class GuildWindow : GuildWindowState, IDrawnWindow
         if (Menu != GuildMenu.None) LayMenu();
     }
 
+    Rows rowsLaid;      // the page's list as it was laid out last: a page of text measures it anew each time it is asked
     void PlaceBars()
     {
-        var l = ListNow;
+        var l = rowsLaid = ListNow;
         ListBar = l.BarHeight > 0;
         List.Unit = l.Text ? TextStep : 1;
         List.Place(l.BarX, l.BarY, BarWidth, Arrow, Math.Max(0, l.BarHeight - 2 * Arrow));

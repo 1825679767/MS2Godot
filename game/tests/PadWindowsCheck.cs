@@ -19,7 +19,7 @@ using Ms2Godot.Ui;
 namespace Ms2Godot.Tests;
 
 /// <summary>
-/// Display check (res://tests/pad_windows.tscn; args after `--`: --size WxH, --shot-dir DIR, --pad-shot-model NAME, --text PERCENT, --part 1..4): the windows drawn
+/// Display check (res://tests/pad_windows.tscn; args after `--`: --size WxH, --shot-dir DIR, --pad-shot-model NAME, --text PERCENT, --part 1..9): the windows drawn
 /// by the engine, opened, used and closed with a pad alone in a HudScene without a session. After the setup only
 /// InputEventJoypadButton and InputEventJoypadMotion are sent, but for the one mouse move that has to hide the mark. Each window leaves
 /// shots, and the mark, the labels and the list are measured: whole and on the screen at every place. Quits with 0 when every step holds.
@@ -224,9 +224,9 @@ public partial class PadWindowsDriver : Node
             if (Field<Task>(task) is { } art) await art;
         }
         FillBag();
-        // the parts stand alone, so four of them may run beside each other
+        // the parts stand alone, so some of them may run beside each other
         var parts = new Func<Task>[] { async () => { await Bag(); await Shop(); }, async () => { await Character(); await Box(); await Mouse(); await Skills(); },
-            async () => { await Quests(); await Map(); await Options(); }, async () => { await Bank(); await Mail(); await Friends(); } };
+            async () => { await Quests(); await Map(); await Options(); }, async () => { await Bank(); await Mail(); await Friends(); }, Trade, Market, Guild, Enchant, Party };
         int only = int.Parse(PadWindowsCheck.Arg("--part") ?? "0");
         if (only > 1)
         {
@@ -379,6 +379,36 @@ public partial class PadWindowsDriver : Node
         await Closed("the friends window");
     }
 
+    /// <summary>A page of the original's opened from the bag (the enchant button's choice, which needs a session): the mark and the tooltip are
+    /// gone while it is open and back at the same slot after it, but not when another window has the mark by then.</summary>
+    async Task Beside()
+    {
+        var at = Focus.At;
+        bool open = true;
+        hud.PadFocusAside(() => open);
+        await Seconds(0.5);
+        Check(Focus.Window == null && View is not { Visible: true }, "a page over the bag has no mark beside it: " + Where);
+        await Press(Down);
+        Check(await Until(In<SkillWindowHost>), "another window opened over them has the focus: " + Where);
+        await Seconds(0.8);
+        await Press(East);
+        await Seconds(1);
+        Check(Focus.Window == null && View is not { Visible: true }, "closed, it leaves none in the bag under the page: " + Where);
+        open = false;
+        await Seconds(0.5);
+        Check(In<BagWindowHost>() && Focus.At.Is(at.Kind, at.Index), $"the page closed, the mark is back at {at.Kind}.{at.Index}: {Where}");
+        open = true;
+        hud.PadFocusAside(() => open);
+        await Press(JoyButton.RightStick);
+        Check(In<BagWindowHost>(), "the player can have it back before that: " + Where);
+        await Press(Right);
+        var moved = Focus.At;
+        open = false;
+        await Seconds(0.3);
+        Check(In<BagWindowHost>() && Focus.At.Is(moved.Kind, moved.Index), "and it stays where the player went: " + Where);
+        await Press(Left);
+    }
+
     async Task Bag()
     {
         await Press(Right);
@@ -395,6 +425,7 @@ public partial class PadWindowsDriver : Node
         await Shot("bag-list");
         await Press(East);
         Check(!Focus.Menu.Open && In<BagWindowHost>(), "cancel closes the list only: " + Where);
+        await Beside();
         await Press(West, Down, Right);
         Check(Focus.Lifted != null, "an item is carried");
         await Shot("bag-carried");

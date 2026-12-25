@@ -17,7 +17,7 @@ public enum GuildHouseDirty { None, Page = 1, Picture = 2, Rows = 4, Look = 8, A
 /// The window where a guild's house is chosen, drawn without its movie in the original's layout (symbol GuildHouseUpgrade_dialog): what
 /// stands where and what the mouse does. <see cref="GuildHouseModel"/> holds what it shows. It has no engine reference.
 /// </summary>
-public sealed class GuildHouseWindow : IDrawnWindow
+public sealed partial class GuildHouseWindow : IDrawnWindow
 {
     public const double Width = 764, Height = 610, BarHeight = 44;
     public const double LevelWidth = 72, ThemeStep = 100, RowStep = 25;
@@ -172,14 +172,19 @@ public sealed class GuildHouseWindow : IDrawnWindow
         var from = Pressed;
         LetGo();
         MouseMove(x, y);
-        if (from.Part == GuildHousePart.None || Hover != from) return;
+        // a press is for the house it began on
+        if (from.Part == GuildHousePart.None || Hover != from || For(from.Part) != pressedFor) return;
+        Click(from);
+    }
+
+    void Click(GuildHouseHit from)
+    {
         switch (from.Part)
         {
             case GuildHousePart.Close: CloseAsked?.Invoke(); break;
             case GuildHousePart.Level: Model.PickLevel(from.Index); break;
             case GuildHousePart.Theme: Model.PickTheme(from.Index); break;
-            // a press is for the house it began on
-            case GuildHousePart.Buy when For(from.Part) == pressedFor: Model.PickBuy(); break;
+            case GuildHousePart.Buy: Model.PickBuy(); break;
         }
     }
 

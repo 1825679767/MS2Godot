@@ -8,7 +8,7 @@ namespace Ms2.Ui.Hud;
 /// reaches <see cref="ItemEnchantDialogController"/> as the movie's callbacks do. It has no close button and no bar: it stands and goes
 /// with the talk.
 /// </summary>
-public sealed class EnchantWindowHost : NativeWindowHost
+public sealed partial class EnchantWindowHost : NativeWindowHost
 {
     public readonly EnchantWindow Window;
     readonly ItemEnchantDialogController controller;

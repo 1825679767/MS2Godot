@@ -12,7 +12,7 @@ namespace Ms2.Ui.Tests;
 /// <summary>The guild window drawn by the engine, over its real controller: every action asks once and is sent once, a rank that may
 /// not do something cannot, and an answer that refuses or comes late leaves the window right.</summary>
 [DataFixture]
-public class GuildWindowTests
+public partial class GuildWindowTests
 {
     const int All = 4095;
 

@@ -8,7 +8,7 @@ namespace Ms2.Ui.Hud;
 /// The guild window drawn by the engine, on the stage of the dialogs (<see cref="NativeWindowHost"/>). What the window reports
 /// reaches <see cref="GuildDialogController"/> as the movie's callbacks do.
 /// </summary>
-public sealed class GuildWindowHost : NativeWindowHost
+public sealed partial class GuildWindowHost : NativeWindowHost
 {
     public const double StageWidth = 1600, StageHeight = 1200;
 

@@ -772,6 +772,10 @@ public sealed class TradeDialogController : UiController, ITradeDialog, IDragSlo
     }
 
     Item SlotItem(bool isMine, int i) => (isMine ? mine : target)[i];
+    /// <summary>The number of the item in a slot, 0 for none.</summary>
+    internal long UidIn(bool isMine, int i) => SlotItem(isMine, i)?.Uid ?? 0;
+    /// <summary>The confirm is sent without the summary: the player has turned that off, and all that is offered fits into the bag.</summary>
+    internal bool ConfirmsUnasked => !SummaryEnabled() && !NoRoom;
 
     public override IEnumerable<string> GetBagSlotBindings(string bag) =>
         bag == MyBag ? Enumerable.Range(0, SlotCount).Select(i => SlotName(true, i))

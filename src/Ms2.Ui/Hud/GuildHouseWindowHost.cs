@@ -5,7 +5,7 @@ namespace Ms2.Ui.Hud;
 
 /// <summary>The window for the guild's house drawn by the engine (<see cref="NativeWindowHost"/>), over
 /// <see cref="GuildHouseUpgradeDialogController"/>.</summary>
-public sealed class GuildHouseWindowHost : NativeWindowHost
+public sealed partial class GuildHouseWindowHost : NativeWindowHost
 {
     public readonly GuildHouseWindow Window;
     readonly GuildHouseUpgradeDialogController controller;

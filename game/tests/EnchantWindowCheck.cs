@@ -154,7 +154,7 @@ public partial class EnchantWindowDriver : Node
         Check(Movie.IsVisibleInTree(), "the new one is there");
     }
 
-    static int FirstTagged(Ms2.Ui.GameTables tables, string tag) =>
+    internal static int FirstTagged(Ms2.Ui.GameTables tables, string tag) =>
         Enumerable.Range(40100000, 100000).FirstOrDefault(id => tables.Items.Get(id)?.StringTag == tag && !string.IsNullOrEmpty(tables.ItemName(id)));
 
     /// <summary>The server's answer to the chosen item: <paramref name="stack"/> counts to charge, <paramref name="copies"/> catalysts of the item.</summary>
