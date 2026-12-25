@@ -202,19 +202,19 @@ public partial class MailWindowDriver
         int page = Window.PageNumber;
         Call("OpenMailSend", new object[] { null });
         await Seconds(0.5);
-        Send.TypeAgain("Momo", "Hello", "Some words");
+        Send.TypeAgain(new("Momo", "Hello", "Some words"));
         Settings.OriginalInventory = true;
         Call("ShowNativeParts");       // what the option's row does
         await Seconds(1);
         Check(Mail.Native == null && Send.Native == null, "the option brings the original windows at once");
-        Check(Mail.Shown == (0, page - 1, open), $"the original window shows {Mail.Shown}");
-        Check(Send.Typed == ("Momo", "Hello", "Some words"), $"the original window has the words: {Send.Typed}");
+        Check(Mail.Shown.Is(0, page - 1, open), "the original window shows the same letter");
+        Check(Send.Typed is { Receiver: "Momo", Title: "Hello", Content: "Some words" }, $"the original window has the words: {Send.Typed}");
         await Shot("switched-classic");
         Settings.OriginalInventory = false;
         Call("ShowNativeParts");
         await Seconds(1);
         Check(Mail.Native != null && Send.Native != null && Window.OpenId == open && Window.PageNumber == page, "and back");
-        Check(Send.Typed == ("Momo", "Hello", "Some words"), $"the drawn window has the words: {Send.Typed}");
+        Check(Send.Typed is { Receiver: "Momo", Title: "Hello", Content: "Some words" }, $"the drawn window has the words: {Send.Typed}");
         await Shot("switched-back");
         Send.Close();
         await Seconds(0.6);

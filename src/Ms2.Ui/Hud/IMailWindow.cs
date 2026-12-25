@@ -1,4 +1,5 @@
 using Ms2.Avm2;
+using Ms2.Avm2.Flash;
 
 namespace Ms2.Ui.Hud;
 
@@ -87,9 +88,13 @@ public interface IMailSendWindow
     string Title { get; set; }
     string Content { get; set; }
     bool ReceiverFocused { get; }
+    /// <summary>The field a text is typed into.</summary>
+    AsTextField Field(MailField field);
 
     /// <summary>The texts the window opens with. Title and content are html.</summary>
     void SetTexts(string receiver, string title, string content);
+    /// <summary>Texts the player has typed before, the letter as html: nothing is told about them and no names open.</summary>
+    void Refill(string receiver, string title, string content);
     /// <summary>The receiver is refused: it is marked, to be typed anew.</summary>
     void SelectReceiver();
     /// <summary>The names that complete what is typed as the receiver.</summary>

@@ -249,13 +249,35 @@ public class MailWindowTests
         b.Pick(3);
         foreach (bool next in new[] { !phone, phone })
         {
-            var (tab, page, open) = b.C.Shown;
+            var was = b.C.Shown;
             b.Host.Unload();
             b.Open(next);
-            b.C.ShowAgain(tab, page, open);
+            b.C.ShowAgain(was);
             Assert.That((b.W.Tab, b.W.PageNumber, b.W.OpenId, b.W.Rows.Count), Is.EqualTo((0, 2, 3L, 6)));
             Assert.That(b.Take(), Is.EqualTo(Nothing));
         }
+    }
+
+    /// <summary>A request on its way and the marks go along: a second window is no way to take or delete twice.</summary>
+    [Test, GameData]
+    public void AWindowInThePlaceOfAnotherWaitsAndKeepsTheMarks()
+    {
+        var b = new Box(phone, M(101, 1, 5, read: 1, meso: 50), M(101, 2, 6, read: 1), M(101, 3, 7, read: 1));
+        b.W.PickMark(b.W.IndexOf(2));
+        b.Pick(1);
+        b.W.PickAct();
+        Assert.That(b.Take(), Has.Length.EqualTo(1));
+        b.Ms += 1000;
+        var was = b.C.Shown;
+        b.Host.Unload();
+        b.Open(!phone);
+        b.C.ShowAgain(was);
+        Assert.That((b.W.Waiting, b.W.ActEnabled), Is.EqualTo((true, false)));
+        Assert.That(b.W.Rows.Where(r => r.Checked).Select(r => r.Id), Is.EqualTo(new[] { 2L }));
+        b.W.PickAct();
+        Assert.That(b.Take(), Is.EqualTo(Nothing));
+        b.Ms += MailListController.AnswerMs - 1000; b.C.Process();
+        Assert.That(b.W.Waiting, Is.False, "the wait is as long as it was");
     }
 
     /// <summary>A question that was open while another request went out sends no second one.</summary>
@@ -308,13 +330,14 @@ public class MailWindowTests
         public readonly List<MailSendRequest> Sent = new();
         public readonly List<string> Notices = new();
         public long Ms;
-        public readonly NativeWindowHost Native;
-        public readonly PhoneMailSendWindow Finger;
+        public NativeWindowHost Native;
+        public PhoneMailSendWindow Finger;
+        public UiHost Host;
+        readonly GameTables tables = GameTables.Shared(TestData.Packs(DataSets.Dir()), "en");
         public MailSendState W => (MailSendState)C.Native;
 
         public Page(bool phone, MailInfo reply = null)
         {
-            var tables = GameTables.Shared(TestData.Packs(DataSets.Dir()), "en");
             C = new MailSendDialogController
             {
                 Send = p => Sent.Add((MailSendRequest)p), DateText = t => "D" + t, Milliseconds = () => Ms, Names = () => new[] { "Ann", "Anna", "Bob" },
@@ -322,12 +345,30 @@ public class MailWindowTests
             };
             C.NoticeText += Notices.Add;
             C.SetReplyMail(reply);
+            Open(phone);
+        }
+
+        public void Open(bool phone)
+        {
+            C.Native = null;
+            Finger = null;
             if (phone) Native = new PhoneMailSendHost(C, Finger = new PhoneMailSendWindow(Kit(PhoneMailSendWindow.LayoutWidth))); else Native = new MailSendWindowHost(C);
             (Native.Player.StageW, Native.Player.StageH) = (1920, 1080);
-            var host = new UiHost(Native.Player, C, new UiModel(tables) { HasLocalPlayer = true });
-            Assert.That(host.Load(), Is.True);
+            Host = new UiHost(Native.Player, C, new UiModel(tables) { HasLocalPlayer = true });
+            Assert.That(Host.Load(), Is.True);
             Native.Player.Tick();
         }
+
+        /// <summary>What "Original windows" and another screen do.</summary>
+        public void Replace(bool phone)
+        {
+            var was = C.Typed;
+            Host.Unload();
+            Open(phone);
+            C.TypeAgain(was);
+        }
+
+        public uint?[] Colors() { var f = W.Field(MailField.Content); return Enumerable.Range(0, f.text.Length).Select(f.ColorOf).ToArray(); }
         public void Fill(string receiver, string title, string content) => (W.Receiver, W.Title, W.Content) = (receiver, title, content);
     }
 
@@ -395,6 +436,53 @@ public class MailWindowTests
         var lines = p.Finger.Lines(PhoneKit.White);
         Assert.That(lines[0], Is.Empty, "the answer goes over the quote");
         Assert.That(lines.Skip(1).SelectMany(l => l).Select(r => r.Color), Is.Not.Empty.And.All.EqualTo(0x808080u));
+    }
+
+    [Test, GameData]
+    public void AnotherWindowHasTheDraftWithItsColoursAndTheCaret()
+    {
+        var p = new Page(phone, new MailInfo { Kind = 1, Id = 7, Sender = "Ann", Title = "Hi", Content = "a < b & c\nwords", SentTime = 5 });
+        p.W.Focus(MailField.Content, false);
+        p.W.Field(MailField.Content).setSelection(4, 2);
+        var (text, colors) = (p.W.Content, p.Colors());
+        Assert.That(colors, Has.Some.EqualTo(0x808080u).Or.Some.EqualTo(0xff808080u));
+        foreach (bool next in new[] { !phone, phone })
+        {
+            p.Replace(next);
+            Assert.That(p.W.Content, Is.EqualTo(text));
+            Assert.That(p.Colors(), Is.EqualTo(colors));
+            var f = p.W.Field(MailField.Content);
+            Assert.That((p.W.Focused, f.selectionBeginIndex, f.selectionEndIndex, f.caretIndex), Is.EqualTo((MailField.Content, 2, 4, 2)));
+        }
+    }
+
+    [Test, GameData]
+    public void AnotherWindowWaitsForTheSameLetter()
+    {
+        var p = new Page(phone);
+        p.Fill("Ann", "Hi", "Body");
+        p.W.PickSend();
+        p.Replace(!phone);
+        Assert.That(p.W.Waiting, Is.True);
+        p.W.PickSend(); p.C.OnSend();
+        Assert.That(p.Sent, Has.Count.EqualTo(1));
+        p.C.OnMailError(0x10);
+        Assert.That(p.W.Waiting, Is.True, "a letter that cannot be taken from says nothing about the one that is sent");
+        p.C.OnMailError(0x18);
+        Assert.That(p.W.Waiting, Is.False);
+    }
+
+    /// <summary>What was typed before is not typed again: no names open over it and the full letter is not told once more.</summary>
+    [Test, GameData]
+    public void AnotherWindowOpensNoNamesAndTellsNothing()
+    {
+        var p = new Page(phone);
+        p.Fill("an", "Hi", new string('x', 3000));
+        p.C.UpdateCandidates();
+        Assert.That(p.W.NamesOpen, Is.True);
+        p.Notices.Clear();
+        p.Replace(!phone);
+        Assert.That((p.W.NamesOpen, p.Notices.Count, p.W.Receiver), Is.EqualTo((false, 0, "an")));
     }
 
     /// <summary>Escape reaches the window before the key does: no names again for it.</summary>

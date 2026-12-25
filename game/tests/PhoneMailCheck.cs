@@ -418,7 +418,7 @@ public partial class PhoneMailDriver : Node
         var edges = TouchDisplay.TestSafe;
         TouchDisplay.TestSafe = edges + new Vector4(edges.X > 0 ? 12 : 48, 0, 0, 0);
         await Seconds(1.2);
-        Check(Page != null && Page != open && Send.Typed.Item1 == typed.Item1 && Send.Typed.Item2 == typed.Item2, "other safe edges keep what was written");
+        Check(Page != null && Page != open && Send.Typed.Receiver == typed.Receiver && Send.Typed.Title == typed.Title, "other safe edges keep what was written");
         TouchDisplay.TestSafe = edges;
         await Seconds(1.2);
         await Tap(Page, Page.Bar, "close");

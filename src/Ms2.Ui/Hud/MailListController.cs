@@ -144,18 +144,36 @@ public sealed class MailListController : UiController
         SendListRequest();
     }
 
-    /// <summary>What the open window shows: the tab, the page and the letter.</summary>
-    public (int Tab, int Page, long Open) Shown => (SelectedTab(), page, OpenMailId());
+    /// <summary>What a window that takes the place of the open one needs: what is shown and marked, and the request that is out.</summary>
+    public sealed class View
+    {
+        internal int Tab, Page;
+        internal long Open, AskedAt;
+        internal long[] Checked;
+        internal Func<bool> Unanswered;
+        public bool Is(int tab, int page, long open) => (Tab, Page, Open) == (tab, page, open);
+    }
 
-    /// <summary>Puts a window that took the place of another one on what that one showed.</summary>
-    public void ShowAgain(int tab, int page, long open)
+    /// <summary>What the open window shows. To be read before it goes.</summary>
+    public View Shown => new()
+    {
+        Tab = SelectedTab(), Page = page, Open = OpenMailId(), Checked = checkedMails.Where(static c => c.Value).Select(static c => c.Key).ToArray(),
+        Unanswered = unanswered, AskedAt = askedAt,
+    };
+
+    /// <summary>Puts a window that took the place of another one on what that one showed. A request that is out stays the only one.</summary>
+    public void ShowAgain(View was)
     {
         if (Host?.Entity == null) return;
-        if (Native != null) Native.SetTab(tab); else if (Child("m_tab") is { } bar) Host.Set(bar, "selectedIndex", tab);
-        this.page = IsPageValid(page) ? page : 0;
+        if (Native != null) Native.SetTab(was.Tab); else if (Child("m_tab") is { } bar) Host.Set(bar, "selectedIndex", was.Tab);
+        page = IsPageValid(was.Page) ? was.Page : 0;
+        checkedMails.Clear();       // the movie's tab told itself above, which drops the marks
+        foreach (long id in was.Checked) checkedMails[id] = true;
         UpdatePageText();
-        SetMailInfo(open);
-        RefreshMailList(open);      // the movie takes the open letter from the chosen row, and has none yet
+        SetMailInfo(was.Open);
+        RefreshMailList(was.Open);  // the movie takes the open letter from the chosen row, and has none yet
+        (unanswered, askedAt) = (was.Unanswered, was.AskedAt);
+        Native?.SetWaiting(Waits);
     }
 
     /// <summary>vfunc_67 (@0x1419e36b0): the attachment slots dropped, UIDialog's close, then no refresh due.</summary>

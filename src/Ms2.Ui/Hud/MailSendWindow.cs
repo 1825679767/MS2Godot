@@ -42,6 +42,7 @@ public abstract class MailSendState : IMailSendWindow
     public Action<MailField, bool> Focus = static (_, _) => { };
     /// <summary>Puts html into a field, as its plain text.</summary>
     public Action<MailField, string> WriteHtml = static (_, _) => { };
+    public Func<MailField, Ms2.Avm2.Flash.AsTextField> FieldOf = static _ => null;
     public Action FrontAsked;
 
     Ms2.Avm2.AsObject IMailSendWindow.Open(UiHost host) => Opening(host);
@@ -74,6 +75,23 @@ public abstract class MailSendState : IMailSendWindow
         Focus(MailField.Receiver, false);
     }
 
+    public Ms2.Avm2.Flash.AsTextField Field(MailField field) => FieldOf(field);
+
+    bool refills;
+    public void Refill(string receiver, string title, string content)
+    {
+        refills = true;
+        try
+        {
+            Write(MailField.Receiver, receiver);
+            Write(MailField.Title, title);
+            WriteHtml(MailField.Content, content);
+            Typed(MailField.Content);
+        }
+        finally { refills = false; }
+        CloseNames();
+    }
+
     /// <summary>A field's text is another one.</summary>
     public void Typed(MailField field)
     {
@@ -83,7 +101,7 @@ public abstract class MailSendState : IMailSendWindow
         bool full = Full;
         Length = length;
         Mark(MailSendDirty.Count | MailSendDirty.Bar);
-        if (Full && !full) Report("onLimitInput", Array.Empty<object>());
+        if (Full && !full && !refills) Report("onLimitInput", Array.Empty<object>());
     }
 
     public void FocusChanged(MailField field, bool on)
@@ -106,7 +124,7 @@ public abstract class MailSendState : IMailSendWindow
     public void SetCandidates(IReadOnlyList<string> names)
     {
         // a name that is typed whole needs no completing
-        if (names.Count == 1 && names[0] == Receiver) names = Array.Empty<string>();
+        if (refills || names.Count == 1 && names[0] == Receiver) names = Array.Empty<string>();
         if (Names.SequenceEqual(names)) return;
         (Names, Marked) = (names, -1);
         NamesChanged();

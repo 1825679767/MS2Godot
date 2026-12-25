@@ -1,4 +1,5 @@
 using Ms2.Avm2;
+using Ms2.Avm2.Flash;
 using Ms2.Net.Packets;
 using Ms2.Net.Wire;
 
@@ -123,16 +124,90 @@ public sealed class MailSendDialogController : UiController
         Host.Invoke("setData", Host.Obj(("receiver", shown), ("title", newTitle), ("content", newContent)));
     }
 
-    /// <summary>The three texts as they stand in the open window.</summary>
-    public (string Receiver, string Title, string Content) Typed => (ReceiverText(), RawTitle(), Content());
+    /// <summary>What a window that takes the place of the open one needs: the texts with the colours of the quote, the field with the keys
+    /// and what is chosen in it, and the letter that is on its way.</summary>
+    public sealed record Draft(string Receiver, string Title, string Content)
+    {
+        internal uint?[] Colors;
+        internal MailField Focused;
+        internal int Anchor, Caret;
+        internal bool Waiting;
+        internal long SentAt;
+    }
 
-    /// <summary>Writes them into a window that took the place of another one.</summary>
-    public void TypeAgain(string receiver, string title, string content)
+    /// <summary>What the open window holds. To be read before it goes.</summary>
+    public Draft Typed
+    {
+        get
+        {
+            var d = new Draft(ReceiverText(), RawTitle(), Content()) { Waiting = waiting, SentAt = sentAt };
+            if (Field(MailField.Content) is { HasColours: true } letter && letter.text == d.Content)
+            {
+                d.Colors = new uint?[d.Content.Length];
+                for (int i = 0; i < d.Colors.Length; i++) d.Colors[i] = letter.ColorOf(i);
+            }
+            for (var f = MailField.Receiver; f <= MailField.Content; f++)
+            {
+                if (Field(f) is not { } field || Host.Player.Focus != field) continue;
+                d.Caret = field.caretIndex;
+                (d.Focused, d.Anchor) = (f, d.Caret == field.selectionBeginIndex ? field.selectionEndIndex : field.selectionBeginIndex);
+            }
+            return d;
+        }
+    }
+
+    /// <summary>Puts it into a window that took the place of another one. A letter that is on its way stays the only one.</summary>
+    public void TypeAgain(Draft was)
     {
         if (Host?.Entity == null) return;
-        if (Native != null) { (Native.Receiver, Native.Title, Native.Content) = (receiver, title, content); return; }
-        foreach (var (name, text) in new[] { ("m_receiver", receiver), ("m_title", title), ("m_content", content) })
-            if (Host.Child(name) is { } field) Host.Set(field, "text", text);
+        if (Native != null) Native.Refill(was.Receiver, was.Title, Html(was));
+        else
+        {
+            if (Host.Child("m_receiver") is { } receiver) Host.Set(receiver, "text", was.Receiver);
+            if (Host.Child("m_title") is { } title) Host.Set(title, "text", was.Title);
+            if (Host.Child("m_content") is { } content) Host.Set(content, was.Colors == null ? "text" : "htmlText", was.Colors == null ? was.Content : Html(was));
+        }
+        var focused = Field(was.Focused);
+        Host.Player.SetFocus(focused, null);
+        focused?.setSelection(was.Anchor, was.Caret);
+        (waiting, sentAt) = (was.Waiting, was.SentAt);
+        Native?.SetWaiting(waiting);
+    }
+
+    AsTextField Field(MailField field)
+    {
+        if (field == MailField.None) return null;
+        if (Native != null) return Native.Field(field);
+        var child = Host.Child(field switch { MailField.Receiver => "m_receiver", MailField.Title => "m_title", _ => "m_content" });
+        return child as AsTextField ?? (child == null ? null : Host.Get(child, "textField") as AsTextField);
+    }
+
+    /// <summary>The letter as html that names the colours only: the size of its letters is the window's.</summary>
+    static string Html(Draft d)
+    {
+        var html = new System.Text.StringBuilder(d.Content.Length + 64);
+        uint? color = null;
+        for (int i = 0; i < d.Content.Length; i++)
+        {
+            var next = d.Colors?[i];
+            if (next != color)
+            {
+                if (color != null) html.Append("</font>");
+                if (next is { } c) html.Append("<font color=\"#").Append((c & 0xffffff).ToString("x6", System.Globalization.CultureInfo.InvariantCulture)).Append("\">");
+                color = next;
+            }
+            switch (d.Content[i])
+            {
+                case '\r' when i + 1 < d.Content.Length && d.Content[i + 1] == '\n': break;
+                case '\r' or '\n': html.Append("<br>"); break;
+                case '&': html.Append("&amp;"); break;
+                case '<': html.Append("&lt;"); break;
+                case '>': html.Append("&gt;"); break;
+                case var ch: html.Append(ch); break;
+            }
+        }
+        if (color != null) html.Append("</font>");
+        return html.ToString();
     }
 
     /// <summary>vfunc_65 on a dialog that is already up: the movie's setTopMostLayer.</summary>
@@ -274,13 +349,31 @@ public sealed class MailSendDialogController : UiController
         if (receiver != drawn || receiver == quotedName || Names().Contains(receiver, StringComparer.Ordinal))
             if (ShownName(receiver) is { Length: > 0 } text && text != drawn)
             {
-                if (Native != null) Native.Receiver = text; else Host.Set(Host.Child("m_receiver"), "text", text);
+                if (Native != null) TypeAgain(Typed with { Receiver = text }); else Host.Set(Host.Child("m_receiver"), "text", text);
             }
         if (quotedName == null) return;
         string content = Content(), shown = ShownName(quotedName), again = Requote(content, shown);
         quotedText = shown;
         if (again == content) return;
-        if (Native != null) Native.Content = again; else Host.Set(Host.Child("m_content"), "text", again);
+        TypeAgain(Replaced(Typed, again));
+    }
+
+    /// <summary>The draft with a letter that differs in one place: the colours and the caret stay at their words.</summary>
+    static Draft Replaced(Draft d, string content)
+    {
+        string was = d.Content;
+        int same = 0, most = Math.Min(was.Length, content.Length), by = content.Length - was.Length;
+        while (same < most && was[same] == content[same]) same++;
+        int rest = 0;
+        while (rest < most - same && was[^(rest + 1)] == content[^(rest + 1)]) rest++;
+        uint?[] colors = null;
+        if (d.Colors != null)
+        {
+            colors = new uint?[content.Length];
+            for (int i = 0; i < colors.Length; i++) colors[i] = d.Colors[Math.Clamp(i < content.Length - rest ? Math.Min(i, same) : i - by, 0, was.Length - 1)];
+        }
+        int Moved(int at) => d.Focused != MailField.Content || at <= same ? at : at >= was.Length - rest ? at + by : same;
+        return d with { Content = content, Colors = colors, Anchor = Moved(d.Anchor), Caret = Moved(d.Caret) };
     }
 
     /// <summary>OnSend (@0x1419ed1c0, uimaillistdialog.cpp:1583): the checks in the client's order, then the send. Returns the packet sent (null when refused).</summary>

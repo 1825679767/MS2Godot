@@ -136,18 +136,18 @@ public partial class HudScene
 
     void ReplaceMail()
     {
-        var (tab, page, open) = mail.Shown;
+        var was = mail.Shown;
         DropMailView();
         ShowMailView();
-        mail.ShowAgain(tab, page, open);
+        mail.ShowAgain(was);
     }
 
     void ReplaceMailSend()
     {
-        var (receiver, title, content) = mailSend.Typed;
+        var was = mailSend.Typed;
         DropMailSendView();
         ShowMailSendView();
-        mailSend.TypeAgain(receiver, title, content);
+        mailSend.TypeAgain(was);
     }
 
     void DropMailView()
