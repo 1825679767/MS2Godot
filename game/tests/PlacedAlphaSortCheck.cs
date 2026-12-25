@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Diagnostics;
+using System.Linq;
 using System.Threading.Tasks;
 using Godot;
 using Ms2.Formats.Model;
@@ -32,6 +33,7 @@ public partial class PlacedAlphaSortCheck : Node3D
     CubeCellMap cells;
     FieldCubes cubes;
     AlphaSort sort;
+    readonly LiftableObjects lifts = new();
     Camera3D cam;
     FlatLibrary flats;
 
@@ -70,7 +72,8 @@ public partial class PlacedAlphaSortCheck : Node3D
         AddChild(cam = new Camera3D { Compositor = Ms2Bloom.GammaOut(), Far = 20000 });
         cells = Movement.CubeGrid.From(map).Cells;
         cells.InstallObjectOf = Net.LiveSession.InstallObjectOf;
-        AddChild(cubes = new FieldCubes(fb, cells, flats, Net.LiveSession.ItemDataOf) { Sort = old ? null : sort });
+        cells.ItemDataOf = Net.LiveSession.ItemDataOf;
+        AddChild(cubes = new FieldCubes(fb, cells, flats, Net.LiveSession.ItemDataOf) { Sort = old ? null : sort, Lifts = lifts });
         if (Env("MS2_SORT_SCAN") != null) { Scan(); return; }
         if (int.TryParse(Env("MS2_SORT_FULL"), out int n)) { await Full(n); return; }
 
@@ -96,6 +99,26 @@ public partial class PlacedAlphaSortCheck : Node3D
         Look(new Vector3(-2600, 700, -900), new Vector3(-750, 150, 700));
         await Frames(3);
         Compare(keys, "seen from the other side");
+        // away from the cubes: none is keyed; back again, and with a wider view alone: each one in view is
+        Look(new Vector3(-2600, 700, -900), new Vector3(-6000, 900, -4000));
+        await Frames(3);
+        before = sort.Writes;
+        cam.Position += new Vector3(5, 0, 0);
+        await Frames(2);
+        Expect(old || sort.Writes == before + sort.Entries.Count(e => e.Composite), $"{sort.Writes - before} keys written with the cubes behind the camera");
+        cam.Position = new Vector3(-2300, 700, -900);
+        cam.LookAt(new Vector3(-750, 150, 700), Vector3.Up);
+        await Frames(3);
+        Compare(keys, "looked back at");
+        cam.Fov = 12;
+        await Frames(3);
+        cam.Position += new Vector3(60, 20, 0);
+        await Frames(3);
+        int narrow = InSight(keys);
+        cam.Fov = 75;
+        await Frames(3);
+        Expect(narrow < InSight(keys), $"{narrow} of {InSight(keys)} draws in the narrow view");
+        Compare(keys, "zoomed out at rest");
         cells.Rotate(keys[0], 90);
         cells.Rotate(keys[5], 270);
         await Frames(2);
@@ -105,6 +128,23 @@ public partial class PlacedAlphaSortCheck : Node3D
         before = sort.Writes;
         await Frames(10);
         Expect(sort.Writes == before, "nothing written while the camera and the cubes rest");
+        // a lift turned while it is lifted (hidden: its draws have no box) and shown again with the camera at rest
+        int lift = Key(-3, -5, 1);
+        string name = FunctionCubes.Key(FunctionCubes.ObjCodeOf(Net.LiveSession.ItemDataOf(ids[0]).Subtype), lift);
+        LiftableUpdate State(byte mode, int state) => new(mode, new[] { new LiftableEntry(name, mode == LiftableUpdate.ModeUpdate, 1, (byte)state, "", "", "", "", true) });
+        lifts.Apply(State(LiftableUpdate.ModeAdd, 0));
+        cells.Apply(new ResponseCubePlace(ResponseCubePlace.ModePlace, 0, 7, lift, Item: new CubeItemInfo { ItemId = ids[0], Count = 1 }, Liftable: true), _ => true);
+        lifts.Apply(State(LiftableUpdate.ModeUpdate, 1));
+        await ToSignal(GetTree().CreateTimer(0.8), SceneTreeTimer.SignalName.Timeout);
+        cells.Rotate(lift, 90);
+        await ToSignal(GetTree().CreateTimer(0.6), SceneTreeTimer.SignalName.Timeout);   // the turn done too
+        await Frames(3);
+        Expect(cubes.LiftShown(lift) == false, "the lift is lifted");
+        lifts.Apply(State(LiftableUpdate.ModeUpdate, 0));
+        await Frames(3);
+        Expect(cubes.LiftShown(lift) == true, "and put back");
+        keys.Add(lift);
+        Compare(keys, "a lift turned while away and shown again");
         cells.RemoveCube(keys[2]);
         keys.RemoveAt(2);
         await Frames(2);
@@ -115,6 +155,24 @@ public partial class PlacedAlphaSortCheck : Node3D
     }
 
     void Look(Vector3 from, Vector3 at) { cam.Position = from; cam.LookAt(at, Vector3.Up); }
+
+    /// <summary>The see-through draws of the cubes with a corner of their box in the view.</summary>
+    int InSight(List<int> keys)
+    {
+        int n = 0;
+        foreach (int key in keys)
+            foreach (var child in cubes.NodeAt(key).GetChildren())
+                if (child is MultiMeshInstance3D m && m.Layers != GlowPass.Bit && Seen(m)) n++;
+        return n;
+    }
+
+    bool Seen(MultiMeshInstance3D m)
+    {
+        var box = m.GlobalTransform * m.GetAabb();
+        if (cam.IsPositionInFrustum(box.GetCenter())) return true;
+        for (int i = 0; i < 8; i++) if (cam.IsPositionInFrustum(box.GetEndpoint(i))) return true;
+        return false;
+    }
 
     /// <summary>The drawn see-through meshes of the cubes: their depth in Godot's sort against the client's key.</summary>
     void Compare(List<int> keys, string what)
@@ -134,6 +192,7 @@ public partial class PlacedAlphaSortCheck : Node3D
                 if (child is not MultiMeshInstance3D m || m.Layers == GlowPass.Bit) continue;   // the glow follows its colour draw
                 var (mesh, local) = me.Meshes[part++];
                 if (!mesh.AlphaBlendOn || mesh.Shimmer || mesh.Bound is not { } b) continue;
+                if (!Seen(m)) continue;   // not drawn: it keeps the key it had
                 var world = node.GlobalTransform * local;
                 float client = (world * new Vector3(b[0], b[1], b[2]) - at).Dot(fwd) - world.Basis.Scale.X * b[3];
                 float drawn = at.DistanceTo((m.GlobalTransform * m.GetAabb()).GetCenter()) - m.SortingOffset;
@@ -207,8 +266,11 @@ public partial class PlacedAlphaSortCheck : Node3D
         double loadMs = t.Elapsed.TotalMilliseconds;
         Look(new Vector3(-1800, 2500, 4500), new Vector3(-1800, 0, 1800));
         await Frames(10);
+        int keyed = sort.Writes;
         double moving = double.MaxValue, still = double.MaxValue;
         long movingBytes = long.MaxValue, stillBytes = long.MaxValue;
+        // MS2_SORT_NEAR: the play camera's distance instead of the whole home in view
+        if (Env("MS2_SORT_NEAR") != null) { Look(new Vector3(-1800, 1500, 2600), new Vector3(-1800, 300, 1600)); await Frames(3); keyed = sort.Writes; }
         for (int i = 0; i < 200; i++)
         {
             cam.Position += new Vector3(1, 0, 0);
@@ -223,7 +285,7 @@ public partial class PlacedAlphaSortCheck : Node3D
             still = Math.Min(still, t.Elapsed.TotalMilliseconds);
             stillBytes = Math.Min(stillBytes, GC.GetAllocatedBytesForCurrentThread() - b);
         }
-        GD.Print($"placed alpha sort: full home, {added} cubes loaded in {loadMs:0} ms, {sort.Placed} see-through draws beside the field's {sort.Entries.Count}: "
+        GD.Print($"placed alpha sort: full home, {added} cubes loaded in {loadMs:0} ms, {sort.Placed} see-through draws beside the field's {sort.Entries.Count}, {(sort.Writes - keyed) / 200} keyed a frame: "
             + $"the sort takes {moving:0.000} ms and {movingBytes} B with the camera moving, {still:0.0000} ms and {stillBytes} B at rest");
     }
 }

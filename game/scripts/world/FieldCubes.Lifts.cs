@@ -72,7 +72,12 @@ public sealed partial class FieldCubes
         if (Lifts.Find(name)?.CubeKey is not { } key || !placed.TryGetValue(key, out var p) || p.Lift == null) return;
         p.StateGroup = active ? FieldLiftables.ActiveGroup : FieldLiftables.LiftedGroup;
         ApplyPlaced(p);
-        if (active) lifted.Stop(p.LiftId, p.Lift, true);
+        if (active)
+        {
+            lifted.Stop(p.LiftId, p.Lift, true);
+            // a hidden draw has no box, so one keyed while it was hidden takes its key anew
+            if (p.Sorted != null && Sort != null) foreach (var o in p.Sorted) Sort.Moved(o);
+        }
         else lifted.FadeEntity(p.LiftId, p.Lift, false, LiftFade);
     }
 

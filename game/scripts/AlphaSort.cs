@@ -17,6 +17,9 @@ namespace Ms2Godot;
 /// Godot's depth becomes the key. The constant camera . dir term of the client's dot product drops out of every comparison.
 /// A cube placed in a home or on a plot joins and leaves while the field runs (<see cref="Add"/>, <see cref="Remove"/>): only its
 /// own draws are keyed then, not the field's.
+/// Only a draw whose bound reaches into the view takes a new key as the camera moves, as the client's list holds only what its
+/// culling lets through; one that comes into view gets its key before that frame is drawn. A composite is always keyed (it has
+/// no bound of its own).
 /// </summary>
 public partial class AlphaSort : Node
 {
@@ -35,6 +38,8 @@ public partial class AlphaSort : Node
         /// <summary>The bound is in the node's own space, so it goes with the node when that turns: a placed cube's draw.</summary>
         internal bool OnNode;
         internal Vector3 GodotCenter, KeyPoint;
+        /// <summary>The radius around <see cref="KeyPoint"/> that holds both the client's bound and Godot's box.</summary>
+        internal float Reach;
         internal bool Ready;
         // a placed cube's draw: its place in the placed list, and whether it waits in the fresh list
         internal int At = -1;
@@ -50,7 +55,11 @@ public partial class AlphaSort : Node
     readonly Node3D space;
     Callable hook;
     Transform3D last;
+    Projection lastView;
     bool any;
+    // the view: the slope of its sides (x and y a unit ahead), the length of the sides' normals, its ends; false: all is in view
+    float slopeX, slopeY, sideX, sideY, near, far;
+    bool cull;
 
     public AlphaSort(List<Entry> entries, Node3D space)
     {
@@ -103,15 +112,20 @@ public partial class AlphaSort : Node
         var camera = GetViewport()?.GetCamera3D();
         if (camera == null || !space.IsInsideTree()) return;
         var xf = camera.GlobalTransform;
-        bool still = any && xf.IsEqualApprox(last);
+        var proj = camera.GetCameraProjection();   // a zoom or a new window size shows other draws with the camera at rest
+        bool still = any && xf.IsEqualApprox(last) && proj == lastView;
         if (still && fresh.Count == 0) return;
-        if (!still) { last = xf; any = true; }
+        if (!still)
+        {
+            last = xf; lastView = proj; any = true;
+            SetView(proj);
+        }
         var cam = last.Origin;
         var fwd = -last.Basis.Z.Normalized();
         if (!still)
         {
-            foreach (var e in Entries) Key(e, cam, fwd);
-            foreach (var e in placed) Key(e, cam, fwd);
+            KeyInView(Entries, cam, fwd);
+            KeyInView(placed, cam, fwd);
         }
         foreach (var e in fresh)
         {
@@ -121,18 +135,58 @@ public partial class AlphaSort : Node
         fresh.Clear();
     }
 
+    /// <summary>How much farther than its bound a draw counts as in view (a tenth of its reach and this much).</summary>
+    const float ViewMargin = 10f;
+
+    void SetView(Projection p)
+    {
+        // a view with parallel sides or an axis off its middle is not the play camera's: everything counts as in view
+        cull = p.W.W == 0f && p.Z.X == 0f && p.Z.Y == 0f && p.X.X > 0f && p.Y.Y > 0f;
+        if (!cull) return;
+        slopeX = 1f / p.X.X; slopeY = 1f / p.Y.Y;
+        sideX = Mathf.Sqrt(1f + slopeX * slopeX); sideY = Mathf.Sqrt(1f + slopeY * slopeY);
+        near = p.GetZNear(); far = p.GetZFar();
+    }
+
+    /// <summary>Keys the draws whose reach goes into the view. Plain numbers and no vectors: a full home has thousands of draws.</summary>
+    void KeyInView(List<Entry> list, Vector3 cam, Vector3 fwd)
+    {
+        var right = last.Basis.X.Normalized();
+        var up = last.Basis.Y.Normalized();
+        for (int i = 0, n = list.Count; i < n; i++)
+        {
+            var e = list[i];
+            if (!e.Ready) Place(e);
+            if (cull && !e.Composite)
+            {
+                float x = e.KeyPoint.X - cam.X, y = e.KeyPoint.Y - cam.Y, z = e.KeyPoint.Z - cam.Z;
+                float ahead = x * fwd.X + y * fwd.Y + z * fwd.Z, reach = e.Reach * 1.1f + ViewMargin;
+                if (ahead + reach < near || ahead - reach > far) continue;
+                float side = x * right.X + y * right.Y + z * right.Z;
+                if ((side < 0f ? -side : side) - ahead * slopeX > reach * sideX) continue;
+                side = x * up.X + y * up.Y + z * up.Z;
+                if ((side < 0f ? -side : side) - ahead * slopeY > reach * sideY) continue;
+            }
+            Key(e, cam, fwd);
+        }
+    }
+
+    void Place(Entry e)
+    {
+        // Godot measures to the centre of the instance's transformed AABB (render_forward_clustered.cpp, _fill_render_list)
+        // (the custom box when one is set: an own composite's shared box)
+        var box = e.Node.CustomAabb.Size != Vector3.Zero ? e.Node.CustomAabb : e.Node.GetAabb();
+        var at = e.Node.GlobalTransform;
+        box = at * box;
+        e.GodotCenter = box.GetCenter();
+        e.KeyPoint = e.Composite ? e.GodotCenter : (e.OnNode ? at : space.GlobalTransform) * e.Center;
+        e.Reach = Mathf.Max(e.Radius, e.KeyPoint.DistanceTo(e.GodotCenter) + box.Size.Length() * 0.5f);
+        e.Ready = true;
+    }
+
     void Key(Entry e, Vector3 cam, Vector3 fwd)
     {
-        if (!e.Ready)
-        {
-            // Godot measures to the centre of the instance's transformed AABB (render_forward_clustered.cpp, _fill_render_list)
-            // (the custom box when one is set: an own composite's shared box)
-            var box = e.Node.CustomAabb.Size != Vector3.Zero ? e.Node.CustomAabb : e.Node.GetAabb();
-            var at = e.Node.GlobalTransform;
-            e.GodotCenter = (at * box).GetCenter();
-            e.KeyPoint = e.Composite ? e.GodotCenter : (e.OnNode ? at : space.GlobalTransform) * e.Center;
-            e.Ready = true;
-        }
+        if (!e.Ready) Place(e);
         float key = (e.KeyPoint - cam).Dot(fwd) - e.Radius;
         e.Node.SortingOffset = Finite(cam.DistanceTo(e.GodotCenter) - key + e.Extra, e.Node);
         Writes++;
