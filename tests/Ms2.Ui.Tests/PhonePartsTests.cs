@@ -10,6 +10,7 @@ public class PhonePartsTests
     public sealed class Letters : IPhoneInk
     {
         public double Cap(int size) => size * 0.7;
+        public double Drop(int size) => 0;
         public (double Left, double Right) Ink(string text, int size) => text.Length == 0 ? (0, 0) : ((text.Length - text.TrimStart().Length) * size * 0.6 + size * 0.05, text.Length * size * 0.6 - size * 0.05);
         public double Shape(string icon) => icon == "none" ? 0 : 1;
     }
@@ -453,6 +454,17 @@ public class PhonePartsTests
         Assert.That((w.Holds, w.Taps), Is.EqualTo((1, 0)));
     }
 
+    /// <summary>What draws the window lets no time pass while it rests, so a press has to tell it, on a list as on a button.</summary>
+    [Test]
+    public void APressWakesAWindowAtRest()
+    {
+        var w = Open();
+        int woken = 0;
+        w.Changed += () => woken++;
+        w.MouseDown(1500, 300);
+        Assert.That((woken > 0, w.Counting), Is.EqualTo((true, true)));
+    }
+
     [Test]
     public void AMenuTakesEveryTapUntilItCloses()
     {
@@ -826,6 +838,7 @@ public class PhonePartsTests
     sealed class WholePixels : IPhoneInk
     {
         public double Cap(int size) => size * 0.7;
+        public double Drop(int size) => 0;
         public (double Left, double Right) Ink(string text, int size) => (0, Math.Floor(text.Length * size * 0.519));
         public double Shape(string icon) => 1;
     }

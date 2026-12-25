@@ -233,6 +233,12 @@ public sealed class MailBook
         MenuCount?.Invoke();
     }
 
+    /// <summary>The errors only a letter that is sent can meet, by the texts they have (0x23e the receiver, 0x24f..0x252 who may write to
+    /// whom, ...), and those only one that is taken from can: an answer to the one says nothing about the other. All others may be about
+    /// both.</summary>
+    public static bool RefusesSending(int code) => code is 1 or 0xc or 0x18 or 0x19 or >= 0x1b and <= 0x20;
+    public static bool RefusesTaking(int code) => code is 0x10 or 0x11 or >= 0x14 and <= 0x17 or 0x21;
+
     /// <summary>FUN_141275260(id, 1, 1).</summary>
     void SystemNotice(int id) => Notice?.Invoke(Texts.Common(id), 1, true);
 
