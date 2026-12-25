@@ -4083,7 +4083,7 @@ public partial class LiveSession : Node
         CubeCraft.Owner ??= cubeCraftOwner ??= new CubeCraftOwner(this);
         CubeCraft.GuideWorldBox ??= OwnGuideBox;
         if (CubeCraft.InCubeMode) FillCubeBuildContext();
-        var guideMove = OwnGuideMove();
+        var guideMove = OwnGuideMove((float)delta);
         // the own construction guide's StateFloat (statefloat.cpp:74-145): its move and rise, before the craft reads its cell
         CubeCraft.FloatStep(delta, guideMove.Input, guideMove.World);
         FaceOwnGuide();

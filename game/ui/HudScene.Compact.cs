@@ -83,8 +83,8 @@ public partial class HudScene
     /// compact pick (mypc.cpp:1682), then vfunc_102 (<see cref="RouteOwn"/>). Without bAuto the key pick takes only a key
     /// just pressed, which comes as an event here (<see cref="CastKeys"/>), so only the compact pick is polled. 0 B/frame
     /// while no tab is held.
-    /// vfunc_104's refusals (:1671-1676): cube mode holds the pick (<see cref="CubeModeHoldsPick"/>); the instrument state (0x2f)
-    /// and the character list scene are not ported. Scene 0x620000d is the character list (set on a server list result above 0,
+    /// vfunc_104's refusals (:1671-1676): cube mode and the instrument state (0x2f) hold the pick (<see cref="SkillPickHeld"/>);
+    /// the character list scene needs no test. Scene 0x620000d is the character list (set on a server list result above 0,
     /// scenestatelogin.cpp:123, and on MoveResult case 1, networkservice.cpp:901), which is charselect.tscn here, a scene with
     /// no HUD: this poll and the slot tween (<see cref="TweenPressedSlots"/>, playerInfo null) never run in it. STILL-OPEN: the idle poll runs in the idle, walk, jump and fall states
     /// (the states without their own vfunc_8 here).
@@ -100,7 +100,7 @@ public partial class HudScene
         compactShortKey ??= a => hudModel?.Keys is { HasShortKeys: true } k && k.IsShortKey(k.FindKeyByActionAndPriority(a, 0));
         var w = CompactWorld();
         compact.Update(false, true, compactActionDown, w.Jobs?.JobGroupId ?? 0, w, hudModel.Tables.SkillCompactControl);
-        if (OwnSkillStateRuns() || player == null || CubeModeHoldsPick()) return;   // mypc.cpp:1673: before the compact pick
+        if (OwnSkillStateRuns() || player == null || SkillPickHeld()) return;   // mypc.cpp:1673: before the compact pick
         if (player.State is not (Player.MoveState.Idle or Player.MoveState.Walk or Player.MoveState.Jump or Player.MoveState.Fall)) return;
         uint id = CompactPick(false, false);
         if (id == 0) { compactRefused = 0; return; }
@@ -134,7 +134,7 @@ public partial class HudScene
     CastRecord CompactPress(in SkillFollow.Window window, out bool picked)
     {
         picked = false;
-        if (CubeModeHoldsPick()) return null;                // mypc.cpp:1673: before the compact pick
+        if (SkillPickHeld()) return null;                // mypc.cpp:1673: before the compact pick
         uint id = CompactPick(false, true);
         if (id == 0) return null;
         picked = true;

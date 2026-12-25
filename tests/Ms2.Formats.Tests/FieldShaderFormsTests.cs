@@ -18,6 +18,8 @@ public class FieldShaderFormsTests
         ("fade", new[] { "BLEND", "FADE" }),
         ("fade add", new[] { "BLEND", "ADD", "FADE" }),
         ("shell", new[] { "BLEND", "SHELL" }),
+        ("dyed", new[] { "DYE" }),
+        ("blend dyed", new[] { "BLEND", "DYE" }),
     };
 
     /// <summary>Every form the path tracer compiles again with RT: the colour forms above, the faded fluid shell, the shimmer

@@ -404,7 +404,7 @@ public partial class Field : Node3D, World.ITargetCamera, World.ILocalCameraFoll
             }
         }
         finally { fb.EndPrep(); }
-        AddFieldDraws(fb, map, contents, builder, fieldName);
+        var alphaSort = AddFieldDraws(fb, map, contents, builder, fieldName);
         var regionSkills = AddFieldEffects(fb, map, fd, contents, builder, taxis, taxiField, dayNightHere, out var particlesByEntity);
         while (EffectPreloader.Step()) await Budget();
         long tBuild = sw.ElapsedMilliseconds;
@@ -424,7 +424,7 @@ public partial class Field : Node3D, World.ITargetCamera, World.ILocalCameraFoll
             AddChild(lampShadows = new LampShadows(this, lampGrid, Settings.LampShadows) { Name = "LampShadows" });
         StartDayNight();
         await Budget();
-        AddPlayerAndCubes(fb, map, flats, contents, builder, regionSkills, particlesByEntity);
+        AddPlayerAndCubes(fb, map, flats, contents, builder, regionSkills, particlesByEntity, alphaSort);
         await Budget();
         // Build animated props, actors, stand-in NPCs, mobs, and NPC presence time-sliced under the carried cover
         // (before Restore and CompactUnderCover) so the loading screen stays responsive and advances from 70% to 99%.
@@ -468,11 +468,12 @@ public partial class Field : Node3D, World.ITargetCamera, World.ILocalCameraFoll
     // all have their own place in its stack frame, and Mono on ARM64 handles only frames of limited size (docs/stack-frames.md).
 
     /// <summary>LoadField: the built draws enter the tree, with the objects that fade, move or switch them.</summary>
-    void AddFieldDraws(FieldBuilder fb, FieldMap map, World.FieldContents contents, ModelBuilder builder, string fieldName)
+    AlphaSort AddFieldDraws(FieldBuilder fb, FieldMap map, World.FieldContents contents, ModelBuilder builder, string fieldName)
     {
         var fieldWorld = fb.World;
         AddChild(fieldWorld);
-        AddChild(new AlphaSort(fb.AlphaEntries, fieldWorld));   // the client's alpha key on the field's blended draws
+        var alphaSort = new AlphaSort(fb.AlphaEntries, fieldWorld);   // the client's alpha key on the field's blended draws
+        AddChild(alphaSort);
         Fade = new World.FieldFade(fb.FadeDraws, () => player?.GlobalPosition, () => camera);   // BGTransparencyMgr
         Fade.QuickOn = static () => Settings.QuickPropFade;   // the quick fade, an option (not in the original)
         Fade.MountHeight = () => player?.Mount?.Data?.Height ?? 0f;
@@ -520,6 +521,7 @@ public partial class Field : Node3D, World.ITargetCamera, World.ILocalCameraFoll
         foreach (var (e, off) in fb.LightOffElsewhere) contents.Props.LightOff[e] = off;
         contents.Props.Traced.UnionWith(fb.TracedEntities);   // a traced lamp drawn as a prop leaves its lit parts off the bounces
         contents.Props.TracedParts = fb.TracedParts;
+        return alphaSort;
     }
 
     /// <summary>LoadField: the camera with its passes, constants and modes.</summary>
@@ -809,15 +811,16 @@ public partial class Field : Node3D, World.ITargetCamera, World.ILocalCameraFoll
     }
 
     /// <summary>LoadField: the own player, the placed cubes and the sale posts.</summary>
-    void AddPlayerAndCubes(FieldBuilder fb, FieldMap map, FlatLibrary flats, World.FieldContents contents, ModelBuilder builder, World.RegionSkills regionSkills, Dictionary<FieldEntity, Node3D> particlesByEntity)
+    void AddPlayerAndCubes(FieldBuilder fb, FieldMap map, FlatLibrary flats, World.FieldContents contents, ModelBuilder builder, World.RegionSkills regionSkills, Dictionary<FieldEntity, Node3D> particlesByEntity, AlphaSort alphaSort)
     {
         Movement.MoveProof.Effects = (packs, builder);   // the scripted run's fx step
         if (SpawnsLocalPlayer) SpawnPlayer(builder, map);
         // the placed cubes and the house area (CubeMapInformationService f98 / f2b8): own nodes and bodies, beside the static build
-        if (player?.Cubes != null) AddChild(PlacedCubes = new World.FieldCubes(fb, player.Cubes.Cells, flats, Net.LiveSession.ItemDataOf) { Props = contents.Props, Particles = particlesByEntity, Fade = Fade, OwnAccount = () => Net.LiveSession.Instance?.OwnAccountId ?? 0 });
+        if (player?.Cubes != null) AddChild(PlacedCubes = new World.FieldCubes(fb, player.Cubes.Cells, flats, Net.LiveSession.ItemDataOf) { Props = contents.Props, Particles = particlesByEntity, Fade = Fade, Sort = alphaSort, Lifts = Net.LiveSession.Instance?.Liftables, Dolls = Net.LiveSession.Instance?.FittingDolls, DollModel = item => Net.FittingDollLayer.BuildGuideDoll(builder, item), OwnAccount = () => Net.LiveSession.Instance?.OwnAccountId ?? 0 });
         if (Interacts != null)
         {
-            Interacts.PlacedNode = key => PlacedCubes?.NodeAt(key);   // the polled function cube's outline
+            Interacts.PlacedNode = key => PlacedCubes?.NodeAt(key);   // the polled function cube's outline, and a lift cube's
+            Interacts.LiftCube = name => Net.LiveSession.Instance?.Liftables.Find(name)?.CubeKey;
             if (PlacedCubes != null) PlacedCubes.NodeChanged = Interacts.RefreshPlaced;
         }
         BindRainColumns();

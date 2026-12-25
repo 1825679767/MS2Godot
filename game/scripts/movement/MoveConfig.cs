@@ -132,6 +132,4 @@ public static class MoveConfig
     /// </summary>
     public const uint NpcLayer = 1u << 4, PcLayer = 1u << 2, PcGroups = 0x399, ControllerHitIgnore = 0x10,
         DownRayGroups = SpawnGroundSnap.DownRayGroups, CheckCapsuleOverlapGroups = SpawnGroundSnap.CheckCapsuleOverlapGroups;
-    // Unk_PCMove::UpdateMoveDirection: a diagonal is kept for 50 ms after one of its keys is released
-    public const float DiagonalHold = 0.05f;
 }
