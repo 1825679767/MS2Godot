@@ -273,6 +273,7 @@ src/Ms2.Ui/Hud/MyInfoController.cs	guildName	1	masked where it is drawn: the val
 src/Ms2.Ui/Hud/MyInfoController.cs	name	-	game data
 src/Ms2.Ui/Hud/MyInfoController.cs	stat.Name	-	game data
 src/Ms2.Ui/Hud/NpcDuelHpBarController.cs	name	-	game data
+src/Ms2.Ui/Hud/OptionForm.cs	c.Name	2	not a name of a player: the name of a control of an options page
 src/Ms2.Ui/Hud/PartyController.cs	chName	-	game data
 src/Ms2.Ui/Hud/PartyController.cs	m.Leader ? 1 : 0	1	not drawn: the leader mark
 src/Ms2.Ui/Hud/PartyDpsController.cs	PlayerText.Escape(m.User.Name)	1	stays real: the line is sent to the party as chat
@@ -318,6 +319,8 @@ src/Ms2.Ui/Hud/PhoneMailWindow.cs	card.Groom + " & " + card.Bride	1	masked where
 src/Ms2.Ui/Hud/PhoneMailWindow.cs	open.Sender	1	masked where it is made: the value is the shown name
 src/Ms2.Ui/Hud/PhoneMailWindow.cs	r.Sender	1	masked where it is made: the value is the shown name
 src/Ms2.Ui/Hud/PhoneMapWindow.cs	name	-	game data
+src/Ms2.Ui/Hud/PhoneOptionWindow.cs	name	1	not a name of a player: the name of a drawn part
+src/Ms2.Ui/Hud/PhoneOptionWindow.cs	name + (n > 0 ? "." + n : "")	1	not a name of a player: the name of a drawn part
 src/Ms2.Ui/Hud/PhoneQuestWindow.cs	name	-	game data
 src/Ms2.Ui/Hud/PhotoStudioMenuDialogController.cs	name	-	game data
 src/Ms2.Ui/Hud/PlayInstrumentDialogController.cs	target	-	game data

@@ -13,7 +13,7 @@ static class OptionArt
     static Native.NativeWindowArt art;                 // kept from the first open for the next ones
     static Task<Native.NativeWindowArt> started;
     static bool broken;
-    static Task<Native.NativePictures> pages;           // the movie's layout alone, for the window that draws none of its pictures
+    static Task<Native.NativeWindowArt> pages;     // the movie's layout alone, for the window that draws none of its pictures
 
     static void For(UiAssets assets)
     {
@@ -43,18 +43,13 @@ static class OptionArt
         return art;
     }
 
-    static Task<Native.NativePictures> ReadPages(UiAssets assets) => AheadTask.Run(() =>
-    {
-        var p = new Native.NativePictures(new Native.NativeArt(assets), Native.OptionCanvas.Movie);
-        p.PlaceOf(Native.OptionCanvas.Body, "");
-        return p;
-    });
+    static Task<Native.NativeWindowArt> ReadPages(UiAssets assets) => Native.NativeWindowArt.Start(assets, Native.OptionCanvas.Movie, static p => p.PlaceOf(Native.OptionCanvas.Body, ""));
 
     /// <summary>Which controls the pages of the player's movie have.</summary>
     public static Native.NativePictures Pages(UiAssets assets)
     {
         For(assets);
-        return AheadTask.Take(pages ??= ReadPages(assets));
+        return AheadTask.Take(pages ??= ReadPages(assets)).Pictures;
     }
 
     public static void Refuse(string what)
