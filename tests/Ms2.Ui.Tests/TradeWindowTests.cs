@@ -169,6 +169,27 @@ public partial class TradeWindowTests
         Assert.That(t.W.CanConfirm, Is.False);
     }
 
+    /// <summary>With the question switched off the confirm goes out at once, except where items would find no room.</summary>
+    [Test, GameData]
+    public void AFullBagIsAskedAboutAlsoWithTheQuestionOff()
+    {
+        var t = new Table();
+        t.C.BagTakes = offered => offered.All(i => i == null);
+        t.BothLock();
+        t.Click(TradeSpot.Confirm);
+        Assert.That((t.Answers.Count, t.Take().Length), Is.EqualTo((0, 1)));
+
+        t = new Table();
+        t.C.BagTakes = offered => offered.All(i => i == null);
+        t.C.SetTradeSlotItem(false, 0, Offered(12));
+        t.BothLock();
+        t.Click(TradeSpot.Confirm);
+        Assert.That((t.Answers.Count, t.Take().Length), Is.EqualTo((1, 0)));
+        Assert.That(t.C.SummaryText(), Does.Contain(TradeSummary.NoRoomWarning));
+        t.Answers[0](true);
+        Assert.That(t.Take(), Is.EqualTo(new IOutPacket[] { TradeRequest.Confirm() }));
+    }
+
     [Test, GameData]
     public void CancelAndTheCrossLeaveTheTradeOnce([Values(TradeSpot.Cancel, TradeSpot.Close)] TradeSpot by)
     {

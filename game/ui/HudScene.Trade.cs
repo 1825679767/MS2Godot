@@ -107,6 +107,7 @@ public partial class HudScene
             OpenInventory = () => inventory != null && !inventory.IsClosed ? inventory : null,
             Language = ClientLanguageIndex,
             SummaryEnabled = () => Settings.TradeSummary,
+            BagTakes = offered => TradeBagRoom.Takes(live?.Inventory, id => live?.Items?.MaxStackOf?.Invoke(id) ?? 1u, offered),
             FeeReduceRate = () => live?.OwnAbilityRate(0x40) ?? 0,            // CEquipment::GetAbilityRate(0x40) in UpdateFee
             IsVip = () => live != null && live.Me.PremiumTime > live.ServerTime,        // PC::IsVip (pc.cpp:2209)
         };

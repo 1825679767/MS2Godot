@@ -81,6 +81,8 @@ public sealed class TradeDialogController : UiController, ITradeDialog, IDragSlo
     /// <summary>The summary box shows before the final confirm (the interface option; on by default). Off: the client's
     /// OnConfirm, SendTradeMode13 at once.</summary>
     public Func<bool> SummaryEnabled = () => true;
+    /// <summary>The own bag takes all of these items (<see cref="TradeBagRoom"/>).</summary>
+    public Func<IEnumerable<Item>, bool> BagTakes = _ => true;
     /// <summary>Shows the summary box (html text) and answers true for its Yes, false for its No or Esc; returns the box,
     /// which <see cref="DropSummaryBox"/> takes when the offer changes or the trade closes while it is up, or null when the
     /// box did not show (no message box layer, or the layer refused it).</summary>
@@ -665,7 +667,7 @@ public sealed class TradeDialogController : UiController, ITradeDialog, IDragSlo
                 }
                 return true;
             case "onconfirm":
-                if (SummaryEnabled()) AskConfirm();
+                if (SummaryEnabled() || NoRoom) AskConfirm();        // items that would be lost: asked even with the box off
                 else SendConfirm();
                 return true;
         }
@@ -684,8 +686,11 @@ public sealed class TradeDialogController : UiController, ITradeDialog, IDragSlo
         var get = TargetOffer();
         long fee = TradeFee(get.Meso, FeeReduceRate(), Model.Tables.TradeFeePercent);
         return TradeSummary.Text(MyOffer(), get, targetAtLock, fee, e => Model.Tables.ItemName(e.ItemId),
-            rank => Model.Tables.Items.TextColor(rank), IsVip() ? CommonKey("s_vip_reduce_fee") : null);
+            rank => Model.Tables.Items.TextColor(rank), IsVip() ? CommonKey("s_vip_reduce_fee") : null, NoRoom);
     }
+
+    /// <summary>The own bag does not take all that the other side offers.</summary>
+    bool NoRoom => !BagTakes(target);
 
     /// <summary>The summary box is up.</summary>
     public bool SummaryShown => summaryBox != null;
@@ -696,12 +701,14 @@ public sealed class TradeDialogController : UiController, ITradeDialog, IDragSlo
     {
         DropSummary(restoreButtons: false);
         object box = null;
+        bool fits = !NoRoom;
         box = AskSummary(SummaryText(), ok =>
         {
             if (box == null || !ReferenceEquals(summaryBox, box)) return;    // dropped or replaced: a late answer does nothing
             summaryBox = null;
             if (closing || Host?.Entity == null) return;
-            if (ok) SendConfirm();
+            if (ok && fits && NoRoom) AskAgain();       // the bag filled up while the box was open
+            else if (ok) SendConfirm();
             else RestoreConfirmButtons();
         });
         summaryBox = box;
@@ -709,6 +716,14 @@ public sealed class TradeDialogController : UiController, ITradeDialog, IDragSlo
         // onConfirm turns them off after this callback returns
         if (box == null) Host?.Player.Later(() => { if (summaryBox == null && !closing && Host?.Entity != null) RestoreConfirmButtons(); });
     }
+
+    /// <summary>The question once more, on the next tick: the answered box is still the queue's while its answer runs.</summary>
+    void AskAgain() => Host.Player.Later(() =>
+    {
+        if (summaryBox != null || closing || Host?.Entity == null) return;
+        if (MineLatched && PartnerLatched) AskConfirm();
+        else RestoreConfirmButtons();
+    });
 
     void SendConfirm()
     {
