@@ -32,8 +32,8 @@ public sealed partial class ItemTooltip
     /// <summary>
     /// FUN_1409d8d90 (astooltip.cpp:3402): equipment without a skin. An expiring, period or PC bang item, or one whose data
     /// sets exceptEnchant, shows the cannot-enchant line (0x94e). An item that CItemEnchantLimitTable::CanEnchant passes
-    /// shows "Can Be Enchanted" (0x959; CItemEnchantInfo::FUN_14058c8a0, which picks 0x95a, always returns 0), the transform
-    /// line and, with a fail stack, s_itemenchant_fail_stack_count; one it fails shows only the transform line.
+    /// shows "Can Be Enchanted" (0x959) and the transform line, or for a damaged one (<see cref="ItemOptionReader.IsDamaged"/>) only
+    /// 0x95a, and, with a fail stack, s_itemenchant_fail_stack_count; one it fails shows only the transform line, a damaged one nothing.
     /// </summary>
     void AppendEnchant(Item item, StringBuilder sb)
     {
@@ -49,14 +49,15 @@ public sealed partial class ItemTooltip
             sb.Append(Tables.Common(0x94e));
             return;
         }
+        bool damaged = ItemOptionReader.IsDamaged(item.Record, model);
         if (!Tables.ItemOptions.CanEnchant(item))
         {
-            AppendTransform(item, sb);
+            if (!damaged) AppendTransform(item, sb);
             return;
         }
         NewLine(sb);
-        sb.Append(Tables.Common(0x959));
-        AppendTransform(item, sb);
+        sb.Append(Tables.Common(damaged ? 0x95a : 0x959));
+        if (!damaged) AppendTransform(item, sb);
         int failStack = item.Record?.Enchant.FailStack ?? 0;                     // CItemEnchantInfo::GetFailStackCount
         if (failStack > 0)
         {
@@ -71,7 +72,7 @@ public sealed partial class ItemTooltip
     /// enabled, with a repack limit, shows s_item_repacking_disable when no repack is left (GetRemainingRePackingCount: the
     /// limit less the transfer max, at least 0), else s_item_repacking_limit_count with the count left and the item's
     /// rePackingItemConsumeCount. A pet uses s_item_repacking_pet_limit_count and needs feature 0x101; without it the exe
-    /// returns after the new line. FUN_140527030 (CItemEnchantInfo::FUN_14058c8a0) is always 0.
+    /// returns after the new line. FUN_140527030 (CItemEnchantInfo::FUN_14058c8a0) is 0 on Korean data.
     /// </summary>
     void AppendRepack(Item item, StringBuilder sb)
     {

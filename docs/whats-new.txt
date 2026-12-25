@@ -4,6 +4,10 @@
 # Newest version first. A version begins with its date, a second one of the same day has a number behind it: [2026-12-24.2]
 # Every note has its English line and, right below, its Korean one (letters as \uXXXX). Other languages show the English one.
 
+[2026-12-25]
+en: Global servers: in Mushking Royale the extra skill rows stay in place, found items go into a free quick slot, and only blocks can be climbed.
+ko: \uAE00\uB85C\uBC8C \uC11C\uBC84: \uBA38\uC26C\uD0B9 \uB85C\uC584\uC5D0\uC11C \uCD94\uAC00 \uC2A4\uD0AC \uC904\uC774 \uACE0\uC815\uB418\uACE0, \uC8FC\uC6B4 \uC544\uC774\uD15C\uC774 \uBE48 \uD035\uC2AC\uB86F\uC5D0 \uC790\uB3D9\uC73C\uB85C \uB4E4\uC5B4\uAC00\uBA70, \uBE14\uB85D\uB9CC \uC624\uB97C \uC218 \uC788\uC2B5\uB2C8\uB2E4.
+
 [2026-12-24.4]
 en: Small damage over time no longer flashes the whole character white. The flash now grows with the damage, and a real hit flashes as before.
 ko: \uC9C0\uC18D \uD53C\uD574\uAC00 \uC791\uC744 \uB54C\uB294 \uCE90\uB9AD\uD130 \uC804\uCCB4\uAC00 \uD558\uC597\uAC8C \uBC88\uCA4D\uC774\uC9C0 \uC54A\uC2B5\uB2C8\uB2E4. \uBC88\uCA4D\uC784\uC740 \uD53C\uD574\uB7C9\uC5D0 \uB530\uB77C \uAC15\uD574\uC9C0\uACE0, \uC2E4\uC81C \uACF5\uACA9\uC744 \uBC1B\uC73C\uBA74 \uC804\uACFC \uAC19\uC774 \uBC88\uCA4D\uC785\uB2C8\uB2E4.

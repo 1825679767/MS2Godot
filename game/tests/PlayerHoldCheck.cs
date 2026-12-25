@@ -218,6 +218,28 @@ public partial class PlayerHoldCheck : Node3D
         pc.HoldItemUse = null;
         Steps(90);
 
+        // a survival field of the global client: StateHold::vfunc_5 ends after the direction, so no fall start is kept, the camera
+        // stays and no mode 4 goes out
+        var fallStart = typeof(Player).GetField("fallStartY", BindingFlags.Instance | BindingFlags.NonPublic);
+        foreach (bool survival in new[] { false, true })
+        {
+            pc.SurvivalGround = () => survival;
+            target = new HoldTarget { Kind = HoldKind.Pc, HasNode = true, HasRidee = true, HasSeat = false };
+            pc.HoldOn(Owner, Node);
+            Steps(2);
+            int left = leaves, own = cameraOwn;
+            fallStart.SetValue(pc, float.NaN);
+            var exit = typeof(Player).GetMethod("HoldExit", BindingFlags.Instance | BindingFlags.NonPublic);
+            exit.Invoke(pc, null);
+            Expect((leaves - left, cameraOwn - own) == (survival ? (0, 0) : (1, 1)), $"end of a hold, survival field {survival}: {leaves - left} mode 4 leaves, camera back {cameraOwn - own} times");
+            Expect(float.IsNaN((float)fallStart.GetValue(pc)) == survival, $"end of a hold, survival field {survival}: the fall start is {fallStart.GetValue(pc)}");
+            Expect(shadow.Enabled, $"end of a hold, survival field {survival}: the shadow stays off");
+            target.HasNode = false;
+            Steps(1);
+            Steps(90);
+        }
+        pc.SurvivalGround = null;
+
         // the glide's start height (m_fStartZ): -150 while no entity was stood on (the plain floor has none), then the cell z of
         // the box's entity, kept off it; the skill key's exit (FUN_1417df370) falls once
         Expect(pc.GlideStartZ == -150f, $"start z before any entity: {pc.GlideStartZ}");

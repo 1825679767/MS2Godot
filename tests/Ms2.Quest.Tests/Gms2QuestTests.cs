@@ -100,7 +100,8 @@ public class Gms2QuestTests
         Assert.That(q.Id, Is.EqualTo(10001172));
         Assert.That(q.Complete.ChoiceRewards, Is.Not.Empty);
         Assert.That(q.Complete.ChoiceRewards.All(r => r.ItemId != 0), Is.True, "no empty slot");
-        Assert.That(t.Quest(71000009), Is.Not.Null, "a quest whose locale holds its feature name");
+        // LoadQuestFile (@0x14042c5b0) drops a file no environment of which has the client's locale; these write a content name there
+        foreach (int id in new[] { 71000009, 71000194 }) Assert.That(t.Quest(id), Is.Null, $"quest {id}: its locale is no region");
         Assert.That(t.Quest(90000060)?.Account ?? false, Is.True);
         // this quest has two global items and an all zero global job row: only those two with the feature on, its own lists with it off
         Assert.That(t.Quest(50001641).Complete.ChoiceRewards.Select(r => r.ItemId), Is.EqualTo(new[] { 20000024, 20000030 }));
@@ -126,5 +127,32 @@ public class Gms2QuestTests
                 .Any(e => string.IsNullOrEmpty((string)e.Attribute("locale")) && string.IsNullOrEmpty((string)e.Attribute("feature"))))
             .Select(n => int.TryParse(n[6..^4], out int id) ? id : 0).Where(id => id != 0 && t.Quest(id) is not { Type: >= 0 and <= 10 }).ToList();
         Assert.That(bad, Is.Empty, "quest files without a creatable quest: " + string.Join(",", bad.Take(5)));
+    }
+
+    /// <summary>LoadQuestFile (@0x14042c5b0): exactly the files with an environment of no locale or of the client's own, whose
+    /// feature the data turns on, are quests. The other regions' files and the ones that write a content name as the locale are not;
+    /// a file with both kinds is one.</summary>
+    [Test]
+    [GameData("gms2")]
+    public void AGms2QuestIsAFileWithAnEnvironmentForThisRegion()
+    {
+        var packs = new PackSet(DataSets.Dir());
+        var t = QuestTable.Load(packs, new[] { "en" }, "NA", _ => true);
+        List<int> missing = [], extra = [];
+        int mixed = 0, named = 0;
+        foreach (var n in packs.List("Xml").Where(n => n.StartsWith("quest/") && n.EndsWith(".xml")))
+        {
+            if (!int.TryParse(n[6..^4], out int id)) continue;
+            var environments = XDocument.Parse(Ms2.Formats.Text.PackXml.Text(packs.Read("Xml", n))).Root.Elements("environment")
+                .Select(e => (Locale: (string)e.Attribute("locale") ?? "", Feature: (string)e.Attribute("feature") ?? "")).ToList();
+            var locales = environments.Select(e => e.Locale).ToList();
+            bool ours = environments.Any(e => e.Locale is "" or "NA" && Ms2.Ui.FeatureElements.IsAvailable(packs, "", e.Feature));
+            if (ours && locales.Any(l => l is not ("" or "NA"))) mixed++;
+            if (locales.Any(l => l is not ("" or "NA" or "KR" or "CN" or "JP" or "TH" or "TW"))) named++;
+            if (ours != (t.Quest(id) != null)) (ours ? missing : extra).Add(id);
+        }
+        Assert.That((mixed > 0, named > 0), Is.EqualTo((true, true)), "the data has files of both kinds");
+        Assert.That(missing, Is.Empty, "left out: " + string.Join(",", missing.Take(8)));
+        Assert.That(extra, Is.Empty, "not for this region: " + string.Join(",", extra.Take(8)));
     }
 }
