@@ -1,7 +1,7 @@
 namespace Ms2.Formats.World;
 
 /// <summary>
-/// Our own texts of the phone pages of the npc shop and the black market, of the menu after a held finger and of the windows used with a gamepad, in the languages beside English
+/// Our own texts of the phone pages of the npc shop, the black market, the mail and the world map, of the menu after a held finger and of the windows used with a gamepad, in the languages beside English
 /// (<see cref="GameStrings.OwnFlashText"/>) and Korean (<see cref="OwnKoreanText"/>), by string folder. A language's table takes them
 /// where neither its data nor a translation file has the key.
 /// </summary>
@@ -17,6 +17,8 @@ public static class OwnPhoneText
         "pad_ok", "pad_no", "pad_close", "pad_back", "pad_restock", "pad_take", "pad_track", "pad_untrack", "pad_boss", "pad_portal", "pad_type",
         "pad_change", "pad_choose", "pad_more", "pad_move", "pad_put", "pad_tabs", "pad_categories", "pad_window", "pad_mark", "pad_unmark",
         "market_own", "market_not_taken",
+        "mail_wait", "mail_tick_first", "mail_no_ticks", "mail_first_page", "mail_last_page", "mail_no_answer", "mail_nothing_inside", "mail_offer_runs",
+        "map_show", "map_locate", "map_finds", "map_taxi", "map_air_taxi", "map_boss", "map_portal",
     };
 
     public static readonly IReadOnlyDictionary<string, IReadOnlyDictionary<string, string>> Languages = new Dictionary<string, IReadOnlyDictionary<string, string>>
@@ -30,7 +32,9 @@ public static class OwnPhoneText
             "Neue Waren: {0} T {1} Std", "Neue Waren: {0} Std {1} Min", "Neue Waren: {0} Min", "Dieser Gegenstand ist gesperrt.",
             "OK", "Nein", "Schließen", "Zurück", "Jetzt neue Waren holen?", "Herausnehmen", "Verfolgen", "Nicht mehr verfolgen", "Bossbeute", "Durch das Portal gehen", "Schreiben",
             "Ändern", "Wählen", "Mehr", "Aufnehmen", "Hier ablegen", "Reiter", "Kategorien", "Nächstes Fenster", "Markieren", "Markierung aufheben",
-            "Meine Angebote", "Dieser Gegenstand kann nicht auf dem Schwarzmarkt verkauft werden."),
+            "Meine Angebote", "Dieser Gegenstand kann nicht auf dem Schwarzmarkt verkauft werden.",
+            "Einen Moment, die letzte Anfrage ist noch nicht beantwortet.", "Hake zuerst Briefe an.", "Hier kann kein Brief angehakt werden.", "Das ist die erste Seite.", "Das ist die letzte Seite.", "Auf diesen Brief kann man nicht antworten.", "Es gibt nichts abzuholen.", "Ein Angebot kann gelöscht werden, wenn es gekauft oder abgelaufen ist.",
+            "Zeigen: {0}", "Mein Standort", "Suchergebnisse", "Taxi nehmen", "Air-Taxi ({0})", "Bossbeute", "Portal betreten"),
         ["pt"] = Rows(
             "Merets", "Mais", "Escolha um item", "Este", "Equipado",
             "Só no equipado", "Prévia", "Mostrar no chat", "Guia", "Ação principal",
@@ -40,7 +44,9 @@ public static class OwnPhoneText
             "Novos itens: {0} d {1} h", "Novos itens: {0} h {1} min", "Novos itens: {0} min", "Este item está bloqueado.",
             "OK", "Não", "Fechar", "Voltar", "Buscar novos itens agora?", "Retirar", "Acompanhar", "Parar de acompanhar", "Recompensas do chefe", "Atravessar o portal", "Escrever",
             "Alterar", "Escolher", "Mais", "Pegar", "Colocar aqui", "Abas", "Categorias", "Próxima janela", "Marcar", "Desmarcar",
-            "Meus anúncios", "Este item não pode ser vendido no Mercado Negro."),
+            "Meus anúncios", "Este item não pode ser vendido no Mercado Negro.",
+            "Um momento, o último pedido ainda não foi respondido.", "Marque cartas primeiro.", "Nenhuma carta aqui pode ser marcada.", "Esta é a primeira página.", "Esta é a última página.", "Esta carta não aceita resposta.", "Não há nada para receber.", "Uma oferta pode ser excluída depois de comprada ou encerrada.",
+            "Mostrar: {0}", "Minha posição", "Resultados da busca", "Pegar o táxi", "Táxi aéreo ({0})", "Recompensas do chefe", "Entrar no portal"),
         ["fr"] = Rows(
             "Merets", "Plus", "Choisis un objet", "Celui-ci", "Équipé",
             "Seulement sur l'objet équipé", "Aperçu", "Montrer dans le chat", "Guide", "Action principale",
@@ -50,7 +56,9 @@ public static class OwnPhoneText
             "Nouveautés : {0} j {1} h", "Nouveautés : {0} h {1} min", "Nouveautés : {0} min", "Cet objet est verrouillé.",
             "OK", "Non", "Fermer", "Retour", "Renouveler les articles maintenant ?", "Retirer", "Suivre", "Ne plus suivre", "Récompenses du boss", "Passer le portail", "Écrire",
             "Modifier", "Choisir", "Plus", "Prendre", "Poser ici", "Onglets", "Catégories", "Fenêtre suivante", "Cocher", "Décocher",
-            "Mes annonces", "Cet objet ne peut pas être vendu au marché noir."),
+            "Mes annonces", "Cet objet ne peut pas être vendu au marché noir.",
+            "Un instant, la dernière demande n'a pas encore reçu de réponse.", "Coche d'abord des lettres.", "Aucune lettre ne peut être cochée ici.", "C'est la première page.", "C'est la dernière page.", "On ne peut pas répondre à cette lettre.", "Il n'y a rien à récupérer.", "Une offre peut être supprimée une fois achetée ou terminée.",
+            "Afficher : {0}", "Ma position", "Résultats de la recherche", "Prendre le taxi", "Taxi aérien ({0})", "Récompenses du boss", "Entrer dans le portail"),
         ["es"] = Rows(
             "Merets", "Más", "Elige un objeto", "Este", "Equipado",
             "Solo en el equipado", "Vista previa", "Mostrar en el chat", "Guía", "Acción principal",
@@ -60,7 +68,9 @@ public static class OwnPhoneText
             "Novedades: {0} d {1} h", "Novedades: {0} h {1} min", "Novedades: {0} min", "Este objeto está bloqueado.",
             "OK", "No", "Cerrar", "Volver", "¿Traer artículos nuevos ahora?", "Sacar", "Seguir", "Dejar de seguir", "Recompensas del jefe", "Cruzar el portal", "Escribir",
             "Cambiar", "Elegir", "Más", "Coger", "Dejar aquí", "Pestañas", "Categorías", "Ventana siguiente", "Marcar", "Desmarcar",
-            "Mis anuncios", "Este objeto no se puede vender en el mercado negro."),
+            "Mis anuncios", "Este objeto no se puede vender en el mercado negro.",
+            "Un momento, la última petición aún no tiene respuesta.", "Marca cartas primero.", "Aquí no se puede marcar ninguna carta.", "Esta es la primera página.", "Esta es la última página.", "No se puede responder a esta carta.", "No hay nada que recoger.", "Una oferta se puede borrar cuando se ha comprado o ha terminado.",
+            "Mostrar: {0}", "Mi posición", "Resultados de la búsqueda", "Tomar el taxi", "Taxi aéreo ({0})", "Recompensas del jefe", "Entrar en el portal"),
         ["cn"] = Rows(
             "梅瑞特", "更多", "请选择道具", "此道具", "已装备",
             "仅限已装备的道具", "预览", "发送到聊天", "指南", "主要操作",
@@ -70,7 +80,9 @@ public static class OwnPhoneText
             "新商品：{0}天{1}小时后", "新商品：{0}小时{1}分钟后", "新商品：{0}分钟后", "此道具已锁定。",
             "确定", "否", "关闭", "返回", "现在刷新商品吗？", "取出", "追踪", "取消追踪", "首领奖励", "通过传送门", "输入",
             "更改", "选择", "更多", "拿起", "放在这里", "标签", "分类", "下一个窗口", "勾选", "取消勾选",
-            "我的商品", "此道具无法在黑市出售。"),
+            "我的商品", "此道具无法在黑市出售。",
+            "请稍候，上一个请求尚未得到回应。", "请先勾选邮件。", "这里没有可以勾选的邮件。", "这是第一页。", "这是最后一页。", "无法回复此邮件。", "没有可以领取的内容。", "商品购买后或到期后才能删除。",
+            "显示：{0}", "我的位置", "搜索结果", "乘坐出租车", "空中出租车（{0}）", "首领奖励", "进入传送门"),
         ["jp"] = Rows(
             "メレット", "その他", "アイテムを選んでください", "このアイテム", "装備中",
             "装備中のものだけ", "プレビュー", "チャットに表示", "ガイド", "メイン操作",
@@ -80,7 +92,9 @@ public static class OwnPhoneText
             "新商品：{0}日{1}時間後", "新商品：{0}時間{1}分後", "新商品：{0}分後", "このアイテムはロックされています。",
             "OK", "いいえ", "閉じる", "戻る", "今すぐ商品を入れ替えますか？", "取り出す", "追跡", "追跡をやめる", "ボスの報酬", "ポータルを通る", "入力",
             "変更", "選択", "その他", "持つ", "ここに置く", "タブ", "分類", "次のウィンドウ", "チェック", "チェックを外す",
-            "出品中", "このアイテムはブラックマーケットに出品できません。"),
+            "出品中", "このアイテムはブラックマーケットに出品できません。",
+            "少々お待ちください。前の要求の返事がまだです。", "先に手紙をチェックしてください。", "ここにはチェックできる手紙がありません。", "最初のページです。", "最後のページです。", "この手紙には返信できません。", "受け取るものがありません。", "広告は購入後か期限切れ後に削除できます。",
+            "表示：{0}", "現在地", "検索結果", "タクシーに乗る", "エアタクシー（{0}）", "ボスの報酬", "ポータルに入る"),
     };
 
     static Dictionary<string, string> Rows(params string[] words)

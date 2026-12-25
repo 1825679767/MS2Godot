@@ -43,8 +43,9 @@ For each key the client takes the first of:
 
 1. the folder's own string tables (`korflash.xml`, `usmsubtitletext.xml`, `stringmovie.xml`) from the data;
 2. this folder's `ms2godot.xml`; for `kr`, when its tables are in Korean, then our own Korean texts of the phone windows and the gamepad
-   (`src/Ms2.Formats/World/OwnKoreanText.cs`); for the other languages our own texts of the npc shop's phone page and of the
-   menu after a held finger and of the gamepad (`src/Ms2.Formats/World/OwnPhoneText.cs`);
+   (`src/Ms2.Formats/World/OwnKoreanText.cs`); for the other languages our own texts of the phone pages
+   of the npc shop, the black market, the mail and the world map, of the menu after a held finger and of the gamepad
+   (`src/Ms2.Formats/World/OwnPhoneText.cs`);
 3. the `kr` folder's tables (rows in Korean are skipped outside the `kr` folder), or for `kr` the `en` folder's;
 4. the built-in English text below.
 
