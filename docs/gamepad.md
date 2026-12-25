@@ -1,0 +1,30 @@
+# The gamepad in the windows
+
+Turn the gamepad on in the options (Controls > Game Pad); as in the original client it is off by default. The original uses its
+windows with the pad's mouse cursor. MS2Godot keeps that cursor and adds a second way: a mark on one place of a window, moved by the
+D-pad. The bag, the character window, shops, the bank and storages, the skill window, the quest journal, the world map and the
+question boxes have it. A window that opens while the pad is in use has the mark at once; the character still walks with the left stick.
+
+| Button (Xbox names) | In a window |
+|---|---|
+| D-pad | the next place in that direction; a list scrolls along, and at the end it goes on at the other side |
+| A | what a click or double click does: use, equip, buy, sell, choose |
+| B | puts a carried item back, closes a list, then the window |
+| X | picks an item up, and puts it down at another place |
+| Y | the list of the item, skill, quest or map: equip, enchant, put into a quick slot, lock, preview, link, drop and so on |
+| LB, RB | tabs |
+| LT, RT | categories |
+| Right stick | scrolls; on the world map it moves closer and away |
+| Right stick pressed | the next open window; after the last one the buttons belong to the field again |
+| Select | the pad's mouse cursor on and off, as in the original |
+
+The labels below the window name the buttons with the signs of your pad. A player who bound cancel to another face button cancels with
+that one here too; if it is A, then B confirms.
+
+- What costs or loses something is always asked first. Where the original has no question of its own (a cheap purchase, a sale, dropping
+  an item, new products in a shop, giving up a quest) a small list asks and stands on "No".
+- Moving the mouse, a finger on the screen or a key hides the mark. The next press on the pad only brings it back.
+- Windows that are still the original's movies, and the menu of a player on a PC, are used with the pad's mouse cursor.
+- The bag has no "split": the game has no such action for a stack.
+
+How a new window names its places: [game/ui/native/README.md](../game/ui/native/README.md), "A window and the gamepad".

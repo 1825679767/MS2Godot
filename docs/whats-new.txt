@@ -5,6 +5,8 @@
 # Every note has its English line and, right below, its Korean one (letters as \uXXXX). Other languages show the English one.
 
 [2026-12-25]
+en: Windows work with a gamepad alone: the D-pad moves a mark through the bag, character, shops, bank, skills, quests and world map, and labels name the buttons.
+ko: \uD0A4\uBCF4\uB4DC \uC5C6\uC774 \uAC8C\uC784\uD328\uB4DC\uB9CC\uC73C\uB85C \uCC3D\uC744 \uC0AC\uC6A9\uD560 \uC218 \uC788\uC2B5\uB2C8\uB2E4. \uBC29\uD5A5 \uD328\uB4DC\uB85C \uAC00\uBC29, \uCE90\uB9AD\uD130, \uC0C1\uC810, \uC740\uD589, \uC2A4\uD0AC, \uD018\uC2A4\uD2B8, \uC6D4\uB4DC\uB9F5\uC744 \uC774\uB3D9\uD558\uACE0, \uC4F8 \uC218 \uC788\uB294 \uBC84\uD2BC\uC774 \uCC3D \uC544\uB798\uC5D0 \uD45C\uC2DC\uB429\uB2C8\uB2E4.
 en: Global servers: in Mushking Royale the extra skill rows stay in place, found items go into a free quick slot, and only blocks can be climbed.
 ko: \uAE00\uB85C\uBC8C \uC11C\uBC84: \uBA38\uC26C\uD0B9 \uB85C\uC584\uC5D0\uC11C \uCD94\uAC00 \uC2A4\uD0AC \uC904\uC774 \uACE0\uC815\uB418\uACE0, \uC8FC\uC6B4 \uC544\uC774\uD15C\uC774 \uBE48 \uD035\uC2AC\uB86F\uC5D0 \uC790\uB3D9\uC73C\uB85C \uB4E4\uC5B4\uAC00\uBA70, \uBE14\uB85D\uB9CC \uC624\uB97C \uC218 \uC788\uC2B5\uB2C8\uB2E4.
 en: The world map is drawn anew. It is sharp at every size, always whole on the screen, and on phones a full page to move and zoom with the fingers.
