@@ -107,8 +107,7 @@ public sealed class MainPlayerInfoController : UiController, Skills.IBuffStrip, 
         bool seek = hideAndSeek;
         OnRiding(Pc.Riding);                            // vfunc_oa0_20(IsRiding) (:515)
         if (seek) SetHideAndSeekSlotMode(true);         // ours: the bar changed its form during the game
-        Bar.EnableRowToggles(true);
-        Bar.FoldRows(SkillMinimize, CommonMinimize);
+        ApplyRows();
         if (Model.ServerKeys is { Loaded: true } t) ShortkeyPage = t.CurrentPage + 1;   // SetShortkeyPageNumber(m_nQuickSlotPage + 1)
         Bar.SetPage(ShortkeyPage);
         prevEp = Pc.EpCur;
@@ -1479,10 +1478,48 @@ public sealed class MainPlayerInfoController : UiController, Skills.IBuffStrip, 
         return true;
     }
 
+    /// <summary>CQuestManagerCommon::IsQuestRewarded.</summary>
+    public Func<int, bool> QuestRewarded = _ => false;
+
+    /// <summary>The own player stands in a field (WorldService::GetLocalPlayer).</summary>
+    public Func<bool> InField = () => true;
+
+    /// <summary>
+    /// UIMainPlayerInfo::vfunc_2 @0x1419f09e0 (uimainplayerinfo.cpp:946), an item that came into the bag:
+    /// CKeyTable::FUN_14142f1c0 puts a job item (<see cref="Skills.QuickSlotEdit.JobItemSlot"/>) on its own slot when that is
+    /// empty, no shown slot has the item and the job's quests are rewarded, and sends it. On a survival field of the global client
+    /// only a survival item (the item file's survival mark) goes on by itself, by FUN_14142ef50: with a skill set on
+    /// (m_nLocked 1) and no shown slot with the item, the first free slot takes it, and nothing is sent.
+    /// The bag a server sends before its field comes in puts nothing on: there the client has no own player and no main bar yet
+    /// (WorldService::FUN_141bbc580 ended the old field's), so a slot the player left empty stays empty over a channel change.
+    /// </summary>
+    public void OnItemAdded(Ms2.Net.Packets.EquipItem item)
+    {
+        if (Host?.Entity == null || Model.ServerKeys is not { } t || !InField()) return;
+        bool survival = OnSurvivalField?.Invoke() == true;
+        int slot = Skills.QuickSlotEdit.JobItemSlot(item.Id);
+        if (survival ? !t.Locked : slot == -1 || !Shown(slot).IsEmpty) return;
+        var w = World();
+        if (w.ItemData(item.Id) is not { } d || survival && d.Survival == 0) return;
+        int skill = Skills.QuickSlotEdit.ItemSkillId(w, d), page = t.CurrentPage;
+        long uid = survival ? Skills.QuickSlotEdit.SlotUid(w, d, skill, item.Uid) : item.Uid;
+        if (Skills.QuickSlotEdit.HasSlotMatch(Shown, skill, item.Id, uid, Skills.QuickSlotEdit.ShownSlotCount)) return;
+        if (survival) slot = Skills.QuickSlotEdit.FirstFreeSlot(Shown);
+        else if (!Skills.QuickSlotEdit.JobItemQuestsDone(Model.Player.JobGroup, QuestRewarded)) return;
+        if (slot == -1 || !t.HasPage(page) || page != SlotFieldsPage) return;
+        var e = new Ms2.Net.Packets.QuickSlotEntry(skill, item.Id, uid);
+        t.SetEntry(page, slot, e);
+        slotFields[slot] = e;
+        fixedSlots[slot] = false;                                               // SetFixed(0)
+        PushSlot(slot);                                                         // vfunc_10
+        Model.Keys?.RebuildActionKeyMaps();
+        if (!survival) Skills.QuickSlotEdit.Add(w, Model.IsFeatureEnabled, Send, Notice, skill, item.Id, uid, page, slot);
+    }
+
     /// <summary>
     /// InvenSlot::vfunc_14 case 7 (invenslot.cpp:960), a bag item's right click in use mode 7: an item passing FUN_14053e460;
-    /// its skill (FUN_141769320); a ride item with a UGC mesh and no UGC id: box 0x2e8 and nothing more. The uid sent is 0 for a
-    /// consumable (FUN_14053d270, type 2) whose skill is not of the item count kinds (FUN_1407e9ea0), else the item's. Then
+    /// its skill (FUN_141769320); a ride item with a UGC mesh and no UGC id: box 0x2e8 and nothing more. The uid sent is
+    /// <see cref="Skills.QuickSlotEdit.SlotUid"/>. Then
     /// FUN_14092fac0 (<see cref="Skills.QuickSlotEdit.Append"/>) on the key table's page (CKeyTable::FUN_140a700b0).
     /// </summary>
     public bool AddItemFromBag(Items.Item item)
@@ -1496,8 +1533,7 @@ public sealed class MainPlayerInfoController : UiController, Skills.IBuffStrip, 
             NoticeBox(Skills.QuickSlotEdit.RideUgcNotice);
             return false;
         }
-        bool countKind = w.Tables.GetSkillData((uint)skill)?.IsItemCountKind == true;
-        long uid = d.IsConsumable && !countKind ? 0 : item.Uid;
+        long uid = Skills.QuickSlotEdit.SlotUid(w, d, skill, item.Uid);
         int page = Model.ServerKeys?.CurrentPage ?? 0;
         if (!Skills.QuickSlotEdit.Append(w, Model.IsFeatureEnabled, Send, Notice, QuickSlotsFull(), skill, item.ItemId, uid, page)) return false;
         if (!w.SkillSetActive && Model.ServerKeys is { } t) PredictMove(t, page, -1, new Ms2.Net.Packets.QuickSlotEntry(skill, item.ItemId, uid));
@@ -1761,11 +1797,37 @@ public sealed class MainPlayerInfoController : UiController, Skills.IBuffStrip, 
     /// true when the local PC's skill system has a skill set (<see cref="UiModel.SkillSets"/>), blocking quick-slot page changes.</summary>
     public Func<bool> HasSkillSet;
 
+    /// <summary>The own field is a Mushking Royale field of the global client (IsSurvivalField); null or false: the Korean rules.</summary>
+    public Func<bool> OnSurvivalField;
+    /// <summary>The rows are held by the field: the skill row open, the common row folded, no toggle.</summary>
+    public bool RowsFixed { get; private set; }
+    /// <summary>The two extra rows as they are drawn (true = folded).</summary>
+    public bool SkillRowFolded => !RowsFixed && SkillMinimize;
+    public bool CommonRowFolded => RowsFixed || CommonMinimize;
+
+    /// <summary>OnLoadComplete's rows. The global client on a survival field: expansionSlotActive(0, 1), then
+    /// enabledExpansionSlotToggle(0), and the player's own folding is kept for the next field; else (and in the Korean client)
+    /// the toggles work and the rows are as the player left them. The client's bar loads again in each field; this one stays,
+    /// so <see cref="FieldEntered"/> asks again.</summary>
+    void ApplyRows()
+    {
+        RowsFixed = OnSurvivalField?.Invoke() == true;
+        if (!RowsFixed) Bar.EnableRowToggles(true);
+        Bar.FoldRows(SkillRowFolded, CommonRowFolded);
+        if (RowsFixed) Bar.EnableRowToggles(false);
+    }
+
+    /// <summary>The own field changed: the rows go by the new field's rule.</summary>
+    public void FieldEntered()
+    {
+        if (Host?.Entity != null && (OnSurvivalField?.Invoke() == true) != RowsFixed) ApplyRows();
+    }
+
     /// <summary>One of the two extra quick slot rows was folded or unfolded. Ours: a change is written at once, the client writes the
     /// file when the bar goes.</summary>
     bool FoldRow(ref bool folded, object[] args)
     {
-        if (args.Length == 0) return true;
+        if (args.Length == 0 || RowsFixed) return true;
         bool now = Ms2.Avm2.Rt.ToBoolean(args[0]);
         if (now == folded) return true;
         folded = now;
@@ -1799,7 +1861,7 @@ public sealed class MainPlayerInfoController : UiController, Skills.IBuffStrip, 
     public override void ReloadAfterImport()
     {
         base.ReloadAfterImport();
-        Bar.FoldRows(SkillMinimize, CommonMinimize);
+        ApplyRows();
     }
 
     bool InSkillSet() => HasSkillSet != null ? HasSkillSet() : Model.SkillSets.Current != null;

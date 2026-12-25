@@ -60,6 +60,7 @@ public sealed class CursorDelegate
     bool rightDown;                 // m_rightDown
     static uint current = Hand;     // m_currentCursor, shared by the movies' delegates as the client's one delegate's
     static int owner;               // the delegate whose over or press came last (its number, so a closed movie's is not kept)
+    static int holder;              // the delegate whose part is held (TakePart); what the mouse passes meanwhile has no say
     static int made;
     readonly int id = System.Threading.Interlocked.Increment(ref made);
     AsClass dragButton, textField, dragTarget, resizeButton, talkMovie, icon, dragManager;
@@ -132,8 +133,21 @@ public sealed class CursorDelegate
     /// <summary>The window closed or left the screen under the mouse: the cursor of its part does not outlive it.</summary>
     public void WindowGone()
     {
+        if (holder == id) holder = 0;
         if (partCursor != Hand && owner == id && current == partCursor) Fire(Hand);
         partCursor = Hand;
+    }
+
+    /// <summary>A part that goes with the mouse was taken with the button down, or let go: its cursor from the first move of it on, also
+    /// beside the window, then the hand.</summary>
+    public void TakePart(bool taken)
+    {
+        if (taken == (holder == id)) return;
+        holder = taken ? id : 0;
+        owner = id;
+        partCursor = taken ? Move : Hand;
+        Fire(partCursor);
+        Label(taken ? "down" : "up");
     }
 
     /// <summary>The stage is the target where the window is not, or lies under another one.</summary>
@@ -503,6 +517,7 @@ public sealed class CursorDelegate
     /// <summary>fireCursorEvent(type): m_currentCursor, then ExternalInterface "MouseCursor" "fireCursorEvent".</summary>
     void Fire(uint type)
     {
+        if (holder != 0 && holder != id) return;
         current = type;
         UiHost.MouseCursor?.Call("fireCursorEvent", new object[] { type });
     }

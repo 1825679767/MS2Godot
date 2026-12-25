@@ -187,6 +187,8 @@ public class ItemExchangeScrollCheckTests
         bare.EnchantLevel = 3; bare.Record = new EquipItem { Id = 13100195, Rarity = 4 };
         ItemExchangeScroll.TakeTargetStatus(plain, bare, _ => throw new AssertionException("no status built without a merge option"));
         Assert.That((plain.EnchantLevel, plain.Record), Is.EqualTo((3, (EquipItem)null)));
+        ItemExchangeScroll.TakeTargetStatus(plain, bare, _ => new EquipItem { Options = ItemOptions.ForGms2() }, damaged: true);
+        Assert.That(ItemOptionReader.IsDamaged(plain.Record, new UiModel(t)), Is.True, "a damaged target's made item looks damaged too");
         var kept = new ItemOptions { MergeId = 1 };
         Assert.That(kept.CopyGroup4From(target.Record.Options), Is.True);
         Assert.That(kept.MergeId, Is.EqualTo(1), "a set merge id is kept");

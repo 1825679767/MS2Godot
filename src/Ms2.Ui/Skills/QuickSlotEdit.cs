@@ -162,6 +162,32 @@ public static class QuickSlotEdit
         return false;
     }
 
+    /// <summary>The first shown slot (in the order 4-7, 0-3, 8-24) with nothing on it, or -1.</summary>
+    public static int FirstFreeSlot(Func<int, QuickSlotEntry> shown)
+    {
+        foreach (int i in MatchOrder)
+            if (shown(i).IsEmpty) return i;
+        return -1;
+    }
+
+    /// <summary>The uid a quick slot keeps of an item put there without a chosen slot. Korean client (InvenSlot::vfunc_14 case 7,
+    /// invenslot.cpp:960): 0 for a consumable (FUN_14053d270, type 2) whose skill is not of the item count kinds (FUN_1407e9ea0),
+    /// else the item's. Global client (the same case, and UIMainPlayerInfo::vfunc_2): 0 for an item of subtype 2
+    /// (IsSubtype2ItemId @gms 0x140346a90) unless level 1 of its skill consumes the item (<see cref="SkillLevelData.UseItem"/>).</summary>
+    public static long SlotUid(SlotWorld w, Items.ItemData d, int skillId, long itemUid) =>
+        (d.IsGms2File ? d.Subtype == 2 && w.Tables?.GetSkillData((uint)skillId)?.GetLevelData(1) is not { UseItem: true }
+            : d.IsConsumable && w.Tables?.GetSkillData((uint)skillId)?.IsItemCountKind != true) ? 0 : itemUid;
+
+    /// <summary>The quests a job must have been rewarded for before its job item goes on its quick slot by itself
+    /// (CKeyTable::FUN_14142f1c0, keytable.cpp: Rune Blader 90, Soul Binder 110, Striker 100).</summary>
+    public static bool JobItemQuestsDone(int jobGroup, Func<int, bool> questRewarded) => jobGroup switch
+    {
+        90 => questRewarded(90000414) && questRewarded(90000415),
+        110 => questRewarded(90000444),
+        100 => questRewarded(90000431),
+        _ => true,
+    };
+
     /// <summary>
     /// CKeyTable::FUN_14142f470 @0x14142f470 (keytable.cpp:1976) with (page, slot): for each bag item of category 10
     /// (GetItemsInCategory, in slot order) whose job slot (<see cref="JobItemSlot"/>) is <paramref name="slot"/> and that no

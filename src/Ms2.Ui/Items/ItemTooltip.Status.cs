@@ -178,7 +178,7 @@ public sealed partial class ItemTooltip
     /// FUN_1409c9170 (:1102), "itemStatus": per option kind 0, 2, 3 and 4 the rows of its stat and special options in
     /// their map order, looked up again by option name (GetStatName / FUN_14081d380, then FindStatByName / FUN_14081d260);
     /// a kind 0 stat the data has (HasStat) is skipped. The kinds (not 4) are joined with s_tooltip_itemoption_kinds_space,
-    /// each in its kind label. Then the enchant rows (s_tooltip_itemoption_enchant, 0xbf6; FUN_14058c8a0 is taken as 0),
+    /// each in its kind label. Then the enchant rows (s_tooltip_itemoption_enchant, 0xbf6; none for a damaged item, <see cref="ItemOptionReader.IsDamaged"/>),
     /// the enchant gauge when the item can be enchanted (CItemEnchantLimitTable::CanEnchant; itemEnchantExpString /
     /// itemEnchantExpPercent) and the unlimited enchant rows (s_tooltip_itemoption_unlimited).
     /// </summary>
@@ -193,7 +193,7 @@ public sealed partial class ItemTooltip
 
         var enchant = rec?.Enchant;
         var enchantOptions = enchant?.Options ?? new Dictionary<int, int>();
-        if (enchantOptions.Count > 0)
+        if (enchantOptions.Count > 0 && !ItemOptionReader.IsDamaged(rec, model))
         {
             var rows = new StringBuilder();
             foreach (int s in AtlMapOrder(enchantOptions.Keys))

@@ -202,7 +202,8 @@ public partial class PhoneMenuDriver : Node
         // a tap beside it, a double tap, the way back
         int called = 0;
         Menu.ItemClicked += (_, _) => called++;
-        string Windows() => string.Join(" ", MovieDialog.Open.Where(d => MovieDialog.IsViewShown(d) && d != Movie).Select(d => d.Host.Controller.Movie).Order());
+        // without the guide, which waits while the menu is open and comes back with the tap
+        string Windows() => string.Join(" ", MovieDialog.Open.Where(d => MovieDialog.IsViewShown(d) && d != Movie).Select(d => d.Host.Controller.Movie).Where(m => m != "uiguideevent").Order());
         // over buttons of the game too, which open their window when the menu is not there
         foreach (var beside in new[] { At(0.99, 0.99), At(0.97, 0.95), At(0.93, 0.95) })
         {
