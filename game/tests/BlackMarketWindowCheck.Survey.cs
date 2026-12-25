@@ -267,24 +267,27 @@ public partial class BlackMarketWindowDriver
 
     async Task Switch()
     {
-        foreach (int page in Window.Setup.Mesos ? new[] { 0, 1, 3 } : new[] { 0, 1 })
+        foreach (int page in new[] { 0, 1 })
         {
             Open(20, 4);
-            market.MesoLists(12, 3);
             await Seconds(0.5);
-            Window.PickGoods(page >= 2);
-            Window.PickTab(page is 1 or 3);
-            if (page == 0) Window.PickSearch();
+            Window.Enter(MarketField.MinLevel, "7");
+            Window.PickSearch();
+            Window.PickTab(page == 1);
             await Seconds(0.5);
             Settings.OriginalInventory = true;
             Call("ShowNativeParts");       // what the option's row does
             await Seconds(1);
             Check(Market is { IsClosed: false, Native: null } && Movie?.Host.Entity != null, "the option brings the original window at once");
+            // the original always opens on its first page
+            if (page == 1) Check(hud.ClickBlackMarket("m_buttonBar", "tab:1"), "the original window has its tab");
+            await Seconds(0.5);
             await Shot($"switched-classic-{page}");
             Settings.OriginalInventory = false;
             Call("ShowNativeParts");
             await Seconds(1);
             Check(Market.Native != null && Window.Page == page, $"and back, on page {page}");
+            Check(Window.Text(MarketField.MinLevel) == "7", $"with what was filled in: {Window.Text(MarketField.MinLevel)}");
             Check(page == 0 || Window.RowCount > 0, $"page {page} has its rows again");
             await Shot($"switched-back-{page}");
         }

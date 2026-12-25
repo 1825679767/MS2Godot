@@ -11,9 +11,9 @@ namespace Ms2.Ui.Tests;
 /// once, no amount is more than the market takes, and a search asks for what the window shows.</summary>
 [NonParallelizable]
 [DataFixture]
-public class BlackMarketWindowTests
+public partial class BlackMarketWindowTests
 {
-    sealed class Rig
+    sealed partial class Rig
     {
         public readonly BlackMarketBook Book = new();
         public readonly MesoMarketBook Meso;
@@ -454,6 +454,24 @@ public class BlackMarketWindowTests
         Assert.That(r.Boxes, Is.Empty, "until the answer");
 
         static IReadOnlyList<long> Tables(Rig r) => r.Tables.MesoMarketProductUnit.Select(u => (long)u).ToList();
+    }
+
+    [Test, GameData]
+    public void AWindowInThePlaceOfAnotherKeepsWhatWasFilledIn()
+    {
+        var r = new Rig();
+        r.W.PickList(MarketList.Kind); r.W.PickRow(1);
+        r.W.PickDetails();
+        r.W.PickList(MarketList.Option0); r.W.PickRow(2);
+        r.Type(MarketField.MinLevel, "20");
+        r.Type(MarketField.Least0, "7");
+        r.Search();
+        var kept = r.W.Fill;
+        r.C.BeforeReplaced();
+        r.Open();
+        Assert.That(r.W.Text(MarketField.MinLevel), Is.Not.EqualTo("20"));
+        r.W.Fill = kept;
+        Assert.That((r.W.Text(MarketField.MinLevel), r.W.Text(MarketField.Least0), r.W.PickedIn(MarketList.Kind), r.W.PickedIn(MarketList.Option0), r.W.Details), Is.EqualTo(("20", "7", 1, 2, true)));
     }
 
     /// <summary>The words of an amount from a billion on: their unit "{3}B" has its number.</summary>
