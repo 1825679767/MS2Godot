@@ -1370,10 +1370,12 @@ public sealed partial class NpcLayer
     /// <summary>The read or bake of the npc's model has finished (the checks).</summary>
     internal bool BakeReadDone(int id) => inst.TryGetValue(id, out var i) && i.Model != null && Bakes().Done(i.Model.KfmEntry);
 
-    /// <summary>The field is left: its npc bakes' textures and meshes go (<see cref="NpcBakes.Drop"/>).</summary>
+    /// <summary>The field is left: its npc bakes' textures and meshes go (<see cref="NpcBakes.Drop"/>), and the engine poses its bodies no more.</summary>
     public void DropBakes()
     {
         bakes?.Drop(mb);
+        foreach (var i in inst.Values) i.Baked?.Rest();   // posed in the engine no more: the field's bodies are collected only some time later
+        foreach (var i in leaving) i.Baked?.Rest();
         foreach (var m in models.Values) m?.Live?.Release();
         foreach (var m in changedModels.Values) m?.Live?.Release();
     }
