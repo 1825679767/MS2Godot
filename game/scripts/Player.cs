@@ -1280,6 +1280,14 @@ public partial class Player : CharacterBody3D
         // the first frame after the cast catches the whole lift move up), and m_bMoved keeps its last value.
         // a moveType 2 / 3 skill's second vfunc_68 (:2866-2874, inputPass) runs the controller step a second time, as the client's
         bool skillCast = SkillSequencePlaying();
+        // A frame of the running hit pause (feature 0xca, :2848-2853) returns before the move the same way: the body stays where it
+        // is, also in the air, while the fall time, a timer, runs on
+        if (skillCast && SkillPauseHoldsMotion)
+        {
+            Velocity = Vector3.Zero;
+            if (fallTimerRunning) airTime += dt;
+            return;
+        }
         if (skillCast && skillMotion.NoMove) { Velocity = Vector3.Zero; return; }
         // a push after the last frame's state (Push.Tick, a controller move without a time of its own) took the body off its
         // ground and started the fall timer (:287-288): it has run for this frame by now
