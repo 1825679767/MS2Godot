@@ -33,7 +33,7 @@ public sealed class QuestWindowHost : NativeWindowHost
         Window.LinkAsked = address => Follow(controller, address);
         Window.SlotMembers = controller.SlotMembers;
         Window.Hovered = OnHover;
-        Window.Translate = Localize;
+        Window.Translate = TextOf;
         Window.ScrollSpeed = () => Host?.Model.EffectiveUiScrollSpeed ?? UiScrollOptions.DefaultStep;
         Window.WindowDrag = StartWindowDrag;
         Window.WindowDrop = StopWindowDrag;
