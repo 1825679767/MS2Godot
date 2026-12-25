@@ -616,7 +616,7 @@ public sealed class TouchHudPlaces
             p.Room = RoomBelow(at);
             at.H = MathF.Min(home.H, p.Room);
         }
-        p.Moved = at.X != home.X || at.Y != home.Y;
+        p.Moved = at.X != home.X || at.Y != home.Y || scale is > 0f and < 1f;       // one made smaller is not at home, wherever it stands
         box[(int)part] = at;
         return true;
     }

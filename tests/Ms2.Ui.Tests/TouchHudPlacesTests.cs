@@ -738,6 +738,32 @@ public class TouchHudPlacesTests
 
     static readonly Screen[] Large = Tight.Append(new("2400x1080 at 150 %", 2400, 1080, 405, 1.5f)).Append(new("2400x1080", 2400, 1080, 405, 1f)).ToArray();
 
+    /// <summary>A chat made smaller is moved wherever it stands, also on the very spot of its own place: the scene gives back the size
+    /// of a moved part only.</summary>
+    [Test]
+    public void A_smaller_chat_on_the_spot_of_its_home_is_moved([ValueSource(nameof(Large))] Screen s, [Values] bool left, [Values] bool byStick)
+    {
+        float u = s.Unit;
+        var l = new TouchLayout();
+        l.Resolve(s.W, s.H, s.Dpi, s.Size, left, s.L, 0, s.R, 0, new TouchFloor(u, byStick, s.Side, 268f, 210f), compact: true);
+        var p = new TouchHudPlaces();
+        float x = 3 * u, y = s.H - 300 * u;
+        for (int round = 0; round < 2; round++)
+        {
+            p.Clear();
+            p.Set(P.StatBar, s.W / 2 - 83.5f * u, s.H - 230.5f * u, 169.6f * u, 200 * u);
+            p.Set(P.Minimap, s.W - 268 * u, 0, 268 * u, 180 * u);
+            p.Set(P.Party, 3.3f * u, 69.3f * u, 256 * u, 224 * u);
+            p.Set(P.CastBar, s.W / 2 - 194 * u, s.H - 331 * u, 388 * u, 44 * u);
+            p.Set(P.Chat, x, y, 408 * u, 270 * u);
+            p.Resolve(l, u);
+            if (!p.HasPlace(P.Chat) || p.Scale(P.Chat) == 1f) return;
+            if (round == 1) Assert.That((p.X(P.Chat), p.Y(P.Chat)), Is.EqualTo((x, y)), "the test's chat is not on its home");
+            Assert.That(p.Moved(P.Chat));
+            (x, y) = (p.X(P.Chat), p.Y(P.Chat));
+        }
+    }
+
     /// <summary>The original's chat window beside the compact controls is clear of a field's timer and of a stance's gauge, on both
     /// hands. A large interface makes it smaller for that, one of the usual size does not; a second round changes nothing.</summary>
     [Test]

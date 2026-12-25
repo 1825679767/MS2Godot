@@ -339,7 +339,7 @@ public partial class HudScene
             foreach (var other in eventWidgets) if (other != m && IsInstanceValid(other) && !other.Released && other.Player?.HostLoader is { } same) ShiftTouchLoader(same, x, y, 1.0);
         if (part == TouchHudPart.Minimap && moves) EventFieldMinimapLoaded();      // the event field's notices stand by its left edge
         (touchMovedX[i], touchMovedY[i]) = (x, y);
-        touchMoved[i] = x != 0.0 || y != 0.0 ? m : null;
+        touchMoved[i] = x != 0.0 || y != 0.0 || scale != 1.0 ? m : null;
     }
 
     /// <summary>A side popup that opens over the phone's strip of quests stands under it while it is up, and at the other edge where a
