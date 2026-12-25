@@ -37,7 +37,7 @@ public static class RunFiles
             if (start == null)
             {
                 folder = LaunchRoute.LiveFiles(Ms2.Net.LauncherArgs.Parse(args), TestHooks.Env(Hook.LIVE_ACCOUNT),
-                    () => ServerList.Load(ProjectSettings.GlobalizePath("user://" + ServerList.DefaultFileName)));
+                    () => ServerList.Load(Settings.ServerListPath));
                 if (folder != null) EngineCalls.Print("game files: the server of the command line has its own files");
             }
             if (start != null) EngineCalls.Print("game files: started again for a server, with " + (folder == null ? "the common files" : "its own files"));

@@ -9,7 +9,7 @@ namespace Ms2Godot.Ui;
 
 /// <summary>
 /// MS2Godot's own page before the login: the saved login servers, or single player (the offline flow). The client has no such page;
-/// this one is drawn with its art over the backdrop the login screen shows next. The list is user://servers.json. What the page does
+/// this one is drawn with its art over the backdrop the login screen shows next. The list is at <see cref="Settings.ServerListPath"/>. What the page does
 /// is in <see cref="ServerBrowser"/>, how it looks in a <see cref="ServerPage"/>: a window on a desktop, a full page on a phone, and
 /// plain controls when the packs lack the art or cannot be read.
 /// Args after `--`: --launcher-shots DIR saves the empty list, a two-entry list and the add dialog, then quits.
@@ -116,7 +116,7 @@ public partial class LauncherScene : Control, ILanguageScene
         behind.SetAnchorsPreset(LayoutPreset.FullRect);
         AddChild(behind);
 
-        string path = ProjectSettings.GlobalizePath("user://" + ServerList.DefaultFileName);
+        string path = Settings.ServerListPath;
         servers = new ServerBrowser(ServerList.Load(path), path)
         {
             Streaming = () => Settings.StreamerMode, Probe = Probe,

@@ -15,6 +15,11 @@ its `Data` folder and saves it in `settings.cfg` in the game's user folder
 `nif.xml` is bundled in the `nifxml/` folder beside the executable. The environment variables `MS2_DATA` and
 `MS2_NIFXML` override them.
 
+Windows release builds read and write `servers.json` beside `MS2Godot.exe`. Keep the client in a writable folder.
+To upgrade an existing installation, copy the old `servers.json` from the game's user folder if the new folder has none.
+The editor and other platforms still use the game's user folder. Before sharing a list, check for machine-specific
+game folders and replace loopback addresses with a login server reachable by the recipients.
+
 A saved server can have its own game files, for servers of another game version: choose the folder in the server's **Game Files**
 row (Add or Edit in the server list). Connecting to it starts the client again with that folder, for this run only, and goes on to the
 login of that server; `settings.cfg` keeps the common folder. The first run with a folder prepares it like a first start, later ones do

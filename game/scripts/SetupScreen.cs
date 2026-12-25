@@ -243,7 +243,7 @@ public partial class SetupScreen : Control
         var data = Settings.DataDir;
         var nif = Settings.NifXml;
         var navDir = ProjectSettings.GlobalizePath("user://navmesh");
-        var servers = new UiCode.ServerFolders(ProjectSettings.GlobalizePath("user://" + Ms2.Ui.Launch.ServerList.DefaultFileName), Settings.CommonDataDir);
+        var servers = new UiCode.ServerFolders(Settings.ServerListPath, Settings.CommonDataDir);
         if (backdrop == null)
         {
             backdrop = new StartupBackdrop(showProgress: true);

@@ -97,7 +97,7 @@ public static class ServerAddress
 }
 
 /// <summary>
-/// The launcher's saved server list: user://servers.json (the caller gives the path, so tests use their own). A missing
+/// The launcher's saved server list (the caller gives the path, so tests use their own). A missing
 /// file is an empty list; a file that does not parse is an empty list too, never an exception. A row this version cannot use (an
 /// address of another form, a newer client's) is not shown and stays in the file as it is. Another client may write the file while
 /// this one runs: <see cref="Save"/> takes over what that one changed. The file holds no account and no password.

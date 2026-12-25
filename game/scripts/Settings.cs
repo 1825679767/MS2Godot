@@ -13,6 +13,19 @@ public static class Settings
     public const string UserConfig = "user://settings.cfg";
     public const string DownloadedNifXml = "user://nifxml/nif.xml";
 
+    /// <summary>Each Windows release carries its own server list, independent of the launcher's working directory.</summary>
+    public static string ServerListPath
+    {
+        get
+        {
+            const string file = Ms2.Ui.Launch.ServerList.DefaultFileName;
+            if (OperatingSystem.IsWindows() && !OS.HasFeature("editor")
+                && System.IO.Path.GetDirectoryName(OS.GetExecutablePath()) is { Length: > 0 } dir)
+                return System.IO.Path.Combine(dir, file);
+            return ProjectSettings.GlobalizePath("user://" + file);
+        }
+    }
+
     /// <summary>The game files this run plays with: a server's own folder (<see cref="RunFiles"/>), else the common one.</summary>
     public static string DataDir => RunFiles.Folder ?? CommonDataDir;
     /// <summary>The game files of every start and of every server without its own.</summary>
