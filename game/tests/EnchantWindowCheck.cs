@@ -17,7 +17,7 @@ using Ms2Godot.Ui;
 namespace Ms2Godot.Tests;
 
 /// <summary>
-/// Display check (res://tests/enchant_window.tscn; args after `--`: --window-ui=classic|native, --size WxH, --shot-dir DIR, --global):
+/// Display check (res://tests/enchant_window.tscn; args after `--`: --window-ui=classic|native, --size WxH, --shot-dir DIR, --global, --text PERCENT, --scale PERCENT):
 /// the enchant window of a HudScene without a session, over a book of its own whose server answers are steps. The same steps run in
 /// either window, each leaving a shot. Quits with 0 when every step holds. --steps FILE plays the steps of a text file instead.
 /// </summary>
@@ -27,11 +27,9 @@ public partial class EnchantWindowCheck : Node
     {
         var size = new Vector2I(1280, 720);
         if (Arg("--size")?.Split('x') is [var w, var h]) size = new Vector2I(int.Parse(w), int.Parse(h));
-        if (Has("--phone"))
-        {
-            (Settings.OriginalInventory, Settings.TouchWindows) = (false, Ms2.Formats.Options.TouchOptions.Mode.On);
-            Settings.TextSize = int.Parse(Arg("--text") ?? "100");
-        }
+        if (Has("--phone")) (Settings.OriginalInventory, Settings.TouchWindows) = (false, Ms2.Formats.Options.TouchOptions.Mode.On);
+        if (Arg("--text") is { } text) Settings.TextSize = int.Parse(text);
+        if (Arg("--scale") is { } scale) Settings.UiScale = int.Parse(scale);
         ScreenMode.ApplyRequest(new WindowRequest(false, false, size.X, size.Y));
         GetTree().Root.CallDeferred(Node.MethodName.AddChild, new EnchantWindowDriver { Name = "EnchantWindowDriver" });
         GetTree().CallDeferred(SceneTree.MethodName.ChangeSceneToFile, "res://ui/hud.tscn");
@@ -66,7 +64,7 @@ public partial class EnchantWindowDriver : Node
     T Field<T>(string name) where T : class => typeof(HudScene).GetField(name, Private)?.GetValue(hud) as T;
     object Call(string name, params object[] args) => typeof(HudScene).GetMethod(name, Private)!.Invoke(hud, args);
 
-    MovieDialog Movie => Field<MovieDialog>("itemEnchantMovie");
+    MovieDialog Movie => changing ? ChangeMovie : Field<MovieDialog>("itemEnchantMovie");
     ItemEnchantDialogController Window => Field<ItemEnchantDialogController>("itemEnchant");
     Ms2.Ui.GameTables Tables => Field<Ms2.Ui.UiModel>("hudModel").Tables;
 
@@ -85,6 +83,19 @@ public partial class EnchantWindowDriver : Node
     int[] Gear => gearIds ??= new[] { 150, 130, 114, 153, 115, 113, 117, 116, 155, 122, 151, 131 }.SelectMany(kind => Enumerable.Range(kind * 100000, 5000)
         .Where(id => Tables.Items.Get(id) is { } && Item.Create(Tables.Items, id, 1) is { } item && Tables.ItemOptions.InEnchantLimit(item)
             && !string.IsNullOrEmpty(Tables.ItemName(id))).Take(2)).ToArray();
+
+    async Task PrepareArt()
+    {
+        if (!Settings.OriginalInventory)
+        {
+            if (typeof(HudScene).GetField("enchantArtStarted", Private)!.GetValue(hud) is not Task started)
+            {
+                Call("PrepareEnchantArt");
+                started = typeof(HudScene).GetField("enchantArtStarted", Private)!.GetValue(hud) as Task;
+            }
+            if (started != null) await started;
+        }
+    }
 
     /// <summary>The window with <paramref name="gear"/> items that can be enchanted and as many catalysts of its own kind.</summary>
     async Task Open(bool peachy, int gear, int catalysts)
@@ -111,24 +122,31 @@ public partial class EnchantWindowDriver : Node
         book.Send = p => { if (p is ItemEnchantSelectRequest r) picked = r.Uid; asked.Add($"sent {p}"); };
         book.AskSign = () => () => true;   // what a step leaves unanswered was refused without a word
         book.SetModeByName(peachy ? "expMode" : "");
-        if (!Settings.OriginalInventory)
-        {
-            if (typeof(HudScene).GetField("enchantArtStarted", Private)!.GetValue(hud) is not Task started)
-            {
-                Call("PrepareEnchantArt");
-                started = typeof(HudScene).GetField("enchantArtStarted", Private)!.GetValue(hud) as Task;
-            }
-            if (started != null) await started;
-        }
+        await PrepareArt();
         var watch = Stopwatch.StartNew();
         long bytes = GC.GetAllocatedBytesForCurrentThread();
-        Call("ShowItemEnchant", book, (Func<int, IEnumerable<Item>>)(cat => cat == 0 ? bag.Values.ToArray() : Array.Empty<Item>()), (Func<int, int>)(_ => have),
-            (Func<long>)(() => 0), (Action)(() => closed++), null, book.IsGms2, null, null);
+        ShowEnchant();
         double ms = watch.Elapsed.TotalMilliseconds;
         await Frames(2);
         Check(Window.Native == null == Settings.OriginalInventory, "opened " + (Window.Native == null ? "as the movie" : "natively"));
         GD.Print(FormattableString.Invariant($"   opened in {ms:0.0} ms, {(GC.GetAllocatedBytesForCurrentThread() - bytes) / 1024} KB, {1 + Movie.View.NodeCount()} nodes"));
         Window.ShowData = d => asked.Add($"box {d.Type} \"{d.Msg}\"");
+    }
+
+    void ShowEnchant() =>
+        Call("ShowItemEnchant", book, (Func<int, IEnumerable<Item>>)(cat => cat == 0 ? bag.Values.ToArray() : Array.Empty<Item>()), (Func<int, int>)(_ => have),
+            (Func<long>)(() => 0), (Action)(() => closed++), null, book.IsGms2, null, null);
+
+    /// <summary>The window is closed and opened again in one frame.</summary>
+    async Task Twice()
+    {
+        var old = Movie;
+        if (changing) { Change.Close(); ShowChange(null, 0); }
+        else { Window.Close(); ShowEnchant(); Window.ShowData = d => asked.Add($"box {d.Type} \"{d.Msg}\""); }
+        Check(Movie != old && Movie.View.Native != null == !Settings.OriginalInventory, "opened again in the same frame");
+        await Frames(3);
+        Check(!IsInstanceValid(old) || !old.IsVisibleInTree(), "the closed one is gone");
+        Check(Movie.IsVisibleInTree(), "the new one is there");
     }
 
     static int FirstTagged(Ms2.Ui.GameTables tables, string tag) =>
@@ -193,6 +211,11 @@ public partial class EnchantWindowDriver : Node
         "shot stack", "align", "catalyst 0", "catalyst 1", "shot put", "press", "success", "wait 0.8", "shot film-a", "wait 0.45", "shot film-b", "wait 0.4", "shot film-c", "wait 1.5", "away", "wait 0.6", "shot done", "wait 3", "shot rest",
         "open ophelia 5 0", "item 1", "info 3 0 1", "wait 1", "press", "failure", "wait 3.4", "away", "wait 0.6", "shot failed",
         "open peachy 5 3", "item 3", "info 3 0 0", "away", "wait 1", "shot peachy", "align", "charge 6000", "wait 0.3", "shot charging", "wait 1.2", "shot charged",
+        "change 8", "shot c-wait", "first", "item 2", "accept", "wait 1.2", "away", "wait 0.5", "is 2", "shot c-chosen", "press", "is 2", "yes", "is 3", "press", "is 3", "roll 7", "wait 0.4", "shot c-film-a", "wait 0.4", "shot c-film-b", "wait 1.9",
+        "away", "wait 0.5", "shot c-choice", "click 268 510", "wait 0.3", "shot c-new", "press", "applied 7", "wait 1.9", "is 4", "away", "wait 0.4", "shot c-kept",
+        "change 4", "kms unanswered 2", "kms wait 2.2", "kms is 3", "kms shot c-unanswered", "kms press", "kms applied 0", "kms wait 1.9", "kms is 4", "item 1", "accept", "wait 1.2", "is 2", "press", "refused 3", "wait 0.4", "shot c-refused",
+        "twice", "item 2", "accept", "wait 1.2", "away", "wait 0.5", "is 2", "shot c-twice",
+        "open ophelia 5 0", "twice", "item 1", "info 3 0 0", "away", "wait 1.2", "shot twice",
     };
 
     async Task RunSteps(string[] lines)
@@ -200,9 +223,11 @@ public partial class EnchantWindowDriver : Node
         foreach (var line in lines.Select(l => l.Trim()).Where(l => l.Length > 0 && l[0] != '#'))
         {
             var a = line.Split(' ', StringSplitOptions.RemoveEmptyEntries);
+            // the global server tells nothing of an earlier result
+            if (a[0] == "kms") { if (Global) continue; a = a[1..]; }
             double Num(int i) => double.Parse(a[i], CultureInfo.InvariantCulture);
             asked.Clear();
-            if (!OnPhone || !await PhoneStep(a)) switch (a[0])
+            if (!await ChangeStep(a) && (!OnPhone || !await PhoneStep(a))) switch (a[0])
             {
                 case "open": await Open(a[1] == "peachy", (int)Num(2), (int)Num(3)); await Seconds(0.5); break;
                 case "item": await Click(EnchantWindow.BagX + 30 + Num(1) % 4 * 63, EnchantWindow.ItemsY + 30 + Math.Floor(Num(1) / 4) * 63); break;
@@ -227,6 +252,7 @@ public partial class EnchantWindowDriver : Node
                 case "taken": book.Apply(new ItemEnchantMessage.FailStackList(a.Length - 1, a.Skip(1).Select(long.Parse).ToArray())); break;
                 case "have": have = (int)Num(1); Window.BagChanged(); break;
                 case "windows": Settings.OriginalInventory = a[1] == "classic"; Call("ShowNativeParts"); await Frames(2); Check(Window.Native == null == Settings.OriginalInventory, "the open window did not change to " + a[1]); break;
+                case "twice": await Twice(); break;
                 case "away": Move(new Vector2(3, 3)); break;
                 case "move": Move(At(Num(1), Num(2))); break;
                 case "down": Button(MouseButton.Left, true); break;

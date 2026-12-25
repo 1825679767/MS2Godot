@@ -11,17 +11,24 @@ public partial class HudScene
     Task<Native.NativeWindowArt> enchantArtStarted;
     bool enchantArtBroken;
 
+    /// <summary>The enchant window and the one that changes attributes are drawn from one movie's pictures.</summary>
+    static void AskEnchantArt(Native.NativePictures pics)
+    {
+        Native.EnchantCanvas.Ask(pics);
+        Native.RemakeCanvas.Ask(pics);
+    }
+
     /// <summary>The pictures are flattened on a worker, so the first open only draws.</summary>
     void PrepareEnchantArt()
     {
         if (!Settings.OriginalInventory && !enchantArtBroken && assets != null)
-            enchantArtStarted = Native.NativeWindowArt.Start(assets, Native.EnchantCanvas.Movie, Native.EnchantCanvas.Ask);
+            enchantArtStarted = Native.NativeWindowArt.Start(assets, Native.EnchantCanvas.Movie, AskEnchantArt);
     }
 
     Native.NativeWindowArt EnchantArt()
     {
         if (Settings.OriginalInventory || enchantArtBroken) return null;
-        try { enchantArt ??= Native.NativeWindowArt.Finish(enchantArtStarted, assets, Native.EnchantCanvas.Movie, Native.EnchantCanvas.Ask); }
+        try { enchantArt ??= Native.NativeWindowArt.Finish(enchantArtStarted, assets, Native.EnchantCanvas.Movie, AskEnchantArt); }
         catch (Exception e) { RefuseEnchantArt(e.Message); }
         enchantArtStarted = null;
         if (enchantArt?.Pictures.Broken is { } what) RefuseEnchantArt(what);
@@ -59,10 +66,16 @@ public partial class HudScene
     bool enchantPhoneBroken;             // the player's UI packs lack a picture that it draws
 
     PhoneSet PhoneEnchantSet() => !enchantPhoneBroken && assets != null && PhoneUi.Chosen(GetWindow())
-        ? PhoneUi.For(assets, GetWindow(), PhoneEnchantWindow.LayoutWidth) : null;
+        ? PhoneUi.For(assets, GetWindow(), PhoneUpgradeWindow.LayoutWidth) : null;
 
     /// <summary>The enchant window for fingers while it is open.</summary>
     PhoneEnchantWindow PhoneEnchant => itemEnchant is { IsClosed: false } && itemEnchantMovie?.View?.Native is Native.PhoneEnchantCanvas c ? c.Window : null;
+
+    void RefusePhoneEnchant(string what)
+    {
+        GD.PushWarning($"enchant: the desktop's window opens, the UI packs lack a part of the phone's ({what})");
+        enchantPhoneBroken = true;
+    }
 
     MovieDialog NewPhoneEnchantView(ItemEnchantDialogController c, PhoneSet set, Native.NativeWindowArt art, Action again)
     {
@@ -70,15 +83,18 @@ public partial class HudScene
         var m = new MovieDialog(assets, c, hudModel, ScreenMode.PixelSize(GetWindow()), native: host);
         m.View.ShowNative(new Native.PhoneEnchantCanvas(host, assets, set, art.Pictures, m.View.ResolveImage, what =>
         {
-            GD.PushWarning($"enchant: the desktop's window opens, the UI packs lack a part of the phone's ({what})");
-            enchantPhoneBroken = true;
+            RefusePhoneEnchant(what);
             if (itemEnchantMovie == m && IsInsideTree()) again();
         }));
         return m;
     }
 
     /// <summary>Lays the open window out for the screen as it is now, on the item that is chosen.</summary>
-    void RelayoutPhoneEnchant() { if (PhoneEnchant != null) ReopenItemEnchant(); }
+    void RelayoutPhoneEnchant()
+    {
+        if (PhoneEnchant != null) ReopenItemEnchant();
+        if (PhoneRemake != null) reopenItemRemake();
+    }
 
     /// <summary>Opens the open window once more, drawn the way that is chosen now.</summary>
     Action reopenItemEnchant;
@@ -88,5 +104,6 @@ public partial class HudScene
     void ShowEnchantWindow()
     {
         if (itemEnchantMovie != null && itemEnchant != null && (itemEnchant.Native != null) == Settings.OriginalInventory) ReopenItemEnchant();
+        if (itemRemakeMovie != null && itemRemake != null && (itemRemake.Native != null) == Settings.OriginalInventory) reopenItemRemake?.Invoke();
     }
 }

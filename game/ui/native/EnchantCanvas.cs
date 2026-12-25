@@ -209,7 +209,7 @@ public sealed partial class EnchantCanvas : NativeWindowCanvas
         var at = At(EnchantWindow.ButtonX, EnchantWindow.ButtonY);
         var pic = pics.Get(p.Symbol, p.Frame);
         DrawPicture(p.Layer, pic, at);
-        if (pic.Texts.Count > 0 && buttonKey != null) DrawText(p.Layer, pic.Texts[0], assets.Str(buttonKey), at);
+        if (pic.Texts.Count > 0 && buttonKey != null) DrawTextWithin(p.Layer, pic.Texts[0], assets.Str(buttonKey), at, EnchantCanvas.ButtonRoom);
     }
 
     // ---- slots
@@ -396,5 +396,7 @@ public sealed partial class EnchantCanvas : NativeWindowCanvas
     }
     readonly double[] thumbHigh = new double[2];
     const float ThumbNatural = 25, InfoGap = 2.6f;
+    /// <summary>How wide the words on the large button may be: they keep clear of its rim.</summary>
+    internal const float ButtonRoom = (float)EnchantWindow.ButtonWidth - 28;
     const float GaugeWidth = 318.5f, GaugeHeight = 22;
 }

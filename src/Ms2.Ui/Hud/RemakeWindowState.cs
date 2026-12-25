@@ -190,10 +190,11 @@ public abstract class RemakeWindowState : IRemakeWindow
         if (last != RemakeWait.Select) Unask();
     }
 
-    /// <summary>Nothing was asked, or nobody answers: the mark goes back to the item to change, if one is in the window.</summary>
+    /// <summary>Nothing was asked, or nobody answers: the mark goes back to the item to change, if one is in the window. It
+    /// stays there through the film and the choice.</summary>
     void Unask()
     {
-        long own = Phase == RemakePhase.Chosen ? Shown.Uid : 0;
+        long own = Phase == RemakePhase.Applied ? 0 : Shown?.Uid ?? 0;
         if (Marked == own && !asked) return;
         (Marked, asked) = (own, false);
         Mark(RemakeDirty.Items | RemakeDirty.Button);

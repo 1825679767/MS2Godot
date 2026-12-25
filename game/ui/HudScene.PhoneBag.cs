@@ -3,6 +3,7 @@ using Godot;
 using Ms2.Avm2.Flash;
 using Ms2.Ui;
 using Ms2.Ui.Hud;
+using Ms2.Ui.Phone;
 using Ms2Godot.Ui.Native;
 
 namespace Ms2Godot.Ui;
@@ -147,7 +148,7 @@ public partial class HudScene
         WatchPhoneMenu();
         var quests = PhoneQuests;
         var skills = PhoneSkills;
-        var enchant = PhoneEnchant;
+        PhoneWindow enchant = PhoneEnchant ?? (PhoneWindow)PhoneRemake;
         if (phoneBag == null && quests == null && skills == null && enchant == null) return;
         var layout = PhoneUi.ScreenOf(GetWindow()).Layout;
         if (phoneBag != null && layout != phoneBag.M.Screen.Layout) RelayoutPhoneBag();

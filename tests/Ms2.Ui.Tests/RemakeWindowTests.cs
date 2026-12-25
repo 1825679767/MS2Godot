@@ -80,6 +80,17 @@ public class RemakeWindowTests
         Assert.That(r.W.HitTest(kx, ky).Part, Is.EqualTo(RemakePart.Kept));
     }
 
+    /// <summary>The bag's button opens the window with an item: the answer comes without a click in the list.</summary>
+    [Test]
+    public void AnItemGivenFromOutsideIsMarkedAndTheFirstPressChanges()
+    {
+        var r = new Rig();
+        r.Answer(Rig.Info(2));
+        Assert.That((r.W.Marked, r.W.ButtonOn), Is.EqualTo((2L, true)));
+        r.Click(RemakePart.Change);
+        Assert.That(r.Told, Is.EqualTo(new[] { "onClickRemake(2,-1)" }));
+    }
+
     [Test]
     public void AnItemIsMarkedAtOnceAndAskedForOnce()
     {
@@ -238,7 +249,11 @@ public class RemakeWindowTests
         var r = new Rig();
         r.Click(RemakePart.Item, 0);
         r.Answer(Rig.Info());
-        r.Roll();
+        r.Wait = RemakeWait.Remake;     // the change is out, then its answer comes
+        r.Run(3);
+        r.Roll(1);
+        Assert.That((r.W.Phase, r.W.Marked), Is.EqualTo((RemakePhase.Film, 1L)));
+        r.Run(120);
         Assert.That((r.W.Phase, r.W.Marked), Is.EqualTo((RemakePhase.Choice, 1L)));
         r.W.Applied(new RemakeFinal { Text = "new", Binding = ItemRemakeOptionDialogController.ResultSlot });
         Assert.That(r.W.Marked, Is.Zero);

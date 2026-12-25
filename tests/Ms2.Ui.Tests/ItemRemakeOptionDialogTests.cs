@@ -6,6 +6,7 @@ using Ms2.Net.Wire;
 using Ms2.Quest;
 using Ms2.Ui.Hud;
 using Ms2.Ui.Items;
+using Ms2.Ui.Phone;
 using NUnit.Framework;
 using Maple2.PacketLib.Tools;
 
@@ -16,7 +17,7 @@ namespace Ms2.Ui.Tests;
 /// leaves the held item as it was.</summary>
 [NonParallelizable]   // a test sets MessageBoxQueue.Layer
 [DataFixture]
-public class ItemRemakeOptionDialogTests
+public partial class ItemRemakeOptionDialogTests
 {
     static PackSet packs { get => packsBySet.Value; set => packsBySet.Value = value; }
     static readonly PerDataSet<PackSet> packsBySet = new();
@@ -58,10 +59,12 @@ public class ItemRemakeOptionDialogTests
 
         /// <summary>The window the engine draws, null for the movie.</summary>
         public RemakeWindowHost N;
+        /// <summary>The window for fingers, null for the others.</summary>
+        public PhoneRemakeHost P;
         public long Now = 1000;
 
         /// <param name="before">The same player's window that was open in another look: this one goes on with its paid change.</param>
-        public Rig(bool gms2 = false, bool native = false, Rig before = null)
+        public Rig(bool gms2 = false, bool native = false, Rig before = null, PhoneScreen? phone = null)
         {
             if (before != null) (C, Inv, Bag) = (new() { TakeOver = before.C.Unanswered }, before.Inv, before.Bag);
             C.Gms2 = gms2;
@@ -85,7 +88,8 @@ public class ItemRemakeOptionDialogTests
             C.Closed += () => ClosedCount++;
             C.Clock = () => Now;
             if (native) N = new RemakeWindowHost(C);
-            var p = N?.Player ?? src.Open(C.Movie, r => r.Budget = 20_000_000).Item2;
+            if (phone is { } screen) P = new PhoneRemakeHost(C, new PhoneRemakeWindow(new PhoneKit(new PhoneMetrics(screen, PhoneUpgradeWindow.LayoutWidth), new PhonePartsTests.Letters())) { Clock = () => Now / 1000.0 });
+            var p = N?.Player ?? P?.Player ?? src.Open(C.Movie, r => r.Budget = 20_000_000).Item2;
             var rt = p.RT;
             p.StageW = 1280; p.StageH = 720;
             p.Translate = k => k.TrimStart('$');
@@ -121,7 +125,7 @@ public class ItemRemakeOptionDialogTests
 
         public Item AddGood(long uid, int rarity = 4) => Add(uid, rarity, false, (1, 10), (3, 12));
 
-        public void Open() { if (N != null) C.BagChanged(); C.OnPacket(new ChangeAttributesPacket(6) { Result = 0 }, null); Sent.Clear(); }
+        public void Open() { if (N != null || P != null) C.BagChanged(); C.OnPacket(new ChangeAttributesPacket(6) { Result = 0 }, null); Sent.Clear(); }
 
         /// <summary>The server accepts the pick of <paramref name="uid"/> with the ingredients.</summary>
         public void Accept(long uid, params EnchantIngredient[] ing)

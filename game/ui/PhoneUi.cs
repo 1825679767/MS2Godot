@@ -31,7 +31,7 @@ static class PhoneUi
     {
         (PhoneBagWindow.LayoutWidth, PhoneBagWindow.Pictures), (PhoneQuestWindow.LayoutWidth, PhoneQuestWindow.Pictures),
         (PhoneSkillWindow.LayoutWidth, PhoneSkillWindow.Pictures), (TalkPhoneWindow.ReferenceWidth, TalkPhoneWindow.Icons.ToArray()),
-        (PhoneEnchantWindow.LayoutWidth, PhoneEnchantWindow.Pictures), (PhoneMenuWindow.LayoutWidth, Array.Empty<string>()),
+        (PhoneUpgradeWindow.LayoutWidth, PhoneUpgradeWindow.Pictures), (PhoneMenuWindow.LayoutWidth, Array.Empty<string>()),
     };
 
     static readonly Dictionary<double, Task<PhoneArt>> started = new();

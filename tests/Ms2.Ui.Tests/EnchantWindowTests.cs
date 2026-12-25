@@ -103,6 +103,17 @@ public class EnchantWindowTests
         Assert.That(EnchantRows.Of(i, chance).OptionCount, Is.EqualTo(3));
     }
 
+    /// <summary>The bag's enchant button opens the window with an item: the answer comes without a click in the list.</summary>
+    [Test]
+    public void AnItemGivenFromOutsideIsMarkedAndTheFirstPressEnchants()
+    {
+        var r = new Rig();
+        r.Answer(Rig.Info(2));
+        Assert.That((r.W.Marked, r.W.ButtonOn), Is.EqualTo((2L, true)));
+        r.Click(EnchantPart.Enchant);
+        Assert.That(r.Told, Is.EqualTo(new[] { "onEnchant(2)" }));
+    }
+
     [Test]
     public void AClickedItemIsMarkedAtOnceAndAskedForOnce()
     {

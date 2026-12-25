@@ -16,8 +16,8 @@ namespace Ms2Godot.Tests;
 public partial class EnchantWindowDriver
 {
     static bool OnPhone => EnchantWindowCheck.Has("--phone");
-    PhoneEnchantCanvas Drawn => Movie?.View?.Native as PhoneEnchantCanvas;
-    PhoneEnchantWindow Phone => Drawn?.Window;
+    PhoneUpgradeCanvas Drawn => Movie?.View?.Native as PhoneUpgradeCanvas;
+    PhoneUpgradeWindow Phone => Drawn?.Page;
 
     async Task Tap(PhoneArea area, string name, double hold = 0)
     {
@@ -39,7 +39,7 @@ public partial class EnchantWindowDriver
         {
             case "item": await Tap(Phone.Items, "items " + a[1]); return true;
             case "catalyst": await Tap(Phone.Materials, "materials " + a[1]); return true;
-            case "press": await Tap(Phone.Materials, "enchant"); return true;
+            case "press": await Tap(Phone.Materials, changing ? "change" : "enchant"); return true;
             case "part": await Tap(Phone.Areas.First(x => x.Name == a[1]), string.Join(' ', a.Skip(2))); return true;
             case "hold": await Tap(Phone.Areas.First(x => x.Name == a[1]), string.Join(' ', a.Skip(2)), 0.8); return true;
             case "back": Check(Window.EscapeKey(), "Back is taken"); return true;
@@ -70,5 +70,11 @@ public partial class EnchantWindowDriver
         "wait 3", "away", "shot done", "align",
         "open ophelia 5 0", "item 1", "info 3 0 1", "wait 1", "press", "failure", "wait 3.4", "away", "wait 0.6", "shot failed", "align",
         "open peachy 5 3", "item 3", "info 3 0 0", "away", "wait 1", "shot peachy", "align", "charge 6000", "wait 0.3", "shot charging", "wait 1.2", "shot charged", "align", "back", "gone",
+        "change 6", "first", "away", "wait 0.6", "shot c-empty", "align", "item 2", "accept", "away", "wait 1", "shot c-chosen", "align",
+        "part item lock 1", "part item lock 2", "away", "wait 0.4", "shot c-lock", "align", "press", "no", "wait 0.2", "press", "yes", "wait 0.2", "away", "shot c-sent", "align",
+        "roll 7", "wait 0.8", "shot c-film-a", "wait 0.45", "shot c-film-b", "wait 1.2", "away", "shot c-choice", "align",
+        "part items set 1", "away", "wait 0.3", "shot c-new", "align", "press", "applied 7", "wait 1.5", "away", "shot c-kept", "align",
+        "item 1", "accept", "wait 1", "press", "yes", "refused 1", "wait 0.6", "away", "shot c-refused", "align",
+        "twice", "item 2", "accept", "away", "wait 1", "shot c-twice", "align", "open ophelia 5 0", "twice", "item 1", "info 3 0 0", "away", "wait 1", "shot twice", "align",
     };
 }

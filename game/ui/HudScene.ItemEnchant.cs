@@ -88,7 +88,7 @@ public partial class HudScene
         var events = Ms2Godot.Net.LiveSession.Instance?.EventStates;
         Action<int, string, int> gameEventChanged = (_, name, change) => { if (itemEnchant == c) c.OnGameEventChanged(name, change); };
         if (events != null) events.Changed += gameEventChanged;
-        var stopBag = WatchEnchantBag(c);
+        var stopBag = WatchBag(c.BagChanged);
         c.Unloaded += () =>
         {
             if (events != null) events.Changed -= gameEventChanged;
@@ -110,11 +110,11 @@ public partial class HudScene
     }
 
     /// <summary>The open window follows the inventory. The items of one packet come one by one: they are taken over together, behind it.</summary>
-    static Action WatchEnchantBag(ItemEnchantDialogController c)
+    static Action WatchBag(Action follow)
     {
         if (Ms2Godot.Net.LiveSession.Instance?.Items is not { } items) return () => { };
         bool asked = false, over = false;
-        void Take() { asked = false; if (!over) c.BagChanged(); }
+        void Take() { asked = false; if (!over) follow(); }
         void Moved() { if (!asked && !over) { asked = true; Callable.From(Take).CallDeferred(); } }
         Action<EquipItem> added = _ => Moved();
         Action<EquipItem, bool> removed = (_, _) => Moved();
