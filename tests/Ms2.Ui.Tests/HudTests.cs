@@ -254,6 +254,17 @@ public partial class HudTests
         Assert.That(kt.FindKeyByActionAndPriority(500001, 0), Is.EqualTo(0));
         kt.RestoreKeysFromBackup();
         Assert.That(kt.FindKeyByActionAndPriority(500001, 0), Is.EqualTo(30));
+
+        // the pad's default keys go to the server at once: dropped again, the server gets the old table too
+        sentAll.Clear();
+        kt.BackupKeys();
+        kt.LoadDefaultPadKeys(1);
+        Assert.That(sentAll, Has.Count.EqualTo(1));
+        kt.RestoreKeysFromBackup();
+        Assert.That(sentAll, Has.Count.EqualTo(2));
+        Assert.That(sentAll[1], Is.EqualTo(kt.SnapshotBindings()));
+        kt.RestoreKeysFromBackup();
+        Assert.That(sentAll, Has.Count.EqualTo(2), "nothing was sent since");
     }
 
     /// <summary>The client's player-info object holds curHP/maxHP as 64-bit values (ASObj AddInt64, uimainplayerinfo.cpp:809-810): a long member

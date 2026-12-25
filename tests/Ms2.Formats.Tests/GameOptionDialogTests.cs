@@ -2390,6 +2390,38 @@ public class GameOptionDialogTests
         Assert.That(keys.Restores, Is.EqualTo(1));
     }
 
+    /// <summary>The default keys are a change: closing asks about them, "no" gives the old ones back, once.</summary>
+    [Test]
+    public void DefaultKeysAreAChangeToSave()
+    {
+        var (d, h, keys, slots, page) = OpenInput();
+        d.ResetPages(0);
+        Assert.That(page.HasChanges(), Is.EqualTo(1));
+        h.Log.Clear();
+        d.OnCloseDialog();
+        Assert.That(h.Log, Does.Contain("box 84b OnSaveAndCheck"));
+        d.OnMessage("OnSaveAndCheck", 1);
+        Assert.That((keys.Restores, page.HasChanges()), Is.EqualTo((1, 0)));
+    }
+
+    /// <summary>The next map, or Escape with "close all windows", closes the dialog without its question: the edited keys go back.</summary>
+    [Test]
+    public void ADialogClosedFromOutsideDropsItsChanges()
+    {
+        var (d, h, keys, slots, page) = OpenInput();
+        d.ResetPages(0);
+        d.Close();
+        Assert.That((keys.Restores, page.HasChanges()), Is.EqualTo((1, 0)));
+        slots.Calls.Clear();
+        page.Open(0);
+        page.DropChanges();
+        Assert.That(slots.Calls, Is.EqualTo(new[] { "refresh" }), "the slots of an earlier reset do not come back");
+
+        (d, _, keys, _, _) = OpenInput();
+        d.Close();
+        Assert.That(keys.Restores, Is.Zero, "nothing to drop");
+    }
+
     [Test]
     public void InputPageSaveDropsTheSnapshotAndUpdatesTheModifiedKeys()
     {

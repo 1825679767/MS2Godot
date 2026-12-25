@@ -277,6 +277,7 @@ public sealed class KeyTable : IKeyTable
         var snapshot = SnapshotBindings();
         KeysSentToServer?.Invoke(snapshot);
         IsDirty = false;
+        sentSinceBackup = true;
         return true;
     }
 
@@ -351,6 +352,7 @@ public sealed class KeyTable : IKeyTable
     public void BackupKeys()
     {
         backup.Clear();
+        sentSinceBackup = false;
         foreach (var (k, v) in keys)
             backup[k] = (v.Type, v.Code, v.Slot, v.Priority);
         photoModeBackupPrimary = photoModePrimary;
@@ -358,7 +360,11 @@ public sealed class KeyTable : IKeyTable
         photoModeBackupCustom = photoModeCustom;
     }
 
-    /// <summary>CKeyTable::RestoreKeysFromBackup (keytable.cpp; gameoptioninputdefault.cpp:595).</summary>
+    /// <summary>The server got a newer table than the backup (the pad's default keys are sent at once).</summary>
+    bool sentSinceBackup;
+
+    /// <summary>CKeyTable::RestoreKeysFromBackup (keytable.cpp; gameoptioninputdefault.cpp:595). Ours: when the server already got the
+    /// keys that are dropped here it gets the old ones again, else they would be back at the next login.</summary>
     public void RestoreKeysFromBackup()
     {
         if (backup.Count == 0) return;
@@ -369,6 +375,10 @@ public sealed class KeyTable : IKeyTable
         photoModeCustom = photoModeBackupCustom;
         localDirty = false;
         RebuildActionKeyMaps();
+        if (!sentSinceBackup) return;
+        IsDirty = true;
+        SendKeysToServer();
+        sentSinceBackup = false;
     }
 
     /// <summary>CKeyTable::SetKeyBindingAndSync (@0x14142b250, keytable.cpp:703-714): updates key (and its pair key) and sends mode 1 for each.</summary>
