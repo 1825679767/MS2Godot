@@ -511,6 +511,32 @@ public class TouchHudPlacesTests
             Assert.That(p.Width(o) > 0f && p.X(o) < x + w && p.X(o) + p.Width(o) > x && p.Y(o) < top + h && p.Y(o) + p.Height(o) > top, Is.False, $"it lies on {o}");
     }
 
+    /// <summary>With three quests and four party members on the strip the talk has no room under them: it opens beside them, clear of
+    /// everything, or stays where there is no room for that either.</summary>
+    [Test]
+    public void The_open_side_talk_is_beside_a_long_strip([ValueSource(nameof(Screens))] Screen s, [Values] bool byStick, [Values(16f, 26f, 30f)] float used)
+    {
+        var l = Layout(s, false, byStick);
+        if (!TouchHudPlaces.IsPhone(l)) return;
+        var p = new TouchHudPlaces();
+        Round(p, l, s, mapH: 170f, boss: false, free: true, compact: true, outer: true);
+        float u = s.Unit, home = 182f * u, w = 600f * u, h = 502f * u, side = Math.Max(s.Side, s.L), end = p.Y(P.QuestStrip) + used * l.PxPerMm;
+        var (across, down) = p.PopupShift(side, home, w, h, used * l.PxPerMm);
+        if (s.W == 2400 && used >= 26f) Assert.That(across, Is.GreaterThan(0f));
+        if (across == 0f) return;
+        float x = side + across, top = home + down;
+        Assert.That(end, Is.GreaterThan(home), "nothing was in its way");
+        Assert.That(x, Is.GreaterThanOrEqualTo(p.X(P.QuestStrip) + p.Width(P.QuestStrip)));
+        Assert.That((x + w, top + h), Is.LessThanOrEqualTo(((float)s.W - s.R, (float)s.H)));
+        for (var b = TouchButton.Slot1; b < TouchButton.Cancel; b++)
+        {
+            float dx = l.X(b) - Math.Clamp(l.X(b), x, x + w), dy = l.Y(b) - Math.Clamp(l.Y(b), top, top + h);
+            Assert.That(l.Radius(b) > 0f && dx * dx + dy * dy < l.Radius(b) * l.Radius(b), Is.False, $"it meets {b}");
+        }
+        foreach (var o in new[] { P.MenuRow, P.BossBar, P.StatBar, P.Buffs, P.Debuffs, P.Minimap, P.CastBar, P.ChatLine })
+            Assert.That(p.Width(o) > 0f && p.X(o) < x + w && p.X(o) + p.Width(o) > x && p.Y(o) < top + h && p.Y(o) + p.Height(o) > top, Is.False, $"it lies on {o}");
+    }
+
     /// <summary>A button that comes or goes moves nothing; a new layout does.</summary>
     [Test]
     public void A_button_that_hides_is_no_new_layout()

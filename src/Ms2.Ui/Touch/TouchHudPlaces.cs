@@ -569,17 +569,28 @@ public sealed class TouchHudPlaces
         return at.Bottom > box[(int)TouchHudPart.Screen].Bottom || OnButton(at) || UnderPopup(at) != default ? 0f : at.Y - y;
     }
 
-    /// <summary>How far such a popup goes from its own place: down under the quests, or, where a left-handed player's buttons are under it,
-    /// over to the free right edge, below what stands at the top there. Nowhere when that side has no room either.</summary>
+    /// <summary>How far such a popup goes from its own place: down under the quests, or beside them where they or the party reach too far down
+    /// for that; or, where a left-handed player's buttons are under it, over to the free right edge, below what stands at the top there.
+    /// Nowhere when those have no room either.</summary>
     public (float Across, float Down) PopupShift(float x, float y, float w, float h, float used)
     {
-        float down = UnderQuests(x, y, w, h, used);
-        if (layout == null || !OnButton(new Box { X = x, Y = y + down, W = w, H = h })) return (0f, down);
-        var at = new Box { X = box[(int)TouchHudPart.Screen].Right - Math.Max(0f, x - box[(int)TouchHudPart.Screen].X) - w, Y = y, W = w, H = h };
-        for (int tries = 0; tries < 4 && at.Bottom <= box[(int)TouchHudPart.Screen].Bottom && !OnButton(at); tries++)
+        float down = UnderQuests(x, y, w, h, used), gap = Gap * unit;
+        if (layout == null) return (0f, down);
+        ref readonly var screen = ref box[(int)TouchHudPart.Screen];
+        ref readonly var strip = ref box[(int)TouchHudPart.QuestStrip];
+        var at = new Box { X = x, Y = y + down, W = w, H = h };
+        float beside;
+        if (OnButton(at)) beside = screen.Right - Math.Max(0f, x - screen.X) - w;
+        else if (strip.Shown && Overlap(at, strip with { H = used + gap })) beside = strip.Right + gap;
+        else return (0f, down);
+        at = new Box { X = beside, Y = y, W = w, H = h };
+        for (int tries = 0; tries < 4 && at.Right <= screen.Right && at.Bottom <= screen.Bottom && !OnButton(at); tries++)
         {
             if (UnderPopup(at) is not (> 0 and var part)) return (at.X - x, at.Y - y);
-            at.Y = box[(int)part].Bottom + 4f * unit;
+            // past what sticks out from the left, like the chat's line under the strip; below everything else
+            ref readonly var under = ref box[(int)part];
+            if (under.X < at.X && under.Right + gap + w <= screen.Right) at.X = under.Right + gap;
+            else at.Y = under.Bottom + gap;
         }
         return (0f, down);
     }
