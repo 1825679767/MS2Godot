@@ -118,6 +118,14 @@ public sealed record GuildLeaveRequest : IProfileOutPacket {
     public void Write(ByteWriter w, ProtocolProfile profile) => w.WriteByte(GuildModes.Send(7, profile));
 }
 
+/// <summary>Buy more places for members (no body): sent by the global client alone (its SendExtendCapacity @0x140a96af0). The answer has the
+/// Korean client's number 0x42 too.</summary>
+public sealed record GuildExtendCapacityRequest : IProfileOutPacket {
+    public Outbound Op => Outbound.Guild;
+    public void Write(ByteWriter w) => Write(w, ProtocolProfile.Kms2525);
+    public void Write(ByteWriter w, ProtocolProfile profile) => w.WriteByte(GuildModes.Send(0x42, profile));
+}
+
 /// <summary>SendGuildMode2 (@0x1413b7020): disband the guild (u8 2, no body). The client sends it only from the master
 /// of a one-member guild.</summary>
 public sealed record GuildBreakRequest : IProfileOutPacket {

@@ -464,6 +464,7 @@ public sealed partial class GameTables
         Mentoring = r.Mentoring;
         UserConditionEvents = r.UserConditionEvents;
         MentoringShowIcon = r.Mentoring.ShowIcon;
+        OldGuilds = r.OldGuilds;
         guildLevels = new(balance, set => new(r.GuildAccumExp, r.GuildProperties, set));
         // UIMessengerBrowser::LoadDefaultWindows (uimessenger.cpp:3149): DefaultMessenger0..99.xml in the default option folder
         for (int i = 0; i < 100; i++)
@@ -498,6 +499,7 @@ public sealed partial class GameTables
         /// <summary>CUserConditionEventData (Table/userConditionEvent.xml).</summary>
         public UserConditionEventTable UserConditionEvents = new();
         public Dictionary<int, int> GuildAccumExp = new();
+        public bool OldGuilds;
         public Dictionary<int, GuildProperty> GuildProperties = new();
         public Skills.JobTable Jobs;
     }
@@ -646,6 +648,8 @@ public sealed partial class GameTables
                 r.GuildAccumExp[level] = accumExp;
                 r.GuildProperties[level] = new GuildProperty(fundMax, donationMax, capacity);
             }
+        r.OldGuilds = LobbyFeatures.RegionOf(packs) == 2 && !LobbyFeatures.IsEnabled(packs, "GuildSystem01");
+        if (r.OldGuilds) r.GuildAccumExp = OldGuildLevels.Levels(Xml("table/guildexp.xml"));
         // JobTable::Load (jobtable.cpp:309): table/job.xml
         // (GMS2: and each job skill's requirements from its skill/<nn>/<id>.xml)
         r.Jobs = new Skills.JobTable(Xml("table/job.xml"), (parent, child, key) => FeatureElements.Collect(packs, parent, child, key), Xml("table/jobgroup.xml"),
@@ -1313,6 +1317,9 @@ public sealed partial class GameTables
     public SortedDictionary<int, int> GuildAccumExp => (guildLevels?.Value ?? GuildLevels.None).AccumExp;
     /// <summary>CGuildXmlData::GetProperty (by guild level): the property's fundMax (f28) and donationMax (f30).</summary>
     public Dictionary<int, GuildProperty> GuildProperties => (guildLevels?.Value ?? GuildLevels.None).Properties;
+
+    /// <summary>The global client without feature GuildSystem01: the older guild levels (<see cref="OldGuildLevels"/>).</summary>
+    public readonly bool OldGuilds;
 
     readonly BalanceView<GuildLevels> guildLevels;
 

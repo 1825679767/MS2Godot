@@ -366,6 +366,27 @@ public class GuildWindowTests
         Assert.That((Rights(old), Rights(now)), Is.EqualTo((GuildWindowState.GradeRights.Length, GuildWindowState.GradeRights.Length - 2)));
     }
 
+    /// <summary>More places for an older guild: asked first, no sends nothing, yes sends once; at the most places there is only the refusal.</summary>
+    [Test, GameData]
+    public void MorePlacesAreAskedAboutAndBoughtOnce()
+    {
+        var b = new Box(Guild(true), features: OldGuilds);
+        (b.Book.Global, b.Book.OldLevels) = (true, true);
+        b.Click(GuildSpot.Capacity);
+        Assert.That((b.Boxes.Count, b.Sent.Count), Is.EqualTo((1, 0)));
+        b.Say(1);
+        Assert.That(b.Sent, Is.Empty);
+        b.Click(GuildSpot.Capacity);
+        b.Say(0);
+        b.Click(GuildSpot.Capacity);
+        Assert.That((b.TakeSent().Single(), b.Boxes.Count), Is.EqualTo((new GuildExtendCapacityRequest(), 0)), "nothing more while the answer is out");
+        b.Answer(new GuildMessage(0x42) { Value = OldGuildLevels.MostPlaces });
+        b.Boxes.Clear();
+        b.Click(GuildSpot.Capacity);
+        Assert.That(b.Boxes.Single().Msg, Is.EqualTo("c3f1"));
+        Assert.That(b.Sent, Is.Empty);
+    }
+
     /// <summary>The order by raid points comes with the raids; whoever has the most is first, and those who are away stay behind.</summary>
     [Test, GameData]
     public void TheMembersCanBeSortedByTheirRaids()

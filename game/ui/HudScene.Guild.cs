@@ -69,7 +69,7 @@ public partial class HudScene
         book.FundEventRate = () => guildEvents?.FundRate ?? 0;                     // CGameEventValueGuildFund (gameevent.cpp:3325-3372)
         book.LevelByExp = t.GuildLevelByExp;
         book.Property = level => t.GuildProperties.TryGetValue(level, out var p) ? p : null;
-        book.LevelCapacity = LobbyFeatures.RegionOf(assets.Packs) != 2 || LobbyFeatures.IsEnabled(assets.Packs, "GuildSystem01");
+        (book.Global, book.OldLevels) = (LobbyFeatures.RegionOf(assets.Packs) == 2, t.OldGuilds);
         book.DonateMeso = () => t.GuildDonateMeso;
         var g = WindowTables.GuildTables(assets.Packs, GameOptions.StringLanguage);   // CGuildXmlData::Load's tables, one copy per pack set and language (the seasons' names): the session's book takes this scene's
         book.SkillTable = g.Skills;   // CGuildXmlData::LoadGuildBuff

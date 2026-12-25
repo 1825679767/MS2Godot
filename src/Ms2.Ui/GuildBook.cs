@@ -263,7 +263,7 @@ public sealed class GuildBook
     /// The send is throttled (key 0x6d, 1000 ms); the item data comes from <see cref="UseItems"/>.</summary>
     public bool SendStorageGift(GuildStorageItem item, string receiver)
     {
-        if (!InGuild) return false;
+        if (!InGuild || OldLevels) return false;
         if (PlayerName() is not { } me || !IsMaster(me)) { NoticeId(0x416); return false; }
         if (receiver.Length == 0) return NoticeKey("s_guild_err_empty_member");
         if (FindMemberByName(receiver) == null) { NoticeId(0x40d); return false; }
@@ -385,11 +385,15 @@ public sealed class GuildBook
     /// <summary>GetGuildName.</summary>
     public string GuildName => Info?.Name ?? "";
     /// <summary>GetCapacity (guilddef_1.cpp:1136): the larger of the guild level's capacity and the server's limit (f50); the
-    /// server's alone without a property row, and on the global client without its guild levels (<see cref="LevelCapacity"/>).</summary>
-    public int Capacity => Info == null ? 0 : Math.Max(LevelCapacity ? Property?.Invoke(GuildLevel)?.Capacity ?? 0 : 0, Info.MaxMembers);
-    /// <summary>The guild level's capacity counts: always on the Korean client, with feature GuildSystem01 (0x80) on the global one
-    /// (0x1404cd1c0 there).</summary>
-    public bool LevelCapacity = true;
+    /// server's alone without a property row, and in the older level system (<see cref="OldLevels"/>).</summary>
+    public int Capacity => Info == null ? 0 : Math.Max(!OldLevels ? Property?.Invoke(GuildLevel)?.Capacity ?? 0 : 0, Info.MaxMembers);
+    /// <summary>The global client's rules: one fund, and others may be allowed to use the guild's skills.</summary>
+    public bool Global;
+    /// <summary>The global client without feature GuildSystem01 (0x80 there): the older guild levels (<see cref="OldGuildLevels"/>), places
+    /// that are bought, and no skills of one's own, skill upgrades, hired npcs or gifts.</summary>
+    public bool OldLevels;
+    /// <summary>Paid from the event fund, which the global client does not have.</summary>
+    public bool FromEventFund(GuildSkillTable.Skill s) => s.IsEvent && !Global;
     /// <summary>GetMemberCount.</summary>
     public int MemberCount => Info?.Members.Count ?? 0;
 
@@ -445,7 +449,7 @@ public sealed class GuildBook
     public int GuildLevel => LevelByExp(Info?.Exp ?? 0);
 
     /// <summary>CGuildInfo::GetMaxFund (@0x1404d1e90): the property's fundMax cut to an int, 0 without a property.</summary>
-    public int MaxFund => Property(GuildLevel) is { } p ? (int)p.FundMax : 0;
+    public int MaxFund => OldLevels ? OldGuildLevels.FundMax(Capacity) : Property(GuildLevel) is { } p ? (int)p.FundMax : 0;
 
     /// <summary>IsNotRecentDayChange (@0x14086ace0) against the server time; see <see cref="Ms2.Net.MsTime.IsNotRecentDayChange"/>.</summary>
     public int IsNotRecentDayChange(long time) => Ms2.Net.MsTime.IsNotRecentDayChange(time, ServerTime());
@@ -514,14 +518,14 @@ public sealed class GuildBook
     }
 
     /// <summary>CGuildInfo::GetSkillCost (@0x1404d2510): the row's cost, 0x7fffffff without the row.</summary>
-    public int SkillCost(int id, int level) => SkillTable?.Get(id, level) is { } s ? s.Cost : 0x7fffffff;
+    public int SkillCost(int id, int level) => SkillTable?.Get(id, level) is not { } s ? 0x7fffffff : OldLevels ? OldGuildLevels.SkillCost(MemberCount, s.Cost) : s.Cost;
 
     /// <summary>CGuildManager::GetSkillCostWithEventDiscount (@0x1413bd050): 0 without the row; the event skills take no sale.</summary>
     public int SkillCostWithEventDiscount(int id, int level)
     {
         if (SkillTable?.Get(id, level) is not { } s) return 0;
         long cost = SkillCost(id, level);
-        int discount = s.IsEvent ? 0 : GuildSkillSaleRate();
+        int discount = FromEventFund(s) ? 0 : GuildSkillSaleRate();
         cost -= cost * discount / BonusRateScale;
         return (int)cost;
     }
@@ -806,7 +810,7 @@ public sealed class GuildBook
     /// the send of mode 0x72 with the kind, throttled (SendPacketThrottled key 0x72, 1000 ms).</summary>
     public bool UpgradeNpc(int kind)
     {
-        if (!InGuild) return false;
+        if (!InGuild || OldLevels) return false;
         int nextLevel = NpcLevel(kind) + 1;
         if (Npcs?.Get(kind, nextLevel) is not { } npc) return NoticeKey("s_guild_err_max_level");
         if (PlayerName() is not { } me || !IsMaster(me)) { Notice?.Invoke(Common(0x416), 1, true); return false; }
@@ -822,6 +826,17 @@ public sealed class GuildBook
         }
         if (npc.UpgradeCost > Info.Fund) return NoticeKey("s_guild_err_not_enough_guild_fund");
         return SendThrottled(new GuildNpcUpgradeRequest(kind), 0x72, 1000);
+    }
+
+    /// <summary>The older guilds can still get more places (the global client's CGuildInfo::CanExtendCapacity @0x140310f10).</summary>
+    public bool CanExtendCapacity => OldLevels && Capacity < OldGuildLevels.MostPlaces;
+
+    /// <summary>Buy the next step of places (the global client's SendExtendCapacity @0x140a96af0): the master only.</summary>
+    public bool ExtendCapacity()
+    {
+        if (!InGuild || PlayerName() is not { } me || !IsMaster(me) || !CanExtendCapacity) return false;
+        Ask(new GuildExtendCapacityRequest());
+        return true;
     }
 
     /// <summary>CGuildInfo::FUN_1404d3400 for the recall skill: the online members outside a tutorial field
@@ -843,13 +858,14 @@ public sealed class GuildBook
     public bool UseSkill(int id)
     {
         if (!InGuild) return false;
-        if (PlayerName() is not { } me || !IsMaster(me)) { Notice?.Invoke(Common(0x416), 1, true); return false; }
+        // the global client: the master (0x429), or in the older guilds whoever has the right to it (0x428)
+        if (PlayerName() is not { } me || !(OldLevels ? HasMemberPermission(me, 0x200) : IsMaster(me))) { Notice?.Invoke(Common(OldLevels ? 0x428 : Global ? 0x429 : 0x416), 1, true); return false; }
         int level = SkillLevel(id);
         if (SkillTable?.Get(id, level) is not { } s) return false;
         if (GuildLevel < s.RequireLevel) return NoticeKey("s_guild_err_not_enough_guild_level");
-        int fund = s.IsEvent ? Info.EventFund : Info.Fund;
+        int fund = FromEventFund(s) ? Info.EventFund : Info.Fund;
         if (fund < SkillCostWithEventDiscount(id, level))
-            return NoticeKey(s.IsEvent ? "s_guild_err_not_enough_guild_event_fund" : "s_guild_err_not_enough_guild_fund");
+            return NoticeKey(FromEventFund(s) ? "s_guild_err_not_enough_guild_event_fund" : "s_guild_err_not_enough_guild_fund");
         if (Info.Skills.FirstOrDefault(r => r.Id == id) is not { } rec) return false;
         if (!SkillUsable(rec)) return NoticeKey("s_guild_err_cannot_use_skill");
         if (s.FunctionName == "recall")
@@ -878,7 +894,7 @@ public sealed class GuildBook
     /// (s_err_lack_meso), the local player, then s_guild_err_cannot_use_skill while the skill's effect is already on the player.</summary>
     public bool UsePersonalSkill(int id)
     {
-        if (!InGuild) return false;
+        if (!InGuild || OldLevels) return false;
         int level = SkillLevel(id);
         if (SkillTable?.Get(id, level) is not { } s || !s.IsPersonal) return false;
         if (GuildLevel < s.RequireLevel) return NoticeKey("s_guild_err_not_enough_guild_level");
@@ -894,7 +910,7 @@ public sealed class GuildBook
     /// The send is throttled (key 0x5c, 1000 ms).</summary>
     public bool UpgradeSkill(int id)
     {
-        if (!InGuild) return false;
+        if (!InGuild || OldLevels) return false;
         int level = SkillLevel(id);
         if (SkillTable?.Get(id, level) is not { } cur) return false;
         if (SkillTable.Get(id, level + 1) is not { } next) return NoticeKey("s_guild_err_max_level");
@@ -904,9 +920,9 @@ public sealed class GuildBook
             Notice?.Invoke(ClientFormat.Format(CommonByKey("s_guild_err_need_guild_level"), next.RequireLevel), 1, true);
             return false;
         }
-        int fund = cur.IsEvent ? Info.EventFund : Info.Fund;
+        int fund = FromEventFund(cur) ? Info.EventFund : Info.Fund;
         if (next.UpgradeCost > fund)
-            return NoticeKey(cur.IsEvent ? "s_guild_err_not_enough_guild_event_fund" : "s_guild_err_not_enough_guild_fund");
+            return NoticeKey(FromEventFund(cur) ? "s_guild_err_not_enough_guild_event_fund" : "s_guild_err_not_enough_guild_fund");
         SendThrottled(new GuildSkillUpgradeRequest(id), 0x5c, 1000);   // :852
         return true;
     }

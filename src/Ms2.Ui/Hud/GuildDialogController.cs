@@ -1395,7 +1395,7 @@ public sealed class GuildDialogController : UiController, IMessageBoxListener
             if (Book.SkillTable.Get(rec.Id, rec.Level) is not { } s) continue;
             if (EffectIcon((uint)s.AdditionalEffectId, (ushort)s.AdditionalEffectLevel) is not { } icon) continue;
             int require = Book.SkillCostWithEventDiscount(s.Id, s.Level);
-            bool bEvent = s.IsEvent;
+            bool bEvent = Book.FromEventFund(s);
             int remainDuration = Book.RemainingDuration(rec), remainCool = Book.RemainingCooldown(rec);
             var (state, stateText) = SkillState(s, remainDuration, remainCool);
             if (state == 3) active.Add(Host.Obj(("imgpath", icon)));
@@ -2215,6 +2215,9 @@ public sealed class GuildDialogController : UiController, IMessageBoxListener
                 if (MailText() is { Title.Length: > 0, Body.Length: > 0 }) AskInGuild(MessageBoxQueue.Create(1, Common(0x238), this, "sendMail"));
                 else Book.NoticeId(0x244);
                 return true;
+            case "onextendcapacity":
+                ExtendCapacityBox();
+                return true;
             case "onregistpvp":
                 RegistPvp();
                 return true;
@@ -2364,6 +2367,16 @@ public sealed class GuildDialogController : UiController, IMessageBoxListener
 
     string SkillName(Ms2.Formats.World.GuildSkillTable.Skill s) => EffectText((uint)s.AdditionalEffectId, (ushort)s.AdditionalEffectLevel, "name");
 
+    /// <summary>OnExtendCapacity of the global client (@0x140d66680 there), in the older guilds only: the question of common 0x3f0 with the
+    /// price and the places of the next step, or 0x3f1 when there is none.</summary>
+    void ExtendCapacityBox()
+    {
+        if (!Book.OldLevels) return;
+        int next = OldGuildLevels.NextPlaces(Book.Capacity), price = OldGuildLevels.NextPlacesPrice(Book.Capacity);
+        if (next <= 0 || price <= 0 || !Book.CanExtendCapacity) ShowBox(MessageBoxQueue.Create(0, Common(0x3f1), null, ""));
+        else AskInGuild(MessageBoxQueue.Create(1, ClientFormat.Format(Common(0x3f0), price, next), this, "extendCapacity"));
+    }
+
     /// <summary>OnGuildSkillUse (uiguilddialog.cpp:1084): a type 0x1f box of s_guild_ui_skill_use_skill (the _event text for an event
     /// skill) with the cost after the sale and the skill's name, the yes / no preset, the terms check box and the skill id as
     /// its argument; yes (FUN_141974ba0 @0x141974ba0) is <see cref="GuildBook.UseSkill"/>. FUN_14151f200
@@ -2373,7 +2386,7 @@ public sealed class GuildDialogController : UiController, IMessageBoxListener
         int level = Book.SkillLevel(id);
         if (Book.SkillTable?.Get(id, level) is not { } s) return;
         string cost = GroupText(Book.SkillCostWithEventDiscount(s.Id, s.Level));
-        string msg = ClientFormat.Format(CommonByKey(s.IsEvent ? "s_guild_ui_skill_use_skill_event" : "s_guild_ui_skill_use_skill"), cost, SkillName(s));
+        string msg = ClientFormat.Format(CommonByKey(Book.FromEventFund(s) ? "s_guild_ui_skill_use_skill_event" : "s_guild_ui_skill_use_skill"), cost, SkillName(s));
         var box = new MessageBoxData(0x1f) { Msg = ReplaceValueWords(msg) };
         box.SetButtonPreset(2);
         box.Append(id);
@@ -2405,7 +2418,7 @@ public sealed class GuildDialogController : UiController, IMessageBoxListener
     {
         int level = Book.SkillLevel(id);
         if (Book.SkillTable?.Get(id, level) is not { } cur || Book.SkillTable.Get(id, level + 1) is not { } next) return;
-        string msg = ClientFormat.Format(CommonByKey(next.IsEvent ? "s_guild_ui_event_skill_upgrade_popup" : "s_guild_ui_skill_upgrade_popup"),
+        string msg = ClientFormat.Format(CommonByKey(Book.FromEventFund(next) ? "s_guild_ui_event_skill_upgrade_popup" : "s_guild_ui_skill_upgrade_popup"),
             GroupText(next.UpgradeCost), SkillName(cur), level + 1);
         var box = MessageBoxQueue.Create(1, msg, null, "");
         box.Append(id);
@@ -2511,6 +2524,7 @@ public sealed class GuildDialogController : UiController, IMessageBoxListener
                 else if (tag.StartsWith("leaveGuild", StringComparison.Ordinal)) Book.Leave();       // SendGuildMode7
                 else if (tag.StartsWith("expelMember", StringComparison.Ordinal)) { Book.Expel(expelTarget); expelTarget = ""; }      // SendGuildMode8(m_strDesc)
                 else if (tag.StartsWith("changeMaster", StringComparison.Ordinal)) { Book.ChangeMaster(masterTarget); masterTarget = ""; }   // SendGuildMode63(m_strName)
+                else if (tag.StartsWith("extendCapacity", StringComparison.Ordinal)) Book.ExtendCapacity();
                 else if (tag.StartsWith("sendMail", StringComparison.Ordinal)) SendMail();                 // OnSendMail
                 else if (tag.StartsWith("unregistPvP", StringComparison.Ordinal)) Book.SendPvp(2);       // SendOp::Pvp u8 2
             }

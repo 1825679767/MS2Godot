@@ -225,6 +225,12 @@ public class LuaPortSweepTests
         Ints("calcTaxiCharge", Grid(Span(0, 60), Span(0, 99)), (a, _) => TaxiManager.CalcTaxiCharge(I(a[0]), W(a[1]))),
         Ints("calcAirTaxiCharge", Grid(Span(0, 99)), (a, _) => TaxiManager.CalcAirTaxiCharge(W(a[0]))),
 
+        // the older guild levels
+        Ints("calcGuildFundMax", Grid(Span(-3, 120)), (a, _) => OldGuildLevels.FundMax(I(a[0]))),
+        Ints("calcGetExtendCapacity", Grid(Span(-3, 120)), (a, _) => OldGuildLevels.NextPlaces(I(a[0]))),
+        Ints("calcGetExtendCapacityPrice", Grid(Span(-3, 120)), (a, _) => OldGuildLevels.NextPlacesPrice(I(a[0]))),
+        Ints("calcGuildSkillCost", Grid(Of(0, 50, 60, 70), Span(-1, 90), Of(0, 1, 3, 5, 9, 10, 11, 99, 1000, 12345, 99999, 20000000)), (a, _) => OldGuildLevels.SkillCost(I(a[1]), I(a[2]))),
+
         // the markets
         Longs("calc_blackMarketRegisterDeposit", Grid(Prices), (a, _) => BlackMarketBook.RegisterDeposit((long)a[0])),
         new("calc_blackMarketRegisterDepositMax", Grid(Of(0)), (_, _) => BlackMarketBook.RegisterDepositMax,

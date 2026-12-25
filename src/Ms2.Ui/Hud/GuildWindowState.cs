@@ -513,7 +513,7 @@ public abstract class GuildWindowState : IGuildWindow
     public void PickPropensity() => Tell("OnChangePropensity");
     /// <summary>Only a guild without levels buys room for members.</summary>
     public bool SellsRoom => !Features.HasFlag(GuildFeatures.Levels);
-    public void PickCapacity() { if (IsMaster && SellsRoom) Tell("OnExtendCapacity"); }
+    public void PickCapacity() { if (Free && IsMaster && SellsRoom) Tell("OnExtendCapacity"); }
     /// <summary>The master breaks the guild up, everyone else leaves it.</summary>
     public void PickLeave() { if (Free) Tell(IsMaster ? "onBreakGuild" : "onLeaveGuild"); }
     public void PickRank() => Tell("OnOpenGuildRank");

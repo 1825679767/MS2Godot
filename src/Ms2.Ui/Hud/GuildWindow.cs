@@ -342,7 +342,7 @@ public sealed class GuildWindow : GuildWindowState, IDrawnWindow
         Put(GuildSpot.ChangeMark, 20, 513, 100, 31, Button, "$s_guild_info_button_change_mark", CanChangeMark);
         Put(GuildSpot.ChangeNotice, 123, 513, 100, 31, Button, "$s_guild_info_button_change_master", CanChangeNotice, asks: true);
         Put(GuildSpot.Propensity, 226, 513, 110, 31, Button, "$s_guild_info_button_change_propensity");
-        if (SellsRoom) Put(GuildSpot.Capacity, 339, 513, 110, 31, Button, "$s_guild_info_button_extend_capacity", IsMaster);
+        if (SellsRoom) Put(GuildSpot.Capacity, 339, 513, 110, 31, Button, "$s_guild_info_button_extend_capacity", IsMaster, asks: true);
         Put(GuildSpot.Leave, 462, 513, 100, 31, Button, IsMaster ? "$s_guild_info_button_break_guild" : "$s_guild_info_button_leave_guild", asks: true);
     }
 
