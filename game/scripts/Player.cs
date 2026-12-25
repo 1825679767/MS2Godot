@@ -1036,10 +1036,14 @@ public partial class Player : CharacterBody3D
         if ((old == MoveState.Jump && s is not (MoveState.Fall or MoveState.Land)) || (old == MoveState.Fall && s != MoveState.Land))
             fallStartY = float.NaN;
         // StateJump::vfunc_5 (statejump.cpp:157: SendStateChange(1, 6)); the load's entry sends nothing (LoadEnter)
-        // It does not stop the jump (:148-160), and neither do StateHit::vfunc_4 (statehit.cpp:62-110; a lift that starts does), StateDead
-        // and StateIdle: a body hit, killed or put to idle in the air goes on along its jump's arc, straight up or down. Cut here,
-        // the fall would start with the time since the take-off and throw the body down
-        if (old == MoveState.Jump) { if (s is not (MoveState.Hit or MoveState.Idle or MoveState.Dead)) jumping = false; baseSpeed = jumpSavedSpeed; if (!loadEntry) StateChangeOut?.Invoke(1, 6, new Vector3(GlobalPosition.X, -GlobalPosition.Z, GlobalPosition.Y)); }
+        // It does not stop the jump (:148-160): the ladder, rope, climb, dash, glide, hold and grab states do as they are entered
+        // (StopJump), a lift that starts, a placement and a landing. Every other state goes on along the jump's arc, straight up or
+        // down: a body hit, killed or put to idle in the air, and one a cut scene held there, once that ends. Cut here, the fall
+        // would start with the time since the take-off and throw the body down
+        if (old == MoveState.Jump) { baseSpeed = jumpSavedSpeed; if (!loadEntry) StateChangeOut?.Invoke(1, 6, new Vector3(GlobalPosition.X, -GlobalPosition.Z, GlobalPosition.Y)); }
+        // StateWalk::vfunc_5 (statewalk.cpp:157-163; the swim's, stateswim.cpp:132-138): the running speed again, so a jump or a fall out
+        // of a slow walk drifts as one out of a run, and one off a sprinting mount by its plain run speed
+        if (old is MoveState.Walk or MoveState.Swim && s != old) baseSpeed = Mount != null ? Mount.Data.RunSpeed * 100f : MoveConfig.RunSpeed;
         if (old == MoveState.Ladder) { ladder = null; ClearHitReport(); }   // StateLadder::vfunc_5 clears the hit report
         if (old == MoveState.Rope) rope = null;
         if (old == MoveState.Dash && s != MoveState.Dash) DashExit();
@@ -1357,8 +1361,10 @@ public partial class Player : CharacterBody3D
             else syncPushed = true;
         }
 
-        // m_unk_c68 is taken from the first move's flags, before the world box's slide (pcbase.cpp:1835-1840 vs 1844-1862)
-        wallHit = (firstHit & NxController.Hit.Sides) != 0 && (firstHit & NxController.Hit.Down) == 0 && v.Y < 0;
+        // m_unk_c68 is taken from the first move's flags, before the world box's slide (pcbase.cpp:1835-1840 vs 1844-1862);
+        // FUN_1412412b0: a jump counts from its apex on, though that frame's own step may still go up, a fall while it falls
+        wallHit = (firstHit & NxController.Hit.Sides) != 0 && (firstHit & NxController.Hit.Down) == 0
+                  && (jumping ? JumpCurveTime >= jumpApex - 1e-5f : v.Y < 0);
         if ((nxHit & NxController.Hit.Up) != 0 && jumping && JumpCurveTime < jumpApex && !nx.UpHitController)
         {
             // the controller stays under the ceiling until the jump curve comes back down (the client's StateJump has no
