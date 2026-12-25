@@ -15,6 +15,8 @@ namespace Ms2Godot;
 /// Godot 4 sorts perspective transparents by |camera - AABB centre| - sorting_offset, larger first within a priority. So once per
 /// frame, after the camera has moved (FramePreDraw), each entry's SortingOffset is set to that distance minus the client key, and
 /// Godot's depth becomes the key. The constant camera . dir term of the client's dot product drops out of every comparison.
+/// A cube placed in a home or on a plot joins and leaves while the field runs (<see cref="Add"/>, <see cref="Remove"/>): only its
+/// own draws are keyed then, not the field's.
 /// </summary>
 public partial class AlphaSort : Node
 {
@@ -30,11 +32,21 @@ public partial class AlphaSort : Node
         public float Extra;
         /// <summary>A plain entry's model bound (shared with the mesh), so its world bound can be rebuilt in another member order.</summary>
         internal float[] Bound;
+        /// <summary>The bound is in the node's own space, so it goes with the node when that turns: a placed cube's draw.</summary>
+        internal bool OnNode;
         internal Vector3 GodotCenter, KeyPoint;
         internal bool Ready;
+        // a placed cube's draw: its place in the placed list, and whether it waits in the fresh list
+        internal int At = -1;
+        internal bool Fresh;
     }
 
     public readonly List<Entry> Entries;
+    /// <summary>The draws of the cubes placed while the field runs (<see cref="Add"/>), and those of them that wait for a key.</summary>
+    readonly List<Entry> placed = new(), fresh = new();
+    /// <summary>The placed cubes' draws that are sorted now, and the offsets written so far (checks).</summary>
+    public int Placed => placed.Count;
+    public int Writes { get; private set; }
     readonly Node3D space;
     Callable hook;
     Transform3D last;
@@ -55,29 +67,75 @@ public partial class AlphaSort : Node
 
     public override void _ExitTree() => RenderingServer.Singleton.Disconnect(RenderingServer.SignalName.FramePreDraw, hook);
 
-    void Update()
+    /// <summary>
+    /// Takes a draw that joined a running field: a placed cube's (CreateCube's entity is an alpha object as any other). The key
+    /// comes with the next frame's draw, whether the camera moves or not.
+    /// </summary>
+    public void Add(Entry e)
+    {
+        if (e.At >= 0) return;
+        e.At = placed.Count;
+        placed.Add(e);
+        Moved(e);
+    }
+
+    /// <summary>The draw is gone (its cube left): the last one of the list takes its place.</summary>
+    public void Remove(Entry e)
+    {
+        if (e.At < 0) return;
+        var last = placed[^1];
+        placed[last.At = e.At] = last;
+        placed.RemoveAt(placed.Count - 1);
+        e.At = -1;
+    }
+
+    /// <summary>The draw's node turned: its key is taken anew at the next frame's draw.</summary>
+    public void Moved(Entry e)
+    {
+        e.Ready = false;
+        if (e.Fresh || e.At < 0) return;
+        e.Fresh = true;
+        fresh.Add(e);
+    }
+
+    internal void Update()
     {
         var camera = GetViewport()?.GetCamera3D();
         if (camera == null || !space.IsInsideTree()) return;
         var xf = camera.GlobalTransform;
-        if (any && xf.IsEqualApprox(last)) return;
-        last = xf; any = true;
-        var cam = xf.Origin;
-        var fwd = -xf.Basis.Z.Normalized();
-        foreach (var e in Entries)
+        bool still = any && xf.IsEqualApprox(last);
+        if (still && fresh.Count == 0) return;
+        if (!still) { last = xf; any = true; }
+        var cam = last.Origin;
+        var fwd = -last.Basis.Z.Normalized();
+        if (!still)
         {
-            if (!e.Ready)
-            {
-                // Godot measures to the centre of the instance's transformed AABB (render_forward_clustered.cpp, _fill_render_list)
-                // (the custom box when one is set: an own composite's shared box)
-                var box = e.Node.CustomAabb.Size != Vector3.Zero ? e.Node.CustomAabb : e.Node.GetAabb();
-                e.GodotCenter = (e.Node.GlobalTransform * box).GetCenter();
-                e.KeyPoint = e.Composite ? e.GodotCenter : space.GlobalTransform * e.Center;
-                e.Ready = true;
-            }
-            float key = (e.KeyPoint - cam).Dot(fwd) - e.Radius;
-            e.Node.SortingOffset = Finite(cam.DistanceTo(e.GodotCenter) - key + e.Extra, e.Node);
+            foreach (var e in Entries) Key(e, cam, fwd);
+            foreach (var e in placed) Key(e, cam, fwd);
         }
+        foreach (var e in fresh)
+        {
+            e.Fresh = false;
+            if (still && e.At >= 0) Key(e, cam, fwd);
+        }
+        fresh.Clear();
+    }
+
+    void Key(Entry e, Vector3 cam, Vector3 fwd)
+    {
+        if (!e.Ready)
+        {
+            // Godot measures to the centre of the instance's transformed AABB (render_forward_clustered.cpp, _fill_render_list)
+            // (the custom box when one is set: an own composite's shared box)
+            var box = e.Node.CustomAabb.Size != Vector3.Zero ? e.Node.CustomAabb : e.Node.GetAabb();
+            var at = e.Node.GlobalTransform;
+            e.GodotCenter = (at * box).GetCenter();
+            e.KeyPoint = e.Composite ? e.GodotCenter : (e.OnNode ? at : space.GlobalTransform) * e.Center;
+            e.Ready = true;
+        }
+        float key = (e.KeyPoint - cam).Dot(fwd) - e.Radius;
+        e.Node.SortingOffset = Finite(cam.DistanceTo(e.GodotCenter) - key + e.Extra, e.Node);
+        Writes++;
     }
 
     /// <summary>The offset, or 0 when it is not a number (a broken bound or transform): the engine's sort takes no NaN
