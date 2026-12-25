@@ -563,7 +563,8 @@ public abstract partial class PhoneWindow : IDrawnWindow
         int pitch = PhoneKit.LinePitch(size), w, h;
         void Wrap(double room)
         {
-            lines = Kit.Wrap(new[] { new PhoneRun(note, PhoneKit.White) }, size, room);
+            lines = new List<PhoneRun[]>();
+            foreach (string given in note.Split('\n')) lines.AddRange(Kit.Wrap(new[] { new PhoneRun(given, PhoneKit.White) }, size, room));
             double widest = 0;
             foreach (var l in lines) widest = Math.Max(widest, Kit.Width(l[0].Text, size));
             w = (int)Math.Ceiling(widest) + 2 * side;

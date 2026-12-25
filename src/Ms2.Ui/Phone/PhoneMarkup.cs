@@ -41,12 +41,17 @@ public static class PhoneMarkup
     }
 
     /// <summary>The text alone, on one line.</summary>
-    public static string Text(string html)
+    public static string Text(string html) => Joined(html, ' ');
+
+    /// <summary>The text alone, with its lines.</summary>
+    public static string Lines(string html) => Joined(html, '\n');
+
+    static string Joined(string html, char between)
     {
         var text = new System.Text.StringBuilder();
         foreach (var r in Read(html, PhoneKit.White))
         {
-            if (text.Length > 0) text.Append(' ');
+            if (text.Length > 0) text.Append(between);
             foreach (var run in r.Runs) text.Append(run.Text);
         }
         return text.ToString();
