@@ -7587,7 +7587,8 @@ public partial class LiveSession : Node
             {
                 th.TradeCallback("OnLock", mesos);
                 await Frames(90);
-                for (int tries = 0; tries < 10 && !th.TradeBothLatched; tries++)
+                // by the clock: the two clients seldom run at the same frame rate, and the slow one still lays its things
+                for (ulong end = Time.GetTicksMsec() + 120_000; Time.GetTicksMsec() < end && th.TradeDialogShown && !th.TradeBothLatched;)
                 {
                     await Until(() => th.TradeBothLatched || !th.TradeMineLatched, 60 * 6);
                     if (!th.TradeMineLatched && th.TradeDialogShown) { GD.Print("live: trade: unlatched, locking again"); th.TradeCallback("OnLock", mesos); await Frames(60); }
