@@ -59,7 +59,7 @@ public sealed partial class OptionWindow : IOptionWindow, IDrawnWindow
     /// <summary>The page goes on until this much of it is left in view, in steps of ten.</summary>
     const int PageShown = 500, PageStep = 10;
     public const double FilterX = 6, FilterY = 10, FilterWidth = 447, FilterHeight = 26, ClearX = 459, ClearWidth = 26;
-    public const double KeysX = 6, KeysY = 42, KeyHeight = 34, KeyWidth = 469, UnbindX = 443, UnbindWidth = 24;
+    public const double KeysX = 6, KeysY = 42, KeyHeight = 34, KeyWidth = 479, UnbindX = 452.4, UnbindWidth = 24.5;
     public const int KeysShown = 14;
     public const double SliderLead = 8, SliderTrack = 273, SliderRange = SliderTrack - 16, ThumbX = -1.2, ThumbWidth = 22, SliderHeight = 23;
     public const double MenuRowHeight = 26, MenuRim = 1, MenuBarWidth = 24, MenuArrow = 25;
@@ -135,6 +135,7 @@ public sealed partial class OptionWindow : IOptionWindow, IDrawnWindow
     void Follow()
     {
         if (Page == null) return;
+        if (Page != shown) { PageShownNow(); return; }     // the old page's place is not the new one's
         Measure();
         SyncFields();
         if (menuOf is { } c && (!c.Takes || c.Items.Count != menuBar.Rows || !Rows.Contains(c)) || menuHits && Form.Hits.Count + 1 != menuBar.Rows) CloseMenu();
@@ -152,6 +153,8 @@ public sealed partial class OptionWindow : IOptionWindow, IDrawnWindow
     }
 
     bool placing;
+    /// <summary>The page the bar stands for.</summary>
+    OptionSheet shown;
 
     /// <summary>Another page is shown, or this window is a new one: it stands where it was seen last.</summary>
     void PageShownNow()
@@ -159,6 +162,7 @@ public sealed partial class OptionWindow : IOptionWindow, IDrawnWindow
         if (Page == null) return;
         CloseMenu();
         held = focused = null;
+        shown = Page;
         placing = true;
         try
         {
@@ -247,7 +251,7 @@ public sealed partial class OptionWindow : IOptionWindow, IDrawnWindow
         OptionSpot.Filter => new(PageX + FilterX, PageY + FilterY, FilterWidth, FilterHeight),
         OptionSpot.FilterClear => new(PageX + ClearX, PageY + FilterY, ClearWidth, FilterHeight),
         OptionSpot.Cell => CellBox(h.Index % 4).Moved(PageX + KeysX, KeyRowY(h.Index / 4)),
-        OptionSpot.Unbind => new(PageX + KeysX + UnbindX, KeyRowY(h.Index) + 1, UnbindWidth, KeyHeight - 2),
+        OptionSpot.Unbind => new(PageX + KeysX + UnbindX, KeyRowY(h.Index), UnbindWidth, 30),
         OptionSpot.MenuRow => new(menu.X + MenuRim, menu.Y + MenuRim + (h.Index - menuBar.First) * MenuRowHeight, menu.Width - 2 * MenuRim - (menuBar.Last > 0 ? MenuBarWidth : 0), MenuRowHeight),
         OptionSpot.Menu => menu,
         _ => default,
@@ -255,7 +259,7 @@ public sealed partial class OptionWindow : IOptionWindow, IDrawnWindow
 
     double KeyRowY(int row) => PageY + KeysY + (row - Scroll.First) * KeyHeight;
     /// <summary>The cells of an action's keys, in its row.</summary>
-    public static OptionBox CellBox(int slot) => slot switch { 0 => new(149, 1, 80, 32), 1 => new(264, 1, 80, 32), _ => new(379, 1, 60, 32) };
+    public static OptionBox CellBox(int slot) => slot switch { 0 => new(152.2, 0, 81.6, 31), 1 => new(269.6, 0, 81.6, 31), _ => new(387, 0, 61.3, 31) };
 
     /// <summary>Where a row of the page takes the mouse in the window.</summary>
     public OptionBox BoxOf(OptionControl c)
@@ -594,20 +598,21 @@ public sealed partial class OptionWindow : IOptionWindow, IDrawnWindow
 
     // ---- the keys
 
-    const int EnterKey = 13, SpaceKey = 32, LeftKey = 37, RightKey = 39, DeleteKey = 46;
+    const int EnterKey = 13, EndKey = 35, HomeKey = 36, LeftKey = 37, RightKey = 39, DeleteKey = 46;
 
-    /// <summary>A key: Enter in the search goes to its first match, Delete takes the row pressed last back to its default, the arrows move its slider and
-    /// Space and Enter press it, as the movie's focused control does. Not while a cell waits for its key.</summary>
-    public void Key(int code)
+    /// <summary>A key goes down or up: Enter in the search leads to its first match. The slider pressed last follows the arrows, at their release
+    /// Home and End, and Delete takes it back to its default. A tick has no keys, as in the movie: the same keys are the game's. Not while
+    /// a cell waits for its key.</summary>
+    public void Key(int code, bool down)
     {
         if (Form.Cell != null) return;
-        if (search is { Focused: true }) { if (code == EnterKey) Form.GoToFirst(); return; }
-        if (focused is not { Takes: true } c || c.Kind == OptionKind.Input || !Rows.Contains(c)) return;
+        if (search is { Focused: true }) { if (down && code == EnterKey) Form.GoToFirst(); return; }
+        if (focused is not { Takes: true, Kind: OptionKind.Slider } c || !Rows.Contains(c)) return;
         switch (code)
         {
-            case DeleteKey: Form.Reset(c); break;
-            case LeftKey or RightKey when c.Kind == OptionKind.Slider: Form.Slide(c, c.Value + (code == LeftKey ? -c.Step : c.Step)); break;
-            case SpaceKey or EnterKey when c.Kind is OptionKind.Check or OptionKind.Radio or OptionKind.Button: Form.Press(c); break;
+            case DeleteKey when down: Form.Reset(c); break;
+            case LeftKey or RightKey when down: Form.Slide(c, c.Value + (code == LeftKey ? -c.Step : c.Step)); break;
+            case HomeKey or EndKey when !down: Form.Slide(c, code == HomeKey ? c.Min : c.Max); break;
         }
     }
 
@@ -674,7 +679,7 @@ public sealed partial class OptionWindow : IOptionWindow, IDrawnWindow
     }
 
     /// <summary>A box's typed text in the window: between its rims, before a button in it.</summary>
-    static OptionBox TextOf(OptionBox b, double end) => new(b.X + TextRim, b.Y, end - b.X - 2 * TextRim, b.Height);
+    public static OptionBox TextOf(OptionBox b, double end) => new(b.X + TextRim, b.Y, end - b.X - 2 * TextRim, b.Height);
     public static readonly OptionBox SearchText = TextOf(SearchBox, GoBox.X + TextRim - 2);
 
     void PlaceFields()

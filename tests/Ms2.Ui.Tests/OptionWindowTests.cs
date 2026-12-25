@@ -102,6 +102,64 @@ public class OptionWindowTests
         Assert.That(bad, Is.Empty, string.Join("\n", bad));
     }
 
+    /// <summary>A key table with one skill slot that has a key or none.</summary>
+    sealed class OneSlot : IKeyTable
+    {
+        public bool Bound = true;
+        public IReadOnlyList<KeySetting> GetSettingList(int category) => Array.Empty<KeySetting>();
+        public int FindKeyByActionAndPriority(long action, int priority) => 0;
+        public string GetKeyName(int key) => "";
+        public string ActionName(long action) => "";
+        public int GetQuickSlotActionCount() => 1;
+        public long GetQuickSlotAction(int index) => 1;
+        public int FindKeyByQuickSlot(int index, int priority) => Bound ? 65 : 0;
+    }
+
+    /// <summary>Apply goes on with a change and off when it is pressed, whatever saving asks first, as in the movie.</summary>
+    [Test, GameData]
+    public void ApplyGoesOnAndOffAsInTheMovie()
+    {
+        const int Wait = 40;      // the movie takes no second press sooner
+        var b = Open();
+        var h = b.P.H;
+        var slots = new OneSlot();
+        b.P.Movie.OverrideKeys = b.Host.OverrideKeys = slots;
+        b.P.Movie.SetApplyEnabled(false);
+        var bad = new List<string>();
+        void Step(string what, bool on, int saved, int asked)
+        {
+            string State(Host host, bool apply) => $"apply {apply}, saved {host.Log.Count(l => l == "save")}, asked {host.Log.Count(l => l == "box 84a OnSave")}";
+            string movie = State(b.P.Movie, Rt.ToBoolean(h.Get(h.Child("m_apply"), "enabled"))), ours = State(b.Host, b.Form.ApplyEnabled);
+            if (movie != ours) bad.Add($"{what}: {ours}, in the movie {movie}");
+            if (movie != $"apply {on}, saved {saved}, asked {asked}") bad.Add($"{what}: the movie has {movie}");
+        }
+        var apply = OptionWindow.ApplyBox;
+        void Press() => b.ClickAt(apply.X + apply.Width / 2, apply.Y + apply.Height / 2, Wait);
+        var tick = b.W.Rows.First(c => c.Shown && c.Takes && c.Kind == OptionKind.Check && b.W.BoxOf(c).Bottom < 600);
+        var box = b.W.BoxOf(tick);
+        void Change() => b.ClickAt(box.X + 8, box.Y + box.Height / 2, Wait);
+        void Answer(int n) { b.P.Movie.Dialog.OnMessage("OnSave", n); b.Host.Dialog.OnMessage("OnSave", n); b.Ticks(Wait); }
+        Press();
+        Step("pressed while off", false, 0, 0);
+        Change();
+        Step("changed", true, 0, 0);
+        Press();
+        Step("pressed", false, 1, 0);
+        Press();
+        Step("pressed again", false, 1, 0);
+        slots.Bound = false;
+        Change();
+        Press();
+        Step("pressed without a key", false, 1, 1);
+        Answer(1);
+        Step("answered no", false, 1, 1);
+        Change();
+        Press();
+        Answer(0);
+        Step("answered yes", false, 2, 2);
+        Assert.That(bad, Is.Empty, string.Join("\n", bad));
+    }
+
     /// <summary>Every row of every page pressed at its left end, in its middle and at its right end, the page wheeled to it.</summary>
     [Test, GameData]
     public void TheMouseDoesWhatItDoesInTheMovie([Values] bool features)
@@ -157,5 +215,90 @@ public class OptionWindowTests
         Assert.That(lists, Is.GreaterThan(5));
         Assert.That(shut, Is.SubsetOf(new[] { "m_shadow", "m_optimalHide", "m_multisampling" }));
         Assert.That(bad, Is.Empty, string.Join("\n", bad.Take(40)));
+    }
+
+    const int Space = 32, Enter = 13, End = 35, Home = 36, Left = 37, Up = 38, Right = 39, Down = 40, Delete = 46, PageUp = 33, PageDown = 34;
+
+    /// <summary>The row pressed last has the keys, in the movie and here.</summary>
+    [Test, GameData]
+    public void TheKeysDoWhatTheyDoInTheMovie()
+    {
+        var b = Open(features: true);
+        var bad = new List<string>();
+        int kinds = 0;
+        foreach (int tab in b.P.Tabs.Keys)
+        {
+            b.Show(tab);
+            if (b.W.OnKeys) continue;
+            var (ox, oy) = b.Origin;
+            for (int guard = 0; b.W.Offset > 0 && guard < 60; guard++) { b.Move(ox + 400, oy + 300); b.Wheel(1); }
+            foreach (var kind in new[] { OptionKind.Check, OptionKind.Radio, OptionKind.Slider })
+            {
+                if (b.W.Rows.FirstOrDefault(c => c.Kind == kind && c.Takes && b.W.BoxOf(c).Bottom < 600) is not { } c) continue;
+                kinds++;
+                var box = b.W.BoxOf(c);
+                b.ClickAt(box.X + box.Width * (kind == OptionKind.Slider ? .4 : .02), box.Y + box.Height / 2);
+                foreach (uint key in new uint[] { Space, Enter, Left, Left, Right, Up, Down, Home, End, PageUp, PageDown, Delete })
+                {
+                    b.P.H.Player.Key(key, 0, true, false); b.H.Player.Key(key, 0, true, false);
+                    b.P.H.Player.Key(key, 0, false, false); b.H.Player.Key(key, 0, false, false);
+                    b.Ticks(2);
+                    foreach (var d in OptionFormTests.Differences(b.P.H, b.Form, b.Form.Current.Index)) bad.Add($"page {tab} {kind} {c.Name}, key {key}: {d}");
+                }
+            }
+        }
+        Assert.That(kinds, Is.GreaterThan(10));
+        Assert.That(bad, Is.Empty, string.Join("\n", bad.Take(40)));
+    }
+
+    /// <summary>A page begins at its top, whatever the page before it was scrolled to; one that was left is there again where it was.</summary>
+    [Test, GameData]
+    public void APageBeginsAtItsTop()
+    {
+        var b = Open(features: true);
+        int seen = 0;
+        foreach (int from in b.P.Tabs.Keys)
+            foreach (int to in b.P.Tabs.Keys)
+            {
+                if (from == to) continue;
+                b.Form.ShowTab(from);
+                if (b.W.Scroll.Last == 0) continue;
+                b.W.Scroll.MoveTo(b.W.Scroll.Last);
+                b.Form.ShowTab(to);
+                Assert.That(b.W.Scroll.First, Is.Zero, $"page {to} after the end of {from}");
+                seen++;
+            }
+        Assert.That(seen, Is.GreaterThan(50));
+    }
+
+    /// <summary>The window is made anew for the same form (another size, another kind of window): its page, its place and what is not
+    /// saved are the same, and the window before it has let go.</summary>
+    [Test, GameData]
+    public void AnotherWindowGoesOnWhereTheFirstOneStood()
+    {
+        var b = Open();
+        int tab = b.P.Tabs.Keys.First(t => b.Form.ShowTab(t) && b.W.Scroll.Last > 100 && !b.W.OnKeys && b.W.Rows.Any(r => r.Kind == OptionKind.Check && r.Takes));
+        var c = b.W.Rows.First(r => r.Kind == OptionKind.Check && r.Takes);
+        bool was = c.Selected;
+        b.Form.Press(c);
+        b.W.Scroll.MoveTo(100);
+        var (sheet, form, first) = (b.Form.Current, b.Form, b.W);
+        first.Leave();
+        var next = new OptionWindow(form);
+        Assert.That(next.Page, Is.SameAs(sheet));
+        Assert.That(next.Scroll.First, Is.EqualTo(100));
+        Assert.That(c.Selected, Is.EqualTo(!was));
+        Assert.That(form.ApplyEnabled);
+        first.TakeDirty();
+        form.Press(c);
+        Assert.That(first.Dirty, Is.False, "the first window hears nothing any more");
+        Assert.That(next.Dirty);
+
+        // the controller of the next window takes the form as it is: the dialog's pages are not loaded again
+        var again = new GameOptionController { Dialog = b.Host.Dialog };
+        b.Host.Log.Clear();
+        again.Continue(form);
+        Assert.That(again.Form.Current, Is.SameAs(sheet));
+        Assert.That(b.Host.Log, Is.Empty);
     }
 }

@@ -30,7 +30,8 @@ public sealed partial class OptionForm
     }
 
     /// <summary>The line over the matches.</summary>
-    public string HitsTitle => Query.Length == 0 ? "Search results" : hits.Count == 0 ? "No matches" : hits.Count == 1 ? "1 match" : hits.Count + " matches";
+    public string HitsTitle => HitsText(Query, hits.Count);
+    public static string HitsText(string query, int count) => query.Length == 0 ? "Search results" : count == 0 ? "No matches" : count == 1 ? "1 match" : count + " matches";
     public static string HitText(OptionSearchHit hit) => hit.Page + ": " + hit.Label;
 
     /// <summary>Opens a match's page with its row in view.</summary>

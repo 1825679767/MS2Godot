@@ -255,12 +255,15 @@ public class OptionFormTests
         p.Movie.Dialog.Call("OnSave"); p.Form.Apply();
         p.Settle();
         Assert.That(Done(p.Native), Is.EqualTo(Done(p.Movie)));
-        Assert.That(p.Form.ApplyEnabled, Is.EqualTo(Rt.ToBoolean(p.H.Get(p.H.Child("m_apply"), "enabled"))));
+        // the movie's own button was not pressed here; OptionWindowTests.ApplyGoesOnAndOffAsInTheMovie presses both
+        Assert.That(p.Form.ApplyEnabled, Is.False);
         bad.AddRange(KeptDifferences(p, "applied"));
         foreach (int which in new[] { 0, 1 })
         {
             p.Show(1);
-            p.Movie.Dialog.ResetPages(which); p.Native.Dialog.ResetPages(which);
+            // the answers of the question behind the button for the defaults
+            p.Movie.Dialog.OnMessage("OnInit", which); p.Native.Dialog.OnMessage("OnInit", which);
+            Assert.That(p.Form.ApplyEnabled, Is.True, $"defaults {which} can be applied");
             p.Settle(); p.Native.Dialog.Update();
             foreach (int tab in p.Tabs.Keys)
             {

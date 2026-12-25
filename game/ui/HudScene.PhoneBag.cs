@@ -145,6 +145,7 @@ public partial class HudScene
         if ((phoneScreenWait -= delta) > 0) return;
         phoneScreenWait = PhoneScreenSeconds;
         WatchPhoneMenu();
+        optionView?.Watch(PhoneScreenSeconds);
         var quests = PhoneQuests;
         var skills = PhoneSkills;
         var map = PhoneMapPage?.Window;

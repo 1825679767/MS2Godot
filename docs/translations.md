@@ -63,6 +63,10 @@ these keys (the KMS data has the Limit Break rows, for example) keeps its own te
 | `$s_unlimited_enchant_dialog_retry` | Limit Break dialog retry button |
 | `$s_ms2godot_language_next_scene` | Notice after a language change in the field: the new language applies from the next visit to character select |
 | `$s_ms2godot_language_preparing` | Line at the top of the window while the texts of a language chosen at login or character select are prepared |
+| `$s_ms2godot_option_in_game` | The options on a phone, at login: why a page that is off cannot be opened |
+| `$s_ms2godot_option_go_there` | The options on a phone: the button of the text size row on the page of the touch controls; it opens the page the setting is on |
+| `$s_ms2godot_option_keep` | The options on a phone: the answer that leaves a row as it is |
+| `$s_ms2godot_option_reset_row` | The options on a phone, after a finger was held on a row: the question before it goes back to its default |
 | `$s_ms2godot_options_next_map` | Notice on OK / Apply in the options when a changed setting takes effect on the next map |
 | `$s_ms2godot_guide_tap_menu` | The arrow of a guide at the folded menu's icon, on a phone: tap the menu (the client's own says click) |
 | `$s_ms2godot_touch_main` | The menu after a finger was held on an item in a window: does what a double click does |

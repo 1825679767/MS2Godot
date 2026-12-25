@@ -35,14 +35,15 @@ public sealed class OptionWindowHost : NativeWindowHost
         Window.TakeFields(new NativeTextField(Player, e, "m_optionSearch", 0), new NativeTextField(Player, e, "m_keyFilter", 0),
             i => new NativeTextField(Player, e, "m_numberInput" + i, 4, "0-9"));
         UiScrollPolicy.PagesWhere(e, () => Window.OverPage);
-        Player.Call(Player.Stage, "addEventListener", new object[]
-        {
-            "keyDown", new AsPlainFunction(Player.RT, new NativeMethod("options.keyDown", (_, a) =>
+        foreach (bool down in new[] { true, false })
+            Player.Call(Player.Stage, "addEventListener", new object[]
             {
-                if (a.Length > 0 && a[0] is AsKeyboardEvent k && !controller.IsClosed) Window.Key((int)k.keyCode);
-                return Rt.Undef;
-            })),
-        });
+                down ? "keyDown" : "keyUp", new AsPlainFunction(Player.RT, new NativeMethod("options.key", (_, a) =>
+                {
+                    if (a.Length > 0 && a[0] is AsKeyboardEvent k && !controller.IsClosed) Window.Key((int)k.keyCode, down);
+                    return Rt.Undef;
+                })),
+            });
     }
 
     public override void Release()

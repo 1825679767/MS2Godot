@@ -328,7 +328,8 @@ public sealed partial class OptionForm : IOptionTab
     // ---- what the player does
 
     public void Defaults() { LeaveCell(); dialog.Call("OnInit"); Touch(); }
-    public void Apply() { if (!ApplyEnabled) return; LeaveCell(); dialog.Call("OnSave"); Touch(); }
+    /// <summary>The button goes off with the press, whatever saving asks first.</summary>
+    public void Apply() { if (!ApplyEnabled) return; LeaveCell(); ApplyEnabled = false; dialog.Call("OnSave"); Touch(); }
     /// <summary>OK and the close button ask alike when something is not saved.</summary>
     public void Close() { LeaveCell(); dialog.Call("OnCloseDialog"); }
 

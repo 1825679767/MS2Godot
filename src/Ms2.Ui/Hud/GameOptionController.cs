@@ -32,6 +32,10 @@ public sealed class GameOptionController : UiController, IOptionTab
     public IOptionTab Controls => (IOptionTab)Form ?? this;
     bool formLoaded;
 
+    /// <summary>Takes over the form of the controller whose window this one replaces: the dialog's pages stay loaded, so everything the
+    /// player did and where the page stands stays too.</summary>
+    public void Continue(OptionForm form) => (Form, formLoaded) = (form, true);
+
     public override AsObject FindEntity() => Native != null ? Native.Open(Host) : base.FindEntity();
     public override bool CoversStage => Native is { CoversStage: true };
 
