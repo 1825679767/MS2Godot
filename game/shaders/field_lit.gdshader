@@ -127,7 +127,7 @@ uniform float own_dimmer = 0.9;
 uniform sampler2D base_tex : filter_linear_mipmap_anisotropic, repeat_enable;
 uniform sampler2D dark_tex : filter_linear_mipmap_anisotropic, repeat_enable;
 #ifdef DYE
-// the dye of a character material on a field mesh (ModelMesh.DyeMap): the control map's weights and the mesh's OverrideColor0..2
+// the dye of a character material on a field mesh (MeshDye.DyeMap): the control map's weights and the mesh's OverrideColor0..2
 uniform sampler2D ctrl_tex : filter_linear_mipmap_anisotropic, repeat_enable;
 uniform vec3 color0 = vec3(1.0, 0.0, 0.0);
 uniform vec3 color1 = vec3(0.0, 1.0, 0.0);

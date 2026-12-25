@@ -3026,11 +3026,22 @@ public partial class LiveSession
                     live.CubeCraft.InCubeMode && tip.ShownAction == 0xc && wantDown.Length > 0 && tip.ShownText == wantDown);
                 Shot("tooltip_putdown.png");
                 if (!live.CubeCraft.InCubeMode) continue;
+                var guideAt = live.CubeCraft.Current?.Cell;
                 await PressActionKey(frames);
                 await until(() => !live.CubeCraft.InCubeMode, 60 * 5);
                 await frames(30);
                 Check($"{step}: the put-down ended the carry and the put-down tooltip is gone", !live.CubeCraft.InCubeMode && tip.ShownAction != 0xc);
                 // the cube it stands as is the lift again (CubeLifts)
+                // it may stand a cell lower than the first, in reach from one side only
+                for (int side = 0; side < 4 && guideAt is { } ga && live.Liftables.Find(live.Liftables.Polled)?.CubeKey == null; side++)
+                {
+                    var off = new Vector3(side == 0 ? 100 : side == 1 ? -100 : 0, 10, side == 2 ? 100 : side == 3 ? -100 : 0);
+                    live.player.GlobalPosition = FieldBuilder.ToGodotPoint(new Ms2.Formats.Model.Vec3(ga.X, ga.Y, ga.Z)) + off;
+                    live.player.Velocity = Vector3.Zero;
+                    live.player.Face(new Vector3(-off.X, 0, -off.Z));
+                    await frames(40);
+                    GD.Print($"live: combat {step}: beside the cube at {ga}, side {side}: pc {live.OwnPoint}, lift '{live.Liftables.Polled}'");
+                }
                 await until(() => live.Liftables.Find(live.Liftables.Polled)?.CubeKey != null && live.ActionKeyCode(tfc.CurrentAction) == 0x15, 60 * 5);
                 await frames(20);
                 var down = live.Liftables.Find(live.Liftables.Polled);

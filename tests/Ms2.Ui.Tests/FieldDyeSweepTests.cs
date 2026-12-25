@@ -8,7 +8,7 @@ using NUnit.Framework;
 namespace Ms2.Ui.Tests;
 
 /// <summary>
-/// The models drawn as field meshes whose material dyes its base map (<see cref="ModelMesh.DyeMap"/>;
+/// The models drawn as field meshes whose material dyes its base map (<see cref="MeshDye.DyeMap"/>;
 /// MS2StandardMaterial::HandleColorOverride, ms2standardmaterial.cpp:85-110): shop dummies, weapon racks, a few props. The fitting
 /// dolls' base map is the control map itself (red, green, blue weights), so an undyed one shows in raw colours.
 /// </summary>
@@ -31,8 +31,8 @@ public class FieldDyeSweepTests
                 var bytes = packs.Read(archive, entry);
                 if (bytes.AsSpan().IndexOf("OverrideColor0"u8) < 0) return;
                 foreach (var m in ModelData.Load(NifFile.Load(spec, bytes)).Meshes)
-                    if (m.DyeMap != null)
-                        dyed[archive + ":" + entry] = $"{m.Name} {m.DyeMap} base {m.Textures.GetValueOrDefault("base")} "
+                    if (m.DyeMap() != null)
+                        dyed[archive + ":" + entry] = $"{m.Name} {m.DyeMap()} base {m.Textures.GetValueOrDefault("base")} "
                             + string.Join(" ", Enumerable.Range(0, 3).Select(i => m.ExtraColors.TryGetValue("OverrideColor" + i, out var c) ? $"({c[0]:0.##} {c[1]:0.##} {c[2]:0.##})" : "-"));
             });
         var flats = new FlatLibrary(packs);

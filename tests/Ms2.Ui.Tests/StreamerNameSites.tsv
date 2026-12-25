@@ -66,6 +66,7 @@ src/Ms2.Ui/CubeLooks.cs	Exists(name)	-	game data
 src/Ms2.Ui/CubeLooks.cs	name	-	game data
 src/Ms2.Ui/CubePlots.cs	owner	1	not drawn: the owner's id
 src/Ms2.Ui/FieldObjectStates.cs	l.Name	-	game data
+src/Ms2.Ui/FieldObjectStates.cs	lifts[name].Position	-	game data
 src/Ms2.Ui/FieldObjectStates.cs	m.Name	-	game data
 src/Ms2.Ui/FieldObjectStates.cs	name	-	game data
 src/Ms2.Ui/GameEventStates.cs	name	-	game data

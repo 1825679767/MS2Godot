@@ -1604,8 +1604,8 @@ public sealed class ModelBuilder
         return new Vector4(k, lo, hi, 0f);
     }
 
-    // the dye step is a form of its own (ModelMesh.DyeMap): a few placed models have one, the rest pay nothing for it
-    static string DyeDefine(ModelMesh m) => m.DyeMap != null ? "#define DYE\n" : "";
+    // the dye step is a form of its own (MeshDye.DyeMap): a few placed models have one, the rest pay nothing for it
+    static string DyeDefine(ModelMesh m) => m.DyeMap() != null ? "#define DYE\n" : "";
 
     /// <summary>The code of the dyed forms, for the shader check (the lamp shadow and culling lines meet no dye line).</summary>
     internal static IEnumerable<(string Name, string Code)> DyeShaderForms()
@@ -1797,7 +1797,7 @@ public sealed class ModelBuilder
             TrackFieldMaterial(sm);
             sm.SetShaderParameter(ShaderParam.HasTex, tex != null);
             if (tex != null) sm.SetShaderParameter(ShaderParam.BaseTex, tex);
-            if (m.DyeMap is { } dye)
+            if (m.DyeMap() is { } dye)
             {
                 sm.SetShaderParameter(ShaderParam.CtrlTex, Texture(dye));
                 SetDyeColors(sm, m);
