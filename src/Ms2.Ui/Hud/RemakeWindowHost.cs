@@ -7,7 +7,7 @@ namespace Ms2.Ui.Hud;
 /// The attribute window drawn by the engine, on the stage of the dialogs (<see cref="NativeWindowHost"/>). What the window reports
 /// reaches <see cref="ItemRemakeOptionDialogController"/> as the movie's callbacks do. It stands and goes with the talk.
 /// </summary>
-public sealed class RemakeWindowHost : NativeWindowHost
+public sealed partial class RemakeWindowHost : NativeWindowHost
 {
     public readonly RemakeWindow Window;
     readonly ItemRemakeOptionDialogController controller;

@@ -73,7 +73,7 @@ public readonly record struct EnchantRows(double Prop, double Slots, int Ingredi
 /// The enchant window beside the smith's talk, of the enchant and of the peachy enchant: its places, its scroll bars and what the
 /// mouse does. The places are the ones of the original window's layout (uiitemenchantdialog) and those its panel takes at rest.
 /// </summary>
-public sealed class EnchantWindow : EnchantWindowState, IDrawnWindow
+public sealed partial class EnchantWindow : EnchantWindowState, IDrawnWindow
 {
     public const double Width = 835, Height = 688;
     /// <summary>The panel, its lines at rest and the chosen item's slot before and after the item is known.</summary>
