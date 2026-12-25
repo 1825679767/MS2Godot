@@ -230,7 +230,7 @@ public partial class PhoneMailDriver : Node
     {
         await Open(-1);
         Check(Win != null, "the phone's window opens");
-        AllPictures(BoxCanvas);
+        AllPictures(BoxCanvas.Set.Art);
         await Look("no-letters");
         await Open(20);
         Check(Win.Mail.Rows.Count == MailWindowState.PageRows, $"a page has {Win.Mail.Rows.Count} letters");
@@ -328,7 +328,7 @@ public partial class PhoneMailDriver : Node
         await Seconds(4);
         for (int i = 0; i < 60; i++) { await Frames(1); if (Win.Dirty || Win.Counting) marked++; }
         Check(marked == 0, $"{marked} of 60 frames draw though nothing changes");
-        AllPictures(BoxCanvas);      // the letters' too, before other edges have others made
+        AllPictures(BoxCanvas.Set.Art);      // the letters' too, before other edges have others made
         await Edges();
     }
 
@@ -358,10 +358,10 @@ public partial class PhoneMailDriver : Node
     }
 
     /// <summary>The data has every picture the window asked for, and each was made before the window opened, none while it was drawn.</summary>
-    void AllPictures(PhoneCanvas c)
+    void AllPictures(PhoneArt art)
     {
-        foreach (var name in c.Set.Art.Missing) Check(false, "no picture for " + name);
-        foreach (var name in c.Set.Art.Late) if (PhoneArt.Owns(name)) Check(false, $"the picture {name} is made while the window is drawn");
+        foreach (var name in art.Missing) Check(false, "no picture for " + name);
+        foreach (var name in art.Late) if (PhoneArt.Owns(name)) Check(false, $"the picture {name} is made while the window is drawn");
     }
 
     /// <summary>Both sides keep the room of the larger one, so that is the one that grows.</summary>
@@ -379,7 +379,7 @@ public partial class PhoneMailDriver : Node
         await Tap(Win, Win.Bar, "write");
         await Seconds(0.8);
         Check(Page != null, "the page to write a letter opens");
-        AllPictures(PageCanvas);
+        AllPictures(PageCanvas.Set.Art);
         Send.Send = p => sent.Add(Told(p));
         Send.Names = () => new[] { "Marla", "Marvin", "Mapler", "WWWWWWWWWWWW", "Mary", "Mask", "Other" };
         await Seconds(0.4);
@@ -424,7 +424,7 @@ public partial class PhoneMailDriver : Node
         await Seconds(0.3);
         await LookPage("write-long");
         await CaretWhereTapped();
-        AllPictures(PageCanvas);
+        AllPictures(PageCanvas.Set.Art);
         var typed = Send.Typed;
         var open = Page;
         var edges = TouchDisplay.TestSafe;
