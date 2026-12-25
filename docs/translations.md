@@ -44,7 +44,8 @@ For each key the client takes the first of:
 1. the folder's own string tables (`korflash.xml`, `usmsubtitletext.xml`, `stringmovie.xml`) from the data;
 2. this folder's `ms2godot.xml`; for `kr`, when its tables are in Korean, then our own Korean texts of the phone windows
    (`src/Ms2.Formats/World/OwnKoreanText.cs`); for the other languages our own texts of the npc shop's phone page and of the
-   menu after a held finger (`src/Ms2.Formats/World/OwnPhoneText.cs`);
+   menu after a held finger (`src/Ms2.Formats/World/OwnPhoneText.cs`), and for `cn` all our own texts
+   (`src/Ms2.Formats/World/OwnChineseText.cs`). These are machine written: corrections are welcome;
 3. the `kr` folder's tables (rows in Korean are skipped outside the `kr` folder), or for `kr` the `en` folder's;
 4. the built-in English text below.
 
@@ -308,6 +309,8 @@ these keys (the KMS data has the Limit Break rows, for example) keeps its own te
 | `$s_ms2godot_server_signal` | Column head: how well a server can be reached |
 | `$s_ms2godot_server_korean` | A server of the Korean version |
 | `$s_ms2godot_server_global` | A server of the global version |
+| `$s_ms2godot_server_chinese` | Name of the Chinese game files; no server runs that version here |
+| `$s_ms2godot_server_files_chinese` | Under the list, while Chinese game files are used: which servers they work with |
 | `$s_ms2godot_server_checking` | State of a server that has not answered yet |
 | `$s_ms2godot_server_up` | State of a server that answers |
 | `$s_ms2godot_server_down` | State of a server that does not answer |
@@ -335,14 +338,16 @@ these keys (the KMS data has the Limit Break rows, for example) keeps its own te
 | `$s_ms2godot_server_files_own` | In the list while streaming, instead of the folder: the server has its own game files |
 | `$s_ms2godot_server_files_hint` | In the dialog after a folder was chosen |
 | `$s_ms2godot_server_files_checking` | Under the list and in the dialog, while a folder is read |
-| `$s_ms2godot_server_files_of` | Under the list, {0} is one of the next five texts: why the folder of a server cannot be used |
+| `$s_ms2godot_server_files_of` | Under the list, {0} is one of the next six texts: why the folder of a server cannot be used |
 | `$s_ms2godot_server_files_none` | Why a folder of game files cannot be used; the setup screen says it too |
 | `$s_ms2godot_server_files_gone` | The same |
 | `$s_ms2godot_server_files_no_xml` | The same |
 | `$s_ms2godot_server_files_no_model` | The same |
 | `$s_ms2godot_server_files_unread` | The same |
+| `$s_ms2godot_server_files_part` | The same: an archive that is split into parts lacks one |
 | `$s_ms2godot_server_ask_global` | Question before connecting with game files of the other version, {0} is the server's name |
 | `$s_ms2godot_server_ask_korean` | The same |
+| `$s_ms2godot_server_ask_chinese` | The same: Chinese files on a global server |
 | `$s_ms2godot_server_restarting` | Under the list, while the game starts itself again, {0} is the server's name |
 | `$s_ms2godot_server_ask_close` | Question where the game cannot start itself again, {0} is the server's name |
 | `$s_ms2godot_server_close` | The button of that question that ends the program |

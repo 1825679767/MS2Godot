@@ -170,7 +170,11 @@ public sealed class ServerBrowser
     // ---- the note under the list
 
     /// <summary>What went wrong or why something cannot be done, "" for nothing.</summary>
-    public string Note { get; private set; } = "";
+    public string Note { get => note.Length == 0 && Chinese ? Text(LaunchText.FilesChinese) : note; private set => note = value; }
+    string note = "";
+    /// <summary>The loaded files are the Chinese ones: while there is nothing else to say, the page tells which servers they fit.</summary>
+    bool Chinese => chinese ??= LoadedGame() == ServerKind.Chinese;
+    bool? chinese;
     void Say(string key) => Note = key == null ? "" : Text(key);
     void SayOfFiles(string problem) => Note = Filled(LaunchText.FilesOf, Text(problem));
     string Filled(string key, string with) => string.Format(CultureInfo.InvariantCulture, Text(key), with);
@@ -235,6 +239,9 @@ public sealed class ServerBrowser
         if (StateOf(Chosen) == ServerState.Down) Open(ServerAsk.Down); else Join();
     }
 
+    /// <summary>The version of the files that <see cref="ServerAsk.Files"/> asks about.</summary>
+    ServerKind askedOf;
+
     /// <summary>Counts what makes a connection under way old: another choice, a question, the page's end.</summary>
     int going;
 
@@ -263,7 +270,7 @@ public sealed class ServerBrowser
         int at = list.IndexOf(e.Id);
         if (at < 0) return;
         e = list.Entries[at];           // the server can have told its version meanwhile
-        if (!e.AnyFiles && e.Kind != ServerKind.Unknown && game != ServerKind.Unknown && e.Kind != game) { Open(ServerAsk.Files); return; }
+        if (!e.AnyFiles && !GameFolder.Fits(e.Kind, game)) { askedOf = game; Open(ServerAsk.Files); return; }
         if (there)
         {
             Mark(e);
@@ -325,7 +332,7 @@ public sealed class ServerBrowser
     public string FilesButton => Text(Files == null ? LaunchText.FilesPick : LaunchText.FilesDefault);
     /// <summary>What a folder that was just chosen brings with it, "" for nothing to say.</summary>
     public string Hint { get; private set; } = "";
-    string Named(ServerKind kind) => kind switch { ServerKind.Korean => Text(LaunchText.Korean), ServerKind.Global => Text(LaunchText.Global), _ => "" };
+    string Named(ServerKind kind) => kind switch { ServerKind.Korean => Text(LaunchText.Korean), ServerKind.Global => Text(LaunchText.Global), ServerKind.Chinese => Text(LaunchText.Chinese), _ => "" };
 
     public string QuestionTitle => Question switch { ServerAsk.Add => Text(LaunchText.AddTitle), ServerAsk.Edit => Text(LaunchText.EditTitle), _ => "" };
     public string QuestionText => Question switch
@@ -333,7 +340,7 @@ public sealed class ServerBrowser
         ServerAsk.Remove => string.Format(CultureInfo.InvariantCulture, Text(LaunchText.AskRemove), NameOf(Chosen)),
         ServerAsk.Down => string.Format(CultureInfo.InvariantCulture, Text(LaunchText.AskDown), NameOf(Chosen)),
         ServerAsk.Quit => Text(LaunchText.AskQuit),
-        ServerAsk.Files => Filled(At(Chosen).Kind == ServerKind.Global ? LaunchText.AskGlobal : LaunchText.AskKorean, NameOf(Chosen)),
+        ServerAsk.Files => Filled(askedOf == ServerKind.Chinese ? LaunchText.AskChinese : At(Chosen).Kind == ServerKind.Global ? LaunchText.AskGlobal : LaunchText.AskKorean, NameOf(Chosen)),
         ServerAsk.Close => Filled(LaunchText.AskClose, NameOf(Chosen)), _ => "",
     };
     public string YesText => Text(Question switch { ServerAsk.Add => LaunchText.Add, ServerAsk.Edit => LaunchText.Save, ServerAsk.Remove => LaunchText.Remove, ServerAsk.Down => LaunchText.Connect, ServerAsk.Files => LaunchText.Files,
@@ -419,7 +426,7 @@ public sealed class ServerBrowser
         }
         // the folder of all servers is no own one
         bool common = CommonFiles() is { } c && GameFolder.Same(c, dir);
-        (Files, filesGame, Hint) = common ? (null, ServerKind.Unknown, "") : (dir, read.Kind, Text(LaunchText.FilesHint));
+        (Files, filesGame, Hint) = common ? (null, ServerKind.Unknown, "") : (dir, read.Kind, Text(read.Kind == ServerKind.Chinese ? LaunchText.FilesChinese : LaunchText.FilesHint));
         Tell();
     }
 

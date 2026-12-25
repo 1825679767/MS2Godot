@@ -2,7 +2,8 @@ namespace Ms2.Formats.World;
 
 /// <summary>
 /// Our own texts of the npc shop's phone page and of the menu after a held finger, in the languages beside English
-/// (<see cref="GameStrings.OwnFlashText"/>) and Korean (<see cref="OwnKoreanText"/>), by string folder. A language's table takes them
+/// (<see cref="GameStrings.OwnFlashText"/>) and Korean (<see cref="OwnKoreanText"/>), by string folder; Chinese has every text of ours
+/// (<see cref="OwnChineseText"/>). A language's table takes them
 /// where neither its data nor a translation file has the key.
 /// </summary>
 public static class OwnPhoneText
@@ -46,8 +47,8 @@ public static class OwnPhoneText
             "Precio", "Total", "Recibes", "Tienes", "OK",
             "Probar", "Receta", "Aquí no hay nada.", "No se encontró nada.", "Pronto habrá novedades",
             "Novedades: {0} d {1} h", "Novedades: {0} h {1} min", "Novedades: {0} min", "Este objeto está bloqueado."),
-        ["cn"] = Rows(
-            "梅瑞特", "更多", "请选择道具", "此道具", "已装备",
+        ["cn"] = Rows(OwnChineseText.Rows,
+            "蘑菇币", "更多", "请选择道具", "此道具", "已装备",
             "仅限已装备的道具", "预览", "发送到聊天", "指南", "主要操作",
             "其他操作", "现在无法进行。", "请稍候。", "价格已变更，请重新确认。",
             "价格", "合计", "获得", "持有", "确定",
@@ -61,6 +62,13 @@ public static class OwnPhoneText
             "試着", "レシピ", "何もありません。", "見つかりませんでした。", "まもなく新商品入荷",
             "新商品：{0}日{1}時間後", "新商品：{0}時間{1}分後", "新商品：{0}分後", "このアイテムはロックされています。"),
     };
+
+    static Dictionary<string, string> Rows(IReadOnlyDictionary<string, string> more, params string[] words)
+    {
+        var rows = Rows(words);
+        foreach (var (key, text) in more) rows.Add(key, text);
+        return rows;
+    }
 
     static Dictionary<string, string> Rows(params string[] words)
     {

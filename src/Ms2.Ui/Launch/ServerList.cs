@@ -29,8 +29,9 @@ public sealed record ServerEntry(string Name, string Host, int Port)
     public string Address => Host + ":" + Port.ToString(System.Globalization.CultureInfo.InvariantCulture);
 }
 
-/// <summary>Which game a login server runs: the Korean one or the global one.</summary>
-public enum ServerKind { Unknown, Korean, Global }
+/// <summary>Which game a login server runs: the Korean one or the global one. <see cref="Chinese"/> is said of game files only: no server
+/// is known to speak that version's protocol, so none is ever told apart as one.</summary>
+public enum ServerKind { Unknown, Korean, Global, Chinese }
 
 /// <summary>
 /// A login server address, "host:port", for the launcher's text fields. The host is a host name or an IPv4 literal;
