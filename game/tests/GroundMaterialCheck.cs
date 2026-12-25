@@ -138,7 +138,7 @@ public partial class GroundMaterialCheck : Node3D
         player.Landed += () => lands++;
         typeof(Player).GetMethod("NoteHit", Private).Invoke(player, new object[] { stone, 0 });
         string beforeSkid = player.GroundMaterial;
-        typeof(Player).GetMethod("DashSkid", Private).Invoke(player, new object[] { 0f });
+        typeof(Player).GetMethod("DashSkid", Private).Invoke(player, null);
         bool dash = beforeSkid == "water" && lands == 1 && player.GroundMaterial == "default";
 
         // one real step: a frame on the stone (the first refresh), a frame that starts the walk, then a 200 ms frame whose
