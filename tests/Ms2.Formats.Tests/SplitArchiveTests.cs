@@ -266,10 +266,12 @@ public class SplitArchiveTests
     public void ADamagedIndexSaysSo(Func<string, string> relist, Action<byte[]> retable, Action<byte[]> rehead)
     {
         WriteArchive(Map, PackVersion.OS2F, Files, relist, retable, rehead);
-        using var packs = new PackSet(root);
-        long before = GC.GetAllocatedBytesForCurrentThread();
-        Assert.That(() => packs.List(Map), Throws.InstanceOf<InvalidDataException>().With.Message.Contains("Map.m2h"));
-        Assert.That(GC.GetAllocatedBytesForCurrentThread() - before, Is.LessThan(8 << 20));
+        long bytes = Alloc.Least(() =>
+        {
+            using var packs = new PackSet(root);
+            Assert.That(() => packs.List(Map), Throws.InstanceOf<InvalidDataException>().With.Message.Contains("Map.m2h"));
+        });
+        Assert.That(bytes, Is.LessThan(8 << 20));
     }
 
     /// <summary>The index cut at every length and with every byte changed once: it lists nothing, reads as it was, or says it is damaged.</summary>
