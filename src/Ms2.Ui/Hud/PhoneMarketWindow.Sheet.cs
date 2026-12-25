@@ -51,7 +51,7 @@ public sealed partial class PhoneMarketWindow
         if (Preview != null) cells.Add(new("preview", Bags("preview"), () => Preview(id)));
         if (Link != null) cells.Add(new("link", Bags("link"), () => Link(id)));
         string label = goods.State == 4 ? T("$s_shop_soldout") : T(State.ButtonOf(row));
-        Foot(label, () => Act(id, key), State.RowEnabled(row) ? null : State.Waiting || State.Loading ? Wait : label, key, cells);
+        Foot(label, () => Act(id, key), State.RowEnabled(row) && goods.State != 4 ? null : State.Waiting || State.Loading ? Wait : label, key, cells);
     }
 
     void MesoSheet(int row)

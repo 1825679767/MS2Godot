@@ -552,7 +552,8 @@ public abstract class BlackMarketWindowState : IBlackMarketWindow
         var g => g.Period,
     };
 
-    public bool RowEnabled(int row) => !Waiting && !Loading && (GoodsAt(row) is { } g ? g.Own || g.State == 2 : MesosAt(row) != null);
+    /// <summary>A row's button takes a press. One of goods that are sold out does too: the press says so.</summary>
+    public bool RowEnabled(int row) => !Waiting && !Loading && (GoodsAt(row) is { } g ? g.Own || g.State is 2 or 4 : MesosAt(row) != null);
 
     /// <summary>A row's button: buys the goods, or takes the own ones back.</summary>
     public void PickButton(int row)
