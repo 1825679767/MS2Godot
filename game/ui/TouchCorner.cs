@@ -23,9 +23,11 @@ public sealed partial class TouchCorner : Node2D
     readonly TextPainter text;
     readonly TouchPaint menu, help;
     readonly List<Texture2D> menuPages = new(), helpPages = new();
-    // The mark: a menu entry's red circle, or the badge its counts stand on in data whose entries have no circle.
-    static readonly (string Part, string Picture)[] Marks = [("m_notifyRedCircle", ""), ("m_notifyCount", "/bg")];
-    readonly Vector2 markAt;
+    /// <summary>The mark in data whose entries have no red circle: its size in the entry's units and its colour, those of the circle.</summary>
+    const float DotSize = 21f;
+    static readonly Color DotRed = new(0xed1c24ff);
+    // where the mark is, in the entry's units from the icon's place
+    readonly Rect2 markBox;
     readonly NativeSkin mark;
     readonly Rect2 captionBox;
     readonly PaintStyle caption;
@@ -42,13 +44,16 @@ public sealed partial class TouchCorner : Node2D
     {
         Name = "TouchCorner";
         (this.assets, art, text) = (assets, new NativeArt(assets), new TextPainter(assets));
-        var parts = art.Parts(MenuMovie, MarkEntry);
-        foreach (var (part, picture) in Marks)
+        foreach (var p in art.Parts(MenuMovie, MarkEntry))
         {
-            int i = parts.FindIndex(p => p.Name == part);
-            if (i < 0) continue;
-            (mark, markAt) = (art.Bake(MenuMovie, MarkEntry + "/" + part + picture), parts[i].Xf.Origin);
-            break;
+            if (p.Name == "m_notifyRedCircle" && art.Bake(MenuMovie, MarkEntry + "/" + p.Name) is { } circle)
+            {
+                (mark, markBox) = (circle, new Rect2(p.Xf.Origin + circle.Origin, circle.Size));
+                break;
+            }
+            // without a circle a dot stands where the entry's count does
+            if (p.Name == "m_notifyCount" && art.Bake(MenuMovie, MarkEntry + "/" + p.Name + "/bg") is { } badge)
+                markBox = new Rect2(p.Xf.Origin + badge.Rect.GetCenter() - new Vector2(DotSize, DotSize) / 2f, new Vector2(DotSize, DotSize));
         }
         if (art.Bake(MenuMovie, Entry) is { } entry)
             foreach (var t in entry.Texts)
@@ -70,8 +75,8 @@ public sealed partial class TouchCorner : Node2D
         menu.QueueRedraw();
     }
 
-    /// <summary>The mark's place on the menu's icon, in the entry's units; empty when the data has no picture for it.</summary>
-    internal Rect2 MarkBox => mark == null ? default : new Rect2(button + markAt + mark.Origin, mark.Size);
+    /// <summary>The mark's place on the menu's icon, in the entry's units; empty when the data's entries have no place for one.</summary>
+    internal Rect2 MarkBox => markBox.Size == default ? default : new Rect2(button + markBox.Position, markBox.Size);
 
     public void HideMenu() { if (menu.Visible) menu.Visible = false; }
 
@@ -84,7 +89,9 @@ public sealed partial class TouchCorner : Node2D
         float down = caption == null ? 0f : Mathf.Max(0f, captionBox.Size.Y - 4f - assets.LineRatios(caption.FontClass).Height * caption.Size);
         if (caption != null) text.Draw(menu.GetCanvasItem(), caption, words, new Rect2(captionBox.Position + new Vector2(0f, down), captionBox.Size), FieldStart, Vector2.One, caption.Color, menuPages);
         TextPainter.End();
-        if (wantsLook) mark?.Draw(menu, MarkBox, Colors.White);
+        if (!wantsLook) return;
+        if (mark != null) mark.Draw(menu, MarkBox, Colors.White);
+        else if (MarkBox is { Size.X: > 0f } dot) menu.DrawCircle(dot.GetCenter(), dot.Size.X / 2f, DotRed, antialiased: true);
     }
 
     /// <summary>The size of the help's box round <paramref name="said"/>, in window pixels; none when its panel is not in the data.</summary>
