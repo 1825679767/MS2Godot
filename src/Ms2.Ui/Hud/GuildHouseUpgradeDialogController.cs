@@ -72,7 +72,12 @@ public sealed class GuildHouseUpgradeDialogController : UiController
     {
         base.OnLoadComplete();
         tab = themeList = upgradeButton = null;
-        if (Native != null) (Native.LevelPicked, Native.ThemePicked, Native.BuyPicked) = (OnTabChange, ShowHouse, OnUpgradeButtonClicked);
+        if (Native != null)
+        {
+            Native.LevelPicked = OnTabChange;
+            Native.ThemePicked = ShowHouse;
+            Native.BuyPicked = OnUpgradeButtonClicked;
+        }
         else
         {
             tab = Host.Child("m_tab");
