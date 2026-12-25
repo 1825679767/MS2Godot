@@ -409,7 +409,8 @@ public partial class PhoneShopDriver : Node
         await Tap(Win.Bar, "close");
         await Seconds(0.8);
         Check(Movie == null, "the close button closes it");
-        await Open(0, Goods(0));
+        await Open(0, Goods(0), i => i with { OpenInventory = true });
+        Check(Field<Ms2.Ui.Hud.TokenPocketController>("tokenPocket") is null or { IsClosed: true }, "a shop that asks for the token pocket does not leave one under the page");
         Shop.CloseAtOnce();
         Call("ShowShop", new ShopInfo { NpcId = 11000004, ShopId = 106, ProductCount = 4, TabShopId = 5, Icon = "equip" }, Goods(0).Take(4).ToArray());
         Shop.Send = sent.Add;
