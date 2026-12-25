@@ -188,8 +188,11 @@ public partial class PadWindowsDriver
         await On(MarketSpot.Search);
         await Press(South);
         await Until(() => market.Asked.Count > 0, 2);
+        await Seconds(0.2);
+        Check(!Labels.Contains("Confirm: "), "nothing to confirm before the answer: " + Labels);
         market.Answer();
         await Seconds(1.2);
+        Check(Focus.At.Is((int)MarketSpot.Search, 0) && Labels.Contains("Confirm: "), $"the answer brings the button's label back: {Where} {Labels}");
         Check(host.Window.RowCount > 0, $"found {host.Window.RowCount}: " + string.Join("; ", told.TakeLast(2)));
         await Sweep("market");
         await AskedOnce("market purchase", () => Bids("Buy"), MarketSpot.Row, 0);

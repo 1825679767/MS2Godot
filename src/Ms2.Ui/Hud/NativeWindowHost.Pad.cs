@@ -122,6 +122,10 @@ public abstract partial class NativeWindowHost : IPadWindow
     }
     void IPadWindow.BringForward() { if (RaisedByPress) Send("OnTopMostLayer"); }
 
+    /// <summary>The canvas draws the window anew.</summary>
+    public void DrawnAnew() => drawings++;
+    int drawings;
+    int IPadWindow.Drawings => drawings;
     string IPadWindow.WordFor(in PadPart place) => PadWord(place);
     void IPadWindow.Confirm(in PadPart place, PadMenu menu) { PadSound(place); PadPress(place, menu); }
     void IPadWindow.FillMenu(in PadPart place, PadMenu menu) => PadLines(place, menu);

@@ -218,6 +218,7 @@ public abstract partial class NativeWindowCanvas : Node2D, INativeContent
     void Flush()
     {
         if (!drawn.Dirty) return;
+        shell?.DrawnAnew();
         try { Fill(); }
         finally { TextPainter.End(); }
     }
