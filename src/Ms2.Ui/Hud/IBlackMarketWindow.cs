@@ -53,7 +53,7 @@ public sealed class MarketGoods
 public sealed record MarketMesos(long Id, string Mesos, string Words, string Price, string PerUnit, string Note, string Button);
 
 /// <summary>The item laid out to be sold.</summary>
-public sealed record MarketSale(long Uid, string Name, int Count, string ReferencePrice, string MaxPrice, IReadOnlyList<(string Name, object Value)> Slot);
+public sealed record MarketSale(long Uid, string Name, int Count, string ReferencePrice, string MaxPrice, List<(string Name, object Value)> Slot);
 
 /// <summary>What never changes while the market is open.</summary>
 public sealed record MarketSetup

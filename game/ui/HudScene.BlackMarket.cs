@@ -159,7 +159,7 @@ public partial class HudScene
                 Language = ClientLanguageIndex,
                 FeatureEnabled = hudModel.IsFeatureEnabled,
                 Notice = SystemNoticeText,
-                JobName = code => t.JobName(code),
+                JobName = t.JobGroupName,                                                 // string table 0x4d: "Knight", ... by the code of the group
                 RankName = r => t.Common($"s_word_rank_{r:00}"),
                 SellEndDay = () => t.BlackMarketSellEndDay,
                 SlotItemUid = key => inventory?.FindSlotItem(key)?.Uid ?? 0,      // the drag path's FindBinding(slot)->GetInvenSlot()->GetItemUid()
@@ -180,6 +180,7 @@ public partial class HudScene
         }
         blackMarket.Searchable = t.BlackMarketSearchable;   // a collection that failed starts again here
         if (!blackMarket.CanOpen() || GuideRefusesOpen(blackMarket.TypeName)) return;   // vfunc_73 ends in UIDialog::vfunc_73 (uiblackmarketdialog.cpp:166)
+        marketFilled = null;
         ShowMarketView();
     }
 

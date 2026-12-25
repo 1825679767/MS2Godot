@@ -587,7 +587,8 @@ public sealed partial class BlackMarketDialogController : UiController, IBlackMa
         (g.Count, g.Each) = (e.Remain, e.Product.UnitPrice);
         g.Price = Grp(e.Product.PriceFor(e.Remain));
         if (item.Data.SlotMax > 1) g.UnitPrice = ClientFormat.Format(Common(0x91b), Grp(e.Product.UnitPrice));
-        g.State = e.GetState(manage, ServerTime());
+        // of what others sell, a listing with nothing left is as good as one that was just bought up
+        g.State = !manage && e.Remain <= 0 ? 4 : e.GetState(manage, ServerTime());
         if (manage)
         {
             g.ListedTime = e.Product.ListedTime;

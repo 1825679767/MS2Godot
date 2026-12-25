@@ -10,6 +10,7 @@ public partial class HudScene
     Native.NativeWindowArt marketArt;                 // kept from the first open for the next ones
     Task<Native.NativeWindowArt> marketArtStarted;
     bool marketArtBroken;
+    BlackMarketWindowState.Filled marketFilled;       // what was filled in while the original window stands in its place
 
     /// <summary>Lays the pictures out on a worker, so the first open only draws.</summary>
     void PrepareMarketArt()
@@ -40,6 +41,7 @@ public partial class HudScene
     MovieDialog NewMarketView(BlackMarketDialogController c)
     {
         c.Native = null;
+        if (PhoneMarketSet() is { } set) return NewPhoneMarketView(c, set);
         var art = MarketArt();
         var native = art == null ? null : new BlackMarketWindowHost(c);
         var m = new MovieDialog(assets, c, hudModel, ScreenMode.PixelSize(GetWindow()), native: native);
@@ -66,11 +68,14 @@ public partial class HudScene
 
     void ReplaceMarket()
     {
-        var filled = (blackMarket.Native as BlackMarketWindowState)?.Fill;
+        // the movie does not tell what is filled in: what the drawn window had last stands there again
+        var filled = (blackMarket.Native as BlackMarketWindowState)?.Fill ?? marketFilled;
         blackMarket.BeforeReplaced();
         DropMarketView();
         ShowMarketView();
+        PhoneMarket?.ReadyBag();       // what lay on the counter is looked for in it
         if (blackMarket.Native is BlackMarketWindowState next) next.Fill = filled;
+        marketFilled = filled;
     }
 
     void DropMarketView()

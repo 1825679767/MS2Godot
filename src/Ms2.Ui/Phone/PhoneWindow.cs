@@ -172,7 +172,7 @@ public abstract partial class PhoneWindow : IDrawnWindow
         if (Dims) Frame.Parts.Add(new PhonePart { Name = "behind", Kind = PhoneKind.Panel, Look = PhoneLook.Dim, Box = Frame.Box });
         Frame.Parts.Add(new PhonePart { Name = "window", Kind = PhoneKind.Panel, Look = PhoneLook.Window, Box = Window });
         foreach (var a in areas)
-            if (a.Look == PhoneLook.Panel && a != Popup && a != Note)
+            if (a.Look == PhoneLook.Panel && !a.Hidden && a != Popup && a != Note)
                 Frame.Parts.Add(new PhonePart { Name = a.Name, Kind = PhoneKind.Panel, Look = PhoneLook.Panel, Box = a.Box });
     }
 

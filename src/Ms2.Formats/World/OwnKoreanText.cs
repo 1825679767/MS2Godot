@@ -97,5 +97,7 @@ public static class OwnKoreanText
         ["$s_ms2godot_shop_time_days"] = "\uC0C8 \uC0C1\uD488: {0}\uC77C {1}\uC2DC\uAC04 \uD6C4",
         ["$s_ms2godot_shop_time_hours"] = "\uC0C8 \uC0C1\uD488: {0}\uC2DC\uAC04 {1}\uBD84 \uD6C4",
         ["$s_ms2godot_shop_time_minutes"] = "\uC0C8 \uC0C1\uD488: {0}\uBD84 \uD6C4",
+        ["$s_ms2godot_market_own"] = "\uB0B4 \uD310\uB9E4 \uBAA9\uB85D",
+        ["$s_ms2godot_market_not_taken"] = "\uC774 \uC544\uC774\uD15C\uC740 \uBE14\uB799\uB9C8\uCF13\uC5D0 \uD310\uB9E4\uD560 \uC218 \uC5C6\uC2B5\uB2C8\uB2E4.",
     };
 }

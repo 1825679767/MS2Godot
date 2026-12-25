@@ -3,7 +3,12 @@ using System.Globalization;
 namespace Ms2.Ui.Phone;
 
 /// <summary>What a number is asked for with.</summary>
-public sealed record PhoneNumberAsk(string Title, long Least, long Most, long Start, string Yes, string No, Action<long> Done);
+public sealed record PhoneNumberAsk(string Title, long Least, long Most, long Start, string Yes, string No, Action<long> Done)
+{
+    /// <summary>The number counts tenths, and is shown as a number with one place behind the point.</summary>
+    public bool Tenths { get; init; }
+    public string Shown(long v) => Tenths ? (v / 10m).ToString("N1", System.Globalization.CultureInfo.InvariantCulture) : v.ToString("N0", System.Globalization.CultureInfo.InvariantCulture);
+}
 
 /// <summary>A question before something is done. <see cref="Danger"/>: its button never lies where the last tap was.</summary>
 public sealed record PhoneQuestion(string Title, string Text, string Yes, string No, Action Done, bool Danger = false);
@@ -175,7 +180,7 @@ public abstract partial class PhoneWindow
         Popup.Parts.Add(Step("-10", -10, inside.X));
         Popup.Parts.Add(Step("-1", -1, inside.X + step + g));
         var value = new PhonePart { Name = "value", Kind = PhoneKind.Field, Look = PhoneLook.Field, Box = new PhoneRect(inside.X + 2 * (step + g), y, inside.W - 4 * (step + g), b), Row = "steps" };
-        Popup.Parts.Add(Kit.Face(value, Shown(n.Value), M.S(64), PhoneKit.White));
+        Popup.Parts.Add(Kit.Face(value, n.Ask.Shown(n.Value), M.S(64), PhoneKit.White));
         Popup.Parts.Add(Step("+1", 1, inside.Right - 2 * step - g));
         Popup.Parts.Add(Step("+10", 10, inside.Right - step));
         y += pitch;
@@ -207,7 +212,7 @@ public abstract partial class PhoneWindow
         Kit.ButtonRow(Popup.Parts, "answers", new PhoneRect(inside.X, y, inside.W, M.Foot), new PhoneKit.Cell[]
         {
             new("no", n.Ask.No, ClosePopup),
-            new("yes", n.Ask.Yes, () => { long v = n.Value; ClosePopup(); n.Ask.Done?.Invoke(v); }, can ? null : Shown(n.Ask.Least) + " - " + Shown(n.Ask.Most), Look: PhoneLook.Yellow),
+            new("yes", n.Ask.Yes, () => { long v = n.Value; ClosePopup(); n.Ask.Done?.Invoke(v); }, can ? null : n.Ask.Shown(n.Ask.Least) + " - " + n.Ask.Shown(n.Ask.Most), Look: PhoneLook.Yellow),
         }, M.Big);
     }
 
