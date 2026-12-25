@@ -1,5 +1,7 @@
+using System;
 using System.Collections.Generic;
 using Godot;
+using Ms2.Formats.Model;
 using Ms2.Formats.World;
 using Ms2.Ui;
 
@@ -30,8 +32,10 @@ namespace Ms2Godot.World;
 /// skips a shape whose groups mask is all zero, and the NIF's shapes keep the zero mask they load with (Gamebryo
 /// PropService::SetCollisionGroup, PropService.cpp:1471-1499, sets the group only; the masks come from CPhysXHelper at run time).
 /// A fade running meanwhile moves its copies (<see cref="TriggerFade.Moved"/>).
-/// STILL-OPEN: the camera fade's copies (world/FieldFade) of a moving instance stay where they began; the dead effect
-/// (<see cref="BreakableObjects.Marker.Effect"/>, FUN_140ae0a90 on the entity's root node, kind 1).
+/// A broken breakable plays its dead effect at its place (<see cref="BreakableObjects.Marker.Effect"/>, FUN_140ae0a90 on the
+/// entity's root node, kind 1). Of the fields' breakables only Spring Farm's rock drop (51000001) names an effect that exists,
+/// a sound; six fields name "0", which is none.
+/// STILL-OPEN: the camera fade's copies (world/FieldFade) of a moving instance stay where they began.
 /// </summary>
 public sealed class FieldBreakables
 {
@@ -47,6 +51,10 @@ public sealed class FieldBreakables
 
     /// <summary>The hide fades of the actors, under <see cref="Fader"/>.</summary>
     readonly ActorFades actorFades = new() { Name = "ActorFades" };
+
+    /// <summary>The field's effect service (as the trigger objects'), which plays the dead effects.</summary>
+    IRegionSkillEffects effects;
+    public void Bind(IRegionSkillEffects service) => effects = service;
 
     public int Count => targets.Count;
 
@@ -195,6 +203,11 @@ public sealed class FieldBreakables
     void OnState(string name, int state)
     {
         if (markers.Find(name) is not { Entity: { } e } m) return;
+        if (m.Effect is { } dead)
+        {
+            m.EffectPlayed();
+            if (effects != null && effects.Has(dead)) effects.Insert(dead, DeadPlace(m, e), false, 0, Ms2.Audio.SoundMusicEffectState.CasterMyPc);
+        }
         if (actors.TryGetValue(e, out var a)) OnActorState(m, a, state);
         if (!targets.TryGetValue(e, out var t)) return;
         switch (state)
@@ -202,6 +215,15 @@ public sealed class FieldBreakables
             case 4: Fader.FadeEntity(t.Id, t.Target, false, 0.5f); break;
             case 2: case 3: case 5: case 6: Fader.Stop(t.Id, t.Target, true); break;
         }
+    }
+
+    /// <summary>Where the dead effect plays: on the entity's node (FUN_140ae0a90 hands the effect the node itself), so a moving
+    /// breakable's at its place and turn now.</summary>
+    internal static Xform DeadPlace(BreakableObjects.Marker m, FieldEntity e)
+    {
+        double turn = (m.Rotation.Z - m.RotBase.Z) * Math.PI / 180, c = Math.Cos(turn), s = Math.Sin(turn);
+        var place = e.Transform with { T = m.Position };
+        return turn == 0 ? place : place with { R = new Xform(default, new[] { c, -s, 0, s, c, 0, 0, 0, 1 }, 1).Compose(place).R };
     }
 
     void OnActorState(BreakableObjects.Marker m, FieldNpcs.TriggerActor a, int state)

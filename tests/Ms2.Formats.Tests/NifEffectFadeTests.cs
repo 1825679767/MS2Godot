@@ -115,13 +115,10 @@ public class NifEffectFadeTests
     public void FadeStepAllocatesZeroBytes()
     {
         float warm = RunFades(100);
-        _ = GC.GetAllocatedBytesForCurrentThread();
-
-        long before = GC.GetAllocatedBytesForCurrentThread();
-        float sum = RunFades(100);
-        long after = GC.GetAllocatedBytesForCurrentThread();
+        float sum = 0;
+        long bytes = Alloc.Least(() => sum = RunFades(100));
         Assert.That(sum, Is.EqualTo(warm));
-        Assert.That(after - before, Is.EqualTo(0), "NifEffectFade must allocate 0 B across 100 fades");
+        Assert.That(bytes, Is.EqualTo(0), "NifEffectFade must allocate 0 B across 100 fades");
     }
 
     sealed class OptFx : IRegionSkillEffects

@@ -2031,6 +2031,7 @@ public partial class HudScene : Node, IUiStageHost
                 t => hudModel.Tables.ServerText(hudModel.Tables.GameEventStrings, t, hudModel.ShownSelfName));
             Action<Ms2.Net.Packets.NoticeMessage> onNotice = Notices.OnNotice;
             live.Notice += onNotice;
+            live.ShowEntryNotices();
             unwatchNotices = () => { live.Notice -= onNotice; live.ShutdownNotices.Notice = null; };
             WireUserChat(live);
             liveHome = live;
@@ -3484,6 +3485,7 @@ public partial class HudScene : Node, IUiStageHost
     public override void _Input(InputEvent e)
     {
         var vp = GetViewport();   // taken before the dispatches, which can change the scene
+        PadFocusInput(e);
         if (TouchInputEvent(e, vp)) return;   // a finger on the touch controls (HudScene.Touch)
         bool padActive = e is InputEventJoypadButton { Pressed: true }
             || (e is InputEventJoypadMotion jm && (jm.Axis is JoyAxis.TriggerLeft or JoyAxis.TriggerRight
@@ -7113,6 +7115,7 @@ public partial class HudScene : Node, IUiStageHost
         // the window the player chose, read at each open: the movie, or the same controller in the window drawn without one
         var art = BagArt();
         var native = art == null ? null : new Ms2.Ui.Hud.BagWindowHost(c);
+        if (native != null) PadQuickSlots(native, c);
         var m = new MovieDialog(assets, c, hudModel, ScreenMode.PixelSize(GetWindow()), native: native);
         if (native != null)
         {
@@ -7567,6 +7570,7 @@ public partial class HudScene : Node, IUiStageHost
     /// </summary>
     void RefreshOwnWorn()
     {
+        padFocus.Renew();   // a tooltip compares with what is worn, and what was taken off had none while it was
         var live = Ms2Godot.Net.LiveSession.Instance;
         if (live == null) return;
         long now = live.GameSession?.ServerTime ?? DateTimeOffset.UtcNow.ToUnixTimeSeconds();

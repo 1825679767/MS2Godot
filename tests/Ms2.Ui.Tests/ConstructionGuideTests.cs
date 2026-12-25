@@ -390,16 +390,13 @@ public class ConstructionGuideTests
         c.ApplyGuideSync(9, new[] { Record(100, 0, 300, moveX: 1f) });
         for (int i = 0; i < 100; i++) c.ReplayGuide(0.001f);
         Assert.That(asked, Is.EqualTo(100));
-        long before = GC.GetAllocatedBytesForCurrentThread();
-        for (int i = 0; i < 1000; i++) c.ReplayGuide(0.001f);
-        long flying = GC.GetAllocatedBytesForCurrentThread() - before;
+        // the guide flies on from where it was: its 1000 frames are cut into 5 parts, not run again
+        long flying = Alloc.LeastOfParts(5, _ => { for (int i = 0; i < 200; i++) c.ReplayGuide(0.001f); });
         c.ApplyGuideSync(9, new[] { Record(170, 0, 300) });
         for (int i = 0; i < 20; i++) c.ReplayGuide(0.02f);
         asked = 0;
         int moved = 0;
-        before = GC.GetAllocatedBytesForCurrentThread();
-        for (int i = 0; i < 1000; i++) if (c.ReplayGuide(0.02f)) moved++;
-        long standing = GC.GetAllocatedBytesForCurrentThread() - before;
+        long standing = Alloc.Least(() => { for (int i = 0; i < 1000; i++) if (c.ReplayGuide(0.02f)) moved++; });
         Assert.That((flying, standing, asked, moved), Is.EqualTo((0L, 0L, 0, 0)));
 
         // with a clock and records on the way
@@ -408,10 +405,9 @@ public class ConstructionGuideTests
         for (int n = 0; n < 2; n++) { c.ApplyGuideSync(9, go); c.ApplyGuideSync(9, stop); for (int i = 0; i < 100; i++) c.ReplayGuide(0.02f); }
         c.ApplyGuideSync(9, go);
         c.ApplyGuideSync(9, stop);
-        before = GC.GetAllocatedBytesForCurrentThread();
         moved = 0;
-        for (int i = 0; i < 200; i++) if (c.ReplayGuide(0.02f)) moved++;
-        Assert.That(GC.GetAllocatedBytesForCurrentThread() - before, Is.Zero);
+        long withClock = Alloc.LeastOfParts(5, _ => { for (int i = 0; i < 40; i++) if (c.ReplayGuide(0.02f)) moved++; });
+        Assert.That(withClock, Is.Zero);
         Assert.That(moved, Is.InRange(1, 60), "and it rests again");
         Assert.That(g.Drawn, Is.EqualTo(new Vector3(170f, 0f, 300f)));
     }

@@ -1103,7 +1103,7 @@ public partial class FieldContents : Node3D
         var (action, pressed) = actionKeyGate.Step(
             rawDown,
             Ms2.Ui.InputBlock.ActionKeys,
-            Ms2Godot.Ui.MessageBoxLayer.Instance?.Shown == true,
+            Ms2Godot.Ui.MessageBoxLayer.Instance?.Shown == true || rawDown && GetTree()?.CurrentScene is HudScene { GamePadMenuHasKeys: true },
             ref Ms2Godot.Ui.MessageBoxLayer.ConsumedInteract);
         if (!offline)
         {

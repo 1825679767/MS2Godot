@@ -8,7 +8,7 @@ namespace Ms2.Ui.Hud;
 /// The window a letter is written in, drawn by the engine, on the stage of the dialogs (<see cref="NativeWindowHost"/>). Its texts are
 /// three fields of the runtime (<see cref="MailFields"/>); the list of names lies over them as a clip of its own.
 /// </summary>
-public sealed class MailSendWindowHost : NativeWindowHost
+public sealed partial class MailSendWindowHost : NativeWindowHost
 {
     public readonly MailSendWindow Window;
     readonly MailSendDialogController controller;

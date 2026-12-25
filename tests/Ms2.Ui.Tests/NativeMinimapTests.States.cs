@@ -141,6 +141,7 @@ public partial class HudTests
             {
                 step = r.Now / 40 % 100 * 2;
                 r.Now += 40;
+                // alloc-window: the minimap's own calls of one frame, summed over the run; the test's loop around them stays out of the count
                 long before = GC.GetAllocatedBytesForCurrentThread();
                 r.C.Process(r.Now);
                 var taken = n.TakeMarks();

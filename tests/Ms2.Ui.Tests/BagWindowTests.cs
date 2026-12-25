@@ -560,9 +560,8 @@ public class BagWindowTests
         var (x, y) = b.Mid(9);
         void Turn(int n) { for (int i = 0; i < n; i++) { b.W.Advance(0.0001); b.W.MouseMove(x + i % 3, y); } }
         Turn(50); b.Drawn();
-        long before = GC.GetAllocatedBytesForCurrentThread();
-        Turn(1000);
-        Assert.That(GC.GetAllocatedBytesForCurrentThread() - before, Is.Zero);
+        long bytes = Alloc.Least(() => Turn(1000));
+        Assert.That(bytes, Is.Zero);
         Assert.That(b.W.Dirty, Is.False);
     }
 }

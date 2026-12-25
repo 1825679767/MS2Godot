@@ -227,6 +227,7 @@ public class RemoteMotionTests
         for (int i = 0; i < recs.Length; i++) recs[i] = Rec(RemotePcStates.StateSwim, 0, P, i % 2 == 0 ? 0 : 0.1f, yaw: i / 2 % 2 * 10);
         void Go() { for (int i = 0; i < recs.Length; i += 2) { st.ReceiveEarly(recs[i]); st.Update(Dt); st.Receive(recs[i + 1]); st.Update(Dt); } }
         Go(); Go();
+        // alloc-window: one pass of the records through the queue, which grows once and takes them in order, so it is not run again; the limit is 8 KiB
         long a = GC.GetAllocatedBytesForCurrentThread();
         for (int i = 0; i < recs.Length; i += 2) { st.ReceiveEarly(recs[i]); st.Receive(recs[i + 1]); }
         Assert.That(GC.GetAllocatedBytesForCurrentThread() - a, Is.LessThan(8192), "only the queue's own growth");
