@@ -380,6 +380,14 @@ public class MailWindowTests
         Assert.That(lines.Skip(1).SelectMany(l => l).Select(r => r.Color), Is.Not.Empty.And.All.EqualTo(0x808080u));
     }
 
+    /// <summary>Escape reaches the window before the key does: no names again for it.</summary>
+    [Test, GameData]
+    public void EscapeLeavesTheNamesClosed()
+    {
+        var p = new Page(phone);
+        Assert.That(new[] { 'a', 8, 0x1b }.Any(c => p.C.KeyTyped(c)), Is.False, "the drawn field tells its own changes");
+    }
+
     /// <summary>While the letter is typed it stands between the title bar and the keyboard; the other two texts stay in sight for themselves.</summary>
     [Test, GameData]
     public void TheKeyboardLeavesTheTextThatIsTyped()

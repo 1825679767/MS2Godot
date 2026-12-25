@@ -78,7 +78,7 @@ public partial class HudScene
             case Key.Up or Key.Down when mailSend.Native != null: return mailSend.Native.StepName(k.Keycode == Key.Up ? -1 : 1);
         }
         int ch = k.Keycode switch { Key.Backspace => 8, Key.Escape => 0x1b, _ => (int)k.Unicode };
-        if (MailSendDialogController.CharChangesText(ch)) mailSendTyped = true;   // vfunc_74
+        if (mailSend.KeyTyped(ch)) mailSendTyped = true;   // vfunc_74
         return false;
     }
 

@@ -152,6 +152,10 @@ public sealed class MailSendDialogController : UiController
     /// Escape rebuild the receiver's candidates.</summary>
     public static bool CharChangesText(int ch) => ch >= 0x20 || ch is 8 or 0x1b;
 
+    /// <summary>A key was typed: true when the names are to be found again in the next frame. The window drawn by the engine finds them as
+    /// the text changes, and Escape, which closes them there, opens none.</summary>
+    public bool KeyTyped(int ch) => Native == null && CharChangesText(ch);
+
     /// <summary>vfunc_13: Enter forwards onEnterKey and Tab onTabKey; true when handled.</summary>
     public bool OnKeyCode(int code)
     {
