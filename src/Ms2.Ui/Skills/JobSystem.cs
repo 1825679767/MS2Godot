@@ -45,9 +45,9 @@ public sealed class JobSkill
 /// <summary>
 /// The local player's JobSystem (guess/jobsystem.cpp) as JobSystemCli (client/ms2/jobsystemcli.cpp) reads it: the rank, the
 /// job and the skills of the Job / FieldAddUser stream (JobSystem::vfunc_7 @0x140638f10). The skill set (CSkillSystem::GetSkillSet),
-/// the skill tier options (CSkillTierOptionManager, PC::GetSkillTree) and the lapenshard levels have no feed here; they are
+/// the skill tier options (CSkillTierOptionManager, PC::GetSkillTree) and the lapenshard levels come through
 /// the hooks <see cref="SkillSet"/>, <see cref="TierLevel"/>, <see cref="LapenshardLevel"/> (null / 0 = none);
-/// <see cref="ForPlayer"/> sets the first two from the model.
+/// <see cref="ForPlayer"/> sets them from the model.
 /// </summary>
 public sealed class JobSystem
 {

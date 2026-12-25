@@ -114,6 +114,6 @@ public sealed class LapenshardData
     {
         worn.Clear();
         log.Clear();
-        Version = 0;
+        Version++;   // not 0: the next character's first packet would give a cache the number it already has
     }
 }
