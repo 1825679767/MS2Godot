@@ -96,6 +96,7 @@ public class TextMouseSelectionTests
     public void DoubleAndTriplePressesSelectTheWordAndTheParagraph()
     {
         var (p, a, _) = Fields("hello world\rnext");
+        a.height = 38;      // both lines: the caret goes to the second one with the third press
         Press(p, 19, 10);
         p.MouseButton(false);
         now += 100; p.MouseButton(true); p.MouseButton(false);

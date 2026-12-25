@@ -13,8 +13,7 @@ namespace Ms2.Ui.Hud;
 /// keeps the pending and shown mail ids; NotifyCompleteMyPC (<see cref="OnOwnPcCreated"/>) opens the dialog in the game scene while a
 /// mail is pending. The popup's "open" state hides after 3 s unless the cursor is over it (the movie's hitTestEvent).
 /// The on-time event (GameEventOntimeCli::OnStart, gameeventcli.cpp:203, <see cref="OnTime"/>) shows the m_onTimeEvent clip instead.
-/// STILL-OPEN: UpdateRemainTime (@0x1412a6390, the on-time clip's countdown) is not ported; GameEventOntimeCli is not in the session's
-/// game event list, so the on-time clip is never asked for.
+/// Its countdown is UpdateRemainTime (@0x1412a6390).
 /// </summary>
 public sealed class SystemMailNotifyDialogController : UiController
 {

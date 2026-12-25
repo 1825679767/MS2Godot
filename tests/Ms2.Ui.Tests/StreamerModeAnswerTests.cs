@@ -191,8 +191,10 @@ public class StreamerModeAnswerTests
         c.SetReplyMail(new MailInfo { Kind = 1, Id = 5, Sender = First, Title = "Hi", Content = "How are you", SentTime = 77 });
         var h = Load(c, model);
         var drawn = Texts(h.Entity).ToList();
-        Assert.That(c.OnSend(), Is.Not.Null);
-        Assert.That((c.OnSend().Receiver, c.OnSend().Content.Contains(First, StringComparison.Ordinal)), Is.EqualTo((First, true)));
+        var reply = c.OnSend();
+        Assert.That(reply, Is.Not.Null);
+        Assert.That((reply.Receiver, reply.Content.Contains(First, StringComparison.Ordinal)), Is.EqualTo((First, true)));
+        c.OnMailError(0);       // answered: the next one may leave
 
         var input = h.Child("m_receiver");
         h.Set(input, "text", Second[..5]);
@@ -203,6 +205,7 @@ public class StreamerModeAnswerTests
         drawn.AddRange(candidates);
         h.Set(input, "text", candidates[0]);
         c.OnSend();
+        c.OnMailError(0);
         h.Set(input, "text", Second);
         c.OnSend();
         return (drawn, sent);

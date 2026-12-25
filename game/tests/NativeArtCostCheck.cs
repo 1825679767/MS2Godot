@@ -46,6 +46,8 @@ public partial class NativeArtCostCheck : Node
         ("change attributes", EnchantCanvas.Movie, RemakeCanvas.Ask, 3950),
         ("change attributes film", EnchantCanvas.Movie, RemakeFilm.Ask, 3600),
         ("quest journal", QuestCanvas.Movie, QuestCanvas.Ask, 1350),
+        ("mailbox", MailCanvas.Movie, MailCanvas.Ask, 1600),
+        ("mail writing", MailSendCanvas.Movie, MailSendCanvas.Ask, 1350),
         ("world map", WorldMapCanvas.Movie, WorldMapCanvas.Ask, 3900),
         ("phone world map", WorldMapCanvas.Movie, PhoneMapCanvas.Ask, 1950),
         ("quest tracker", QuestGuideCanvas.Movie, QuestGuideCanvas.Ask, 600),
