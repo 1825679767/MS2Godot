@@ -67,15 +67,15 @@ public sealed partial class AnimBake
     // bake-form: end
 
     /// <summary>
-    /// The bake's form: a change in what <see cref="Serialize"/> writes or in the sampling starts new cache files. The npc
-    /// bake cache (<see cref="NpcBakes"/>) is keyed by this and the Npc archive's stamps only, not by the game build: a game
-    /// update does not rebake the 2200+ models (about 160 s), so a change to the bake's output MUST bump this. The code the
+    /// The bake's form: a change in what <see cref="Serialize"/> writes or in the sampling starts new cache files. The
+    /// bake cache (<see cref="Net.RemoteBakes"/>) is keyed by this and the Character archive's stamps only, not by the game build: a
+    /// game update does not bake the bodies again, so a change to the bake's output MUST bump this. The code the
     /// output comes from is the text between the "bake-form: begin/end" marks in this file and in ModelBuilder.cs (the
     /// sampling helpers: ToGodot, SkinBindCount/SkinBindBone, JointMap, BindOf, FrameCount, SampleChannel), BoneTrackCodec.cs
     /// and the Formats nif, kfm and model readers it loads with (tests/Ms2.Formats.Tests/NpcBakeFormTests.cs lists them and
     /// holds their hash): that test fails on an edit there until the Version is bumped (the output changed) or the new hash
     /// is recorded (it did not). Code it calls outside those marks (a new helper) goes inside them. The nif.xml the readers
-    /// follow is in the key itself (<see cref="NpcBakes"/>).
+    /// follow is in the key itself.
     /// </summary>
     public const int Version = 6;
     public readonly ModelData Data;
@@ -1397,15 +1397,6 @@ public sealed partial class BakedPlayer
             if (GodotObject.IsInstanceValid(mesh)) mesh.Transform = BoneGlobal(bone, now) * back;
     }
 
-    /// <summary>The free clip goes on from <paramref name="position"/> seconds of it (a body that played it on its skeleton
-    /// until now).</summary>
-    public void FreeFrom(double position)
-    {
-        if (freeClip == null) return;
-        freeAt = AnimClock.Now - position;
-        PushFree();
-    }
-
     double FreePhase(double now) => freeClip.Fps * (now - freeAt);
 
     public AnimBake Bake => bake;
@@ -1704,9 +1695,9 @@ public sealed partial class BakedPlayer
     void PoseAll(Skeleton3D sk, double now)
     {
         int n = Math.Min(sk.GetBoneCount(), bake.BoneEntry.Length);
+        if (slot != null) { PoseLive(sk, n, LiveBones(now)); Poses++; return; }
         var g = globalsScratch ??= new Transform3D[n];
-        if (slot != null) { var l = LiveBones(now); for (int b = 0; b < n; b++) g[b] = l[b].Transform; }
-        else for (int b = 0; b < n; b++) g[b] = BoneGlobal(b, now);
+        for (int b = 0; b < n; b++) g[b] = BoneGlobal(b, now);
         for (int b = 0; b < n; b++)
         {
             int parent = sk.GetBoneParent(b);

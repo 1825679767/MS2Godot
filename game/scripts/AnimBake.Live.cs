@@ -248,6 +248,8 @@ public sealed partial class AnimBake
 public sealed unsafe partial class BakedPlayer
 {
     readonly NativePoses.Slot slot;
+    /// <summary>The body's row in the pose texture (for the checks).</summary>
+    internal NativePoses.Slot Row => slot;
     List<MeshInstance3D> liveMeshes;
     int boundsStamp;
     NativePoses.Pose[] bonesNow;
@@ -311,6 +313,32 @@ public sealed unsafe partial class BakedPlayer
         if (bonesAt == now) return bonesNow[bone].Transform;
         if (readAt != now) { readAt = now; return NativePoses.Bone(slot.At, now, bone).Transform; }
         return LiveBones(now)[bone].Transform;
+    }
+
+    /// <summary>
+    /// The engine's bones into the skeleton, as turn, offset and scale of each bone below its parent. A clip can key a bone's
+    /// scale to 0 (a hidden part): such a bone has no matrix to turn back into a rotation and none to invert for its children,
+    /// so nothing here goes through a matrix; a child of one sits at the bone and has no size either way.
+    /// </summary>
+    static void PoseLive(Skeleton3D sk, int n, NativePoses.Pose[] g)
+    {
+        for (int b = 0; b < n; b++)
+        {
+            int parent = sk.GetBoneParent(b);
+            var x = g[b];
+            if (parent >= 0 && parent < n)
+            {
+                var p = g[parent];
+                var back = p.Q.Inverse();
+                float down = p.S == 0 ? 0 : 1 / p.S;
+                x.T = back * (x.T - p.T) * down;
+                x.Q = back * x.Q;
+                x.S = p.S == 0 ? 1 : x.S * down;
+            }
+            sk.SetBonePosePosition(b, x.T);
+            sk.SetBonePoseRotation(b, x.Q);
+            sk.SetBonePoseScale(b, new Vector3(x.S, x.S, x.S));
+        }
     }
 
     NativePoses.Pose[] LiveBones(double now)

@@ -243,7 +243,7 @@ public sealed partial class NpcLayer
 
     /// <summary>The row's model from its prep (its workers done first): its load warnings pushed, its decoded pixels staged
     /// for the next build (<see cref="ReleaseStaged"/> lets go of what that build did not take); with
-    /// <paramref name="warm"/> one body built and freed and its bake asked for; under the loading screen its clips queued for
+    /// <paramref name="warm"/> one body built and freed; under the loading screen its clips queued for
     /// the covered frames (<see cref="WarmClip"/>). Null when the row has no model.</summary>
     Model TakePrep(ModelPrep p, bool warm)
     {
@@ -273,18 +273,16 @@ public sealed partial class NpcLayer
         }
         if (m == null) return m;
         ListKeyEffects(m);
-        bool native = NativePoses.On;
-        bool baked = (native ? m.Live is { Refused: null } : Settings.BakedNpcAnimation) && m.Data.Bones.Count > 0;
+        bool posed = m.Live is { Refused: null } && m.Data.Bones.Count > 0;   // the engine poses it: its clips are the copies with no bone track
         if (warm)
         {
-            bool live = native && m.Live?.FinishLive(mb) == true;
+            bool live = m.Live?.FinishLive(mb) == true;
             mb.Build(m.Data, p.Row.Kfm, live ? m.Live.StandIns : m.Meshes).Free();
-            if (baked && !native) Bakes().Get(m.KfmEntry, m.Data, m.Kfm, m.Folder, mb);
             PrepBuilt++;
             ReleaseStaged();
         }
         // a row a spawn takes under the loading screen has its clips made there too, not at their first play
-        if ((warm || NpcBakes.Covered()) && m.Clips != null) foreach (int seqId in m.Clips.Keys) clipWarm.Enqueue((m, seqId, baked));
+        if ((warm || Covered()) && m.Clips != null) foreach (int seqId in m.Clips.Keys) clipWarm.Enqueue((m, seqId, posed));
         return m;
     }
 
@@ -319,7 +317,7 @@ public sealed partial class NpcLayer
     readonly Queue<(Model M, int SeqId, bool Baked)> clipWarm = new();
 
     /// <summary>Under the loading screen: a clip a worker read is made, as <see cref="Anim"/> makes it for the route the
-    /// model's bodies take (on the baked route with no bone track), so the sequence's first play in the field makes none.
+    /// model's bodies take (for a body the engine poses with no bone track), so the sequence's first play in the field makes none.
     /// The read stays on the model for the other route's clip (a body that is not baked yet).</summary>
     void WarmClip(Model m, int seqId, bool baked)
     {
@@ -360,7 +358,7 @@ public sealed partial class NpcLayer
             if (q.Taken || q.Stage == 3 || Prepare(q, false)) continue;
             if (++ahead >= PrepAhead) break;
         }
-        if (!NpcBakes.Covered()) return;            // in play no body is built ahead: a spawn builds its own
+        if (!Covered()) return;            // in play no body is built ahead: a spawn builds its own
         long t0 = Stopwatch.GetTimestamp();
         int built = 0;
         while (prepQueue.Count > 0)
@@ -428,7 +426,7 @@ public sealed partial class NpcLayer
     /// done with the row's spawn effects built).</summary>
     ModelPrep ArrivalPrep(NpcRow row, string kfm)
     {
-        if (BodiesOnWorkers?.Invoke() != true || NpcBakes.Covered()) return null;
+        if (BodiesOnWorkers?.Invoke() != true || Covered()) return null;
         if (!string.Equals(kfm, row.Kfm, StringComparison.OrdinalIgnoreCase)) return null;
         // the model here (or the prep done): the body builds in the add, unless the row's spawn effects still build; the body
         // waits for them, as a body whose prep runs does in ArrivedBodies (with the model here, a prep taken already)

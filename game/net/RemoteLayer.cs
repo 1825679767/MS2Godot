@@ -231,8 +231,6 @@ public sealed partial class RemoteLayer : Node3D, IKeepsFieldEffects
 
     /// <summary>UserMaid mode 4: the npc's name tag reads its maid title again (maidmanager.cpp:162-178).</summary>
     public void MarkNpcTagDirty(int objectId) => npcs.MarkTagDirty(objectId);
-    /// <summary><see cref="NpcLayer.PendingBakes"/>.</summary>
-    public int NpcPendingBakes => npcs.PendingBakes;
     public int NpcModelsQueued => npcs.ModelsQueued;
     /// <summary>The field's live npcs for the talk.</summary>
     public IEnumerable<World.FieldNpcs.Placed> TalkNpcs => npcs.Talkable;
@@ -966,7 +964,7 @@ public sealed partial class RemoteLayer : Node3D, IKeepsFieldEffects
         field.ObjectPosition = npcs.ClientPosition;
         // the models of the npcs the field can spawn, built under the loading screen (it comes up before the field is built);
         // a layer made in play preps none: its spawns build their own, as after the loading screen
-        if (NpcBakes.Covered()) npcs.PrepareModels(field.EffectPreloader?.Npcs);
+        if (NpcLayer.Covered()) npcs.PrepareModels(field.EffectPreloader?.Npcs);
         field.AddChild(tags = new LiveNameTags(packs)
         {
             InParty = id => LiveSession.Instance?.Party is { } p && p.PartyId != 0 && p.Find(id) != null,

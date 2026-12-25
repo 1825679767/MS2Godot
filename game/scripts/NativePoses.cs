@@ -84,7 +84,9 @@ public static unsafe class NativePoses
     {
         if (looked) return server != null;
         looked = true;
-        if (!ClassDB.ClassExists(ClassName)) { GD.PushWarning("native poses: this engine build has no MS2PoseServer"); return false; }
+        if (!ClassDB.ClassExists(ClassName)) { GD.Print("npc animation: this engine build cannot play the client's keyframe files itself (no MS2PoseServer); the npcs move by skeletons"); return false; }
+        // the poses are in a texture of the rendering device's: none on OpenGL (a headless run draws nothing and needs none)
+        if (RenderingServer.GetRenderingDevice() == null && DisplayServer.GetName() != "headless") { GD.Print("npc animation: no rendering device; the npcs move by skeletons"); return false; }
         var s = (Server*)(nint)ClassDB.ClassCallStatic(ClassName, GetApi).AsInt64();
         if (s->Core->Version != CoreVersion || s->Core->StateSize != sizeof(State))
         {

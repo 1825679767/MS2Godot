@@ -17,7 +17,7 @@ namespace Ms2Godot.Tests;
 /// <summary>
 /// What the npcs animation routes cost side by side (res://tests/pose_cost.tscn, in a window: a headless run draws nothing):
 /// for each crowd (MS2_POSE_COUNTS, default 30,100,300 mobs of 20 models; b1 and b10 are 1 and 10 of the Black Bean boss) and
-/// each route (MS2_POSE_ROUTES, default skeleton,baked) a fresh layer with every npc in view of a camera and a sun with
+/// each route (MS2_POSE_ROUTES, default skeleton,engine) a fresh layer with every npc in view of a camera and a sun with
 /// shadows, each playing its idle and, every 90 frames on its own offset, an attack. Prints <see cref="ThreadCost"/> over
 /// MS2_POSE_SECONDS (default 4), the draw calls and the memory over the empty scene. Then the first use of a model: 20
 /// models added one by one, each until its body is on its final route: the main thread and worker CPU time over the
@@ -75,7 +75,6 @@ public partial class PoseCostCheck : Node3D
         ThreadCost.FindRenderThread();
         RenderingServer.RenderLoopEnabled = false;
         packs = PackSet.Shared(Settings.DataDir);
-        if (Env("MS2_POSE_STORE", "") is { Length: > 0 } dir) { System.IO.Directory.CreateDirectory(dir); NpcBakes.StoreDir = dir; }
         table = new NpcTable(packs);
         screen.AddChild(new DirectionalLight3D { RotationDegrees = new Vector3(-50, 30, 0), ShadowEnabled = true, DirectionalShadowMaxDistance = 12000 });
         var cam = new Camera3D { Far = 20000, Fov = 40, Compositor = Ms2Bloom.GammaOut() };
@@ -88,7 +87,7 @@ public partial class PoseCostCheck : Node3D
             if (table.Find(id) is { Kfm: { Length: > 0 } kfm } && seen.Add(kfm)) mobs.Add(id);
         GD.Print($"pose cost: {mobs.Count} mob models");
         double seconds = double.Parse(Env("MS2_POSE_SECONDS", "4"), CultureInfo.InvariantCulture);
-        var routes = Env("MS2_POSE_ROUTES", "skeleton,baked").Split(',', StringSplitOptions.RemoveEmptyEntries);
+        var routes = Env("MS2_POSE_ROUTES", "skeleton,engine").Split(',', StringSplitOptions.RemoveEmptyEntries);
         for (int i = 0; i < 120; i++) await Frame();
         foreach (var count in Env("MS2_POSE_COUNTS", "30,100,300,b1,b10").Split(',', StringSplitOptions.RemoveEmptyEntries).Where(c => c != "none"))
             foreach (var route in routes) await Crowd(route, count, seconds);
@@ -97,13 +96,11 @@ public partial class PoseCostCheck : Node3D
                 foreach (var route in routes) await First(route, round);
     }
 
-    void Begin(string route, bool blocking)
+    void Begin(string route)
     {
-        Settings.BakedNpcAnimation = route == "baked";
         Settings.NativeNpcPoses = route is "native" or "engine";
         if (route == "engine") { if (!NativeMeshes.Use(true)) fails.Add("this engine has no MS2NifServer"); }
         else if (NativeMeshes.On) NativeMeshes.Use(false);
-        NpcBakes.Blocking = blocking;
         screen.AddChild(stage = new Node3D { Name = "Stage" });
         gate = new OffscreenAnimation();
         var g = gate;
@@ -116,7 +113,7 @@ public partial class PoseCostCheck : Node3D
     async Task Finish()
     {
         playing = Array.Empty<int>();
-        layer.DropBakes();
+        layer.DropPoses();
         layer = null;
         stage.QueueFree();
         for (int i = 0; i < 3; i++) { await Frame(); GC.Collect(); GC.WaitForPendingFinalizers(); }
@@ -145,7 +142,7 @@ public partial class PoseCostCheck : Node3D
         bool boss = what[0] == 'b';
         int n = int.Parse(boss ? what[1..] : what, CultureInfo.InvariantCulture);
         string empty = ThreadCost.Memory();
-        Begin(route, true);
+        Begin(route);
         int across = Math.Max(1, (int)Math.Ceiling(Math.Sqrt(n * 1.6))), down = (n + across - 1) / across;
         float step = boss ? 900 : Math.Min(260f, 3600f / across);
         for (int i = 0; i < n; i++)
@@ -182,7 +179,7 @@ public partial class PoseCostCheck : Node3D
 
     async Task First(string route, int round)
     {
-        Begin(route, false);
+        Begin(route);
         double main = 0, other = 0, worst = 0, until = 0, longest = 0;
         int done = 0;
         var idle = new ThreadCost();
@@ -201,7 +198,7 @@ public partial class PoseCostCheck : Node3D
             {
                 await Frame();
                 c.Frame(view);
-                if (settled == 0 && layer.PendingBakes == 0) settled = Stopwatch.GetElapsedTime(t0).TotalMilliseconds;
+                if (settled == 0) settled = Stopwatch.GetElapsedTime(t0).TotalMilliseconds;
                 if (settled > 0 && i >= 20) break;
             }
             c.End();

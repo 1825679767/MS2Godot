@@ -22,7 +22,7 @@ public sealed partial class NpcLayer
         public ModelData Data; public KfmFile Kfm; public string Folder; public NpcRow Row;
         public string KfmEntry;                   // the kfm's pack entry (its companion xml's name, KfCompanionKeys)
         public readonly Dictionary<int, Godot.Animation> Anims = new();
-        /// <summary>The baked route's copies of <see cref="Anims"/> with no bone track (<see cref="Clip"/>): the player stays
+        /// <summary>The engine's route's copies of <see cref="Anims"/> with no bone track (<see cref="Clip"/>): the player stays
         /// the clock, its alpha and other tracks run, the bake draws the pose.</summary>
         public readonly Dictionary<int, Godot.Animation> PoseFree = new();
         public readonly Dictionary<int, float> Reach = new();   // the off-screen gate's reach under each sequence (OffscreenAnimation.Reach)
@@ -258,10 +258,9 @@ public sealed partial class NpcLayer
         public float PlaySpeed = 1f;
         public Skeleton3D Skel;                   // the body's skeleton, and its child count when built (the gate's MayStop)
         public int SkelChildren;
-        public BakedPlayer Baked;                 // the body on the baked route (Settings.BakedNpcAnimation), null on the skeleton's
+        public BakedPlayer Baked;                 // the body the engine poses (NativePoses), null on the skeleton's route
         public double ChangedAt;                  // the layer time its player last played, sought or changed sequence (SyncBaked)
-        public bool PoseFreeDone;                 // PoseFreeAhead found every clip of its player copied, and none has changed since (SyncBaked clears it)
-        public Ms2Godot.Look.FaceTexture FaceTex; // the face's texture layer on the body (moved to the bake's materials with it)
+        public Ms2Godot.Look.FaceTexture FaceTex; // the face's texture layer on the body
         public long ResyncAt = -1;                // the layer frame its player is read again at (SyncBaked), -1 when none is due
         public Func<bool> MayStop;                // made once per npc: MayStop(this)
         public Node3D EffectUi;                   // PCBase m_spC40: the trigger's effect nif on the Eff_UI node (FUN_141678ad0)
@@ -349,6 +348,7 @@ public sealed partial class NpcLayer
     public NpcLayer(PackSet packs, ModelBuilder mb, NpcTable table, Node3D parent)
     {
         this.packs = packs; this.mb = mb; this.table = table; this.parent = parent;
+        _ = NativePoses.On;   // its first read makes an engine object: here, before a worker reads it
         crtRand = () => Rand.Next(0x8000);
         hitSoundRand = new Ms2.Quest.QuestRandom(unchecked((int)System.Environment.TickCount64 + Random.Shared.Next(0x8000))).Next;
         foreach (var e in packs.List(NpcArchive))
@@ -472,7 +472,7 @@ public sealed partial class NpcLayer
     }
 
     /// <summary>The model's clip of <paramref name="seqId"/>, built once from its kf with the sequence's end, keys, loop keys
-    /// and reach; null when the model lacks it. <paramref name="baked"/>: for a body on the baked route, the clip with no bone
+    /// and reach; null when the model lacks it. <paramref name="baked"/>: for a body the engine poses, the clip with no bone
     /// track (<see cref="PoseFree"/>); while the model has no full clip of it, only that one is built and no bone is sampled
     /// (the bake draws the pose).</summary>
     Godot.Animation Anim(Model m, int seqId, bool baked = false)
@@ -760,17 +760,6 @@ public sealed partial class NpcLayer
         }
     }
 
-    /// <summary>The body's bake draws its own controllers from here on, from where their player was.</summary>
-    void FreeToBake(Inst i)
-    {
-        if (FreeControllers.Of(i.ModelNode) is not { } player) return;
-        gate?.Settle(player);
-        i.Baked.FreeFrom(player.CurrentAnimationPosition);
-        gate?.Remove(player);
-        i.ModelNode.RemoveChild(player);
-        player.QueueFree();
-    }
-
     static readonly NodePath ModelPath = "Model";
     static readonly NodePath HpBarPath = "HpBar";   // CombatLayer.HpBar's fallback bar under the root
 
@@ -800,33 +789,14 @@ public sealed partial class NpcLayer
         i.Skel = i.Visual.GetNodeOrNull<Skeleton3D>(HoldSkeletonPath);
         i.Baked?.Rest();
         i.Baked = null;
-        i.PoseFreeDone = false;   // a new player and model (ChangeModel): its clips are scanned again
-        // the baked route (Settings.BakedNpcAnimation): once the model's bake is there, the body draws its clips from it and the
-        // player keeps only the clock and the tracks that move no bone; until then (the bake runs on a worker) the skeleton's
-        // (<see cref="MoveToBake"/> moves it over once the bake is there)
-        if (NativePoses.On)
+        // the engine plays the model's own keys from the first frame on, and the player keeps only the clock and the tracks that
+        // move no bone; a model it has no form of (nothing skinned, a billboard part) stays on the skeleton, as does every one in
+        // an engine without the module
+        if (place != null)
         {
-            // the engine plays the model's own keys from the first frame on; a model it has no form of stays on the skeleton
-            if (place != null)
-            {
-                i.Baked = live.Apply(i.Visual, false, place);
-                i.Baked.Bind(i.Skel);
-                BakedBodies++;
-            }
-        }
-        else if (Settings.BakedNpcAnimation && i.Skel != null)
-        {
-            if (Bakes().Get(model.KfmEntry, model.Data, model.Kfm, model.Folder, mb) is { } bake)
-            {
-                i.Baked = bake.Apply(i.Visual);
-                i.Baked.Bind(i.Skel);
-                BakedBodies++;
-            }
-            else if (!Bakes().Settled(model.KfmEntry) && !pendingBake.Contains(i))
-            {
-                pendingBake.Add(i);
-                AnimBake.WantForms(i.Visual);   // its bake's shader forms compile with the load, not in the frame it moves over
-            }
+            i.Baked = live.Apply(i.Visual, false, place);
+            i.Baked.Bind(i.Skel);
+            EngineBodies++;
         }
         if (Gate() is { } gate && i.ModelNode != null)
         {
@@ -1063,8 +1033,7 @@ public sealed partial class NpcLayer
 
     /// <summary>The removed npcs whose bodies stay (WorldService m_178), oldest first.</summary>
     readonly List<Inst> leaving = new();
-    readonly List<Inst> pendingBake = new();     // bodies on the skeleton route whose model's bake is still being read or made
-    readonly List<Inst> resync = new();          // baked bodies whose player is read again (SyncBaked)
+    readonly List<Inst> resync = new();          // bodies on the engine's route whose player is read again (SyncBaked)
     long frame;                                  // the layer's frames (Process calls)
 
     /// <summary>The removed npcs' fades, and WorldService's timed list (worldservice_1.cpp:9740-9750): the first body past its
@@ -1363,28 +1332,24 @@ public sealed partial class NpcLayer
         return gate ??= GateOf();
     }
 
-    NpcBakes bakes;
-    NpcBakes Bakes() => bakes ??= NpcBakes.Of(packs, mb);
-    /// <summary>A bake set of the layer's own (the checks: <see cref="NpcBakes.Fresh"/>).</summary>
-    internal NpcBakes BakeSet { set => bakes = value; }
-    /// <summary>The read or bake of the npc's model has finished (the checks).</summary>
-    internal bool BakeReadDone(int id) => inst.TryGetValue(id, out var i) && i.Model != null && Bakes().Done(i.Model.KfmEntry);
+    /// <summary>The loading screen covers the field and is not fading out (FieldContents.CoverOpaque: during the fade the field is
+    /// seen, so the frames get the in-play budgets); the checks set their own.</summary>
+    internal static Func<bool> Covered = () => World.FieldContents.CoverOpaque;
 
-    /// <summary>The field is left: its npc bakes' textures and meshes go (<see cref="NpcBakes.Drop"/>), and the engine poses its bodies no more.</summary>
-    public void DropBakes()
+    /// <summary>The field is left: the engine poses its bodies no more, and its models' meshes and materials go.</summary>
+    public void DropPoses()
     {
-        bakes?.Drop(mb);
         foreach (var i in inst.Values) i.Baked?.Rest();   // posed in the engine no more: the field's bodies are collected only some time later
         foreach (var i in leaving) i.Baked?.Rest();
         foreach (var m in models.Values) m?.Live?.Release();
         foreach (var m in changedModels.Values) m?.Live?.Release();
     }
 
-    /// <summary>Bodies put on the baked route (for logs and checks).</summary>
-    public static int BakedBodies;
+    /// <summary>Bodies the engine poses since the start (for logs and checks).</summary>
+    public static int EngineBodies;
 
     /// <summary>The clip the npc's player holds for <paramref name="a"/>: <paramref name="a"/> itself on the skeleton route,
-    /// on the baked route its copy with no bone track (the bake draws the pose), its loop mode kept the same.</summary>
+    /// on the engine's its copy with no bone track (the engine poses the body), its loop mode kept the same.</summary>
     static Godot.Animation Clip(Inst i, int seqId, Godot.Animation a)
     {
         if (i.Baked == null || a == null) return a;
@@ -1403,35 +1368,18 @@ public sealed partial class NpcLayer
         return c;
     }
 
-    /// <summary>While an npc waits for its bake (or for a quiet moment to move over), one of its player's clips a frame gets
-    /// its copy with no bone track, so the move's frame (<see cref="MoveToBake"/>) makes none: a boss holds a dozen clips at
-    /// up to about a millisecond each.</summary>
-    void PoseFreeAhead(Inst i)
-    {
-        if (i.PoseFreeDone) return;
-        var lib = i.Player.GetAnimationLibrary(DefaultLibrary);
-        foreach (var name in lib.GetAnimationList())
-        {
-            string n = name;
-            if (n.Length < 2 || n[0] != 's' || !int.TryParse(n.AsSpan(1), out int seq) || i.Model.PoseFree.ContainsKey(seq)) continue;
-            PoseFree(i.Model, seq, lib.GetAnimation(name));
-            return;
-        }
-        i.PoseFreeDone = true;
-    }
-
     /// <summary>
-    /// The baked route: the bake's instance state takes the player's (its clip, position, speed, whether it plays), the clip
+    /// The engine's route: the body's state there takes the player's (its clip, position, speed, whether it plays), the clip
     /// it changed from fading out over <paramref name="fade"/> seconds. After each play, seek, speed change, pause and resume
     /// of the player, and its queued sequence's start. A player does not move at its first process after a play or a queued
     /// start (which may come in the next frame): the body holds there until its player is read once more two layer frames
-    /// on (<see cref="Resync"/>), one read per change.
+    /// on (<see cref="Resync"/>), one read per change. A play names its sequence <paramref name="seq"/>: the name the player
+    /// hands out is a new object each time.
     /// </summary>
-    void SyncBaked(Inst i, float fade)
+    void SyncBaked(Inst i, float fade, int seq = -1)
     {
         i.ChangedAt = Now;
-        i.PoseFreeDone = false;
-        if (!Mirror(i, fade, AnimClock.Now, hold: true)) return;
+        if (!Mirror(i, fade, AnimClock.Now, hold: true, seq)) return;
         if (i.ResyncAt < 0) resync.Add(i);
         i.ResyncAt = frame + 2;
     }
@@ -1449,92 +1397,6 @@ public sealed partial class NpcLayer
             resync.RemoveAt(k);
             if (gate != null && i.Player != null) gate.Settle(i.Player);   // stopped meanwhile: it pays what it owes first
             Mirror(i, 0f, AnimClock.Now, hold: false);
-        }
-    }
-
-    /// <summary>The skeleton player's crossfade (Play's 0.12 s) is over this long after a change: a body moves to the bake
-    /// only then, so the pose it takes is its player's one clip at its position.</summary>
-    const double BakeSwapQuiet = 0.15;
-
-    /// <summary>The main thread time a frame gives <see cref="MoveToBake"/>: once it is spent no other body moves (or model
-    /// is settled) until the next frame.</summary>
-    const double BakeSwapBudgetMs = 2.0;
-    /// <summary>The same while the loading screen still covers the field (no frame of play is drawn).</summary>
-    const double BakeSwapCoveredMs = 10.0;
-
-    /// <summary>Bodies on the skeleton route waiting for their model's bake (the loading screen waits for them to move over).</summary>
-    public int PendingBakes => pendingBake.Count;
-
-    /// <summary>Bodies moved to the baked route after their build (their model's bake was read or made meanwhile).</summary>
-    public static int SwappedBodies;
-
-    /// <summary>
-    /// At the start of the layer's frame (before the clock's tick, as <see cref="Resync"/>): the bodies built while their
-    /// model's bake was being read or made move to the baked route once it is there, each when its player has not changed for
-    /// <see cref="BakeSwapQuiet"/> and no spawn or removal fade runs. The player keeps its clip, position, speed and queue;
-    /// its clips are replaced by their copies with no bone track (an AnimationLibrary entry replaced under a playing player
-    /// is played on from the same position) and the bake takes its state with no fade: the pose is the same clip at the
-    /// same time on both routes. A model whose bake was refused or failed keeps its bodies on the skeleton route.
-    /// </summary>
-    void MoveToBake()
-    {
-        long start = System.Diagnostics.Stopwatch.GetTimestamp();
-        // under the loading screen the field's bodies move over before it fades: a bigger share, and no wait for a quiet
-        // moment (the pose a move may change is not seen)
-        bool covered = NpcBakes.Covered();
-        double budget = covered ? BakeSwapCoveredMs : BakeSwapBudgetMs;
-        for (int k = pendingBake.Count - 1; k >= 0; k--)
-        {
-            // at least one move a frame, then the rest wait for the next frames once this frame has spent its share
-            if (System.Diagnostics.Stopwatch.GetElapsedTime(start).TotalMilliseconds > budget) break;
-            var i = pendingBake[k];
-            var p = i.Player;
-            if (i.Root == null || !GodotObject.IsInstanceValid(i.Root) || p == null || !GodotObject.IsInstanceValid(p) || i.Baked != null || i.Skel == null)
-            { pendingBake.RemoveAt(k); continue; }
-            var model = i.Model;
-            var bake = Bakes().Get(model.KfmEntry, model.Data, model.Kfm, model.Folder, mb);
-            if (bake == null)
-            {
-                if (Bakes().Settled(model.KfmEntry)) pendingBake.RemoveAt(k);
-                else PoseFreeAhead(i);
-                continue;
-            }
-            // under the loading screen a spawn fade is not seen either: it ends here (its last value) rather than hold the move
-            if (covered && i.Fade is { To: >= 1f }) { NodeFade.Set(i.FadeMeshes, 1f); i.Fade = null; }
-            if ((!covered && Now - i.ChangedAt < BakeSwapQuiet) || i.Fade != null) { PoseFreeAhead(i); continue; }
-            // this frame's Get may already have spent the share on a bake's texture or meshes (NpcBakes, about 1 ms a
-            // frame): the move then waits for the next frame rather than adding its cost to this one
-            if (System.Diagnostics.Stopwatch.GetElapsedTime(start).TotalMilliseconds > budget) break;
-            pendingBake.RemoveAt(k);
-            if (gate != null) gate.Settle(p);   // stopped off screen: it pays what it owes first
-            i.FaceTex?.Release();
-            i.Baked = bake.Apply(i.Visual);
-            i.Baked.Bind(i.Skel);
-            FreeToBake(i);
-            var lib = p.GetAnimationLibrary(DefaultLibrary);
-            foreach (var name in lib.GetAnimationList())
-            {
-                string n = name;
-                if (n.Length < 2 || n[0] != 's' || !int.TryParse(n.AsSpan(1), out int seq)) continue;
-                var clip = Clip(i, seq, lib.GetAnimation(name));
-                if (clip != null) lib.AddAnimation(name, clip);
-            }
-            gate?.SetPoseFree(p);
-            Mirror(i, 0f, AnimClock.Now, hold: false);
-            i.FaceTex?.Restore();
-            // the boost's materials gathered before the move are the ones Apply replaced: gather the baked body's and give
-            // them the scale last written (SetColorScale, util.cpp:717, writes every render object the actor draws). After the
-            // face's restore: an emotion layer it puts back is the material the face draws, and the one the boost must track
-            if (i.BoostMaterials != null)
-            {
-                i.BoostMaterials.Clear();
-                GatherBoostMaterials(i.Visual, i.BoostMaterials);
-                BoostMaterials.Add(i.BoostWatch, i.Visual);
-                i.BoostSwaps = i.BoostWatch.Stamp;
-                foreach (var m in i.BoostMaterials) m.SetShaderParameter(ShaderParam.ColorBoost, i.Boost.Scale);
-            }
-            BakedBodies++;
-            SwappedBodies++;
         }
     }
 
@@ -1571,13 +1433,16 @@ public sealed partial class NpcLayer
         return cur == key;
     }
 
-    static bool Mirror(Inst i, float fade, double now, bool hold)
+    static bool Mirror(Inst i, float fade, double now, bool hold, int seq = -1)
     {
         var p = i.Player;
         if (i.Baked == null || p == null || !GodotObject.IsInstanceValid(p)) return false;
-        using var cur = p.AssignedAnimation;
-        if (!SeqOf(cur, out int seq)) return false;
-        var anim = p.GetAnimation(cur);
+        if (seq < 0)
+        {
+            using var cur = p.AssignedAnimation;
+            if (!SeqOf(cur, out seq)) return false;
+        }
+        var anim = p.GetAnimation(SeqName(seq).Key);
         int loop = anim == null ? AnimBake.LoopHold : anim.LoopMode switch
         {
             Godot.Animation.LoopModeEnum.Linear => AnimBake.LoopRepeat,
@@ -1678,7 +1543,7 @@ public sealed partial class NpcLayer
         if (again) i.Player.Seek(0, true);
         if (again || (force && i.FaceKeySeq == seqId)) i.FaceKeys.Restart();
         i.Player.SpeedScale = speed;
-        SyncBaked(i, 0.12f);
+        SyncBaked(i, 0.12f, seqId);
         Widen(i, seqId, a);
         i.Playing = name; i.Sequence = seqId; SequencesPlayed++;
         LiftSet(i);
@@ -4055,7 +3920,6 @@ public sealed partial class NpcLayer
         ArrivedBodies();
         SpawnCost.Leave();
         if (resync.Count > 0) Resync();
-        if (pendingBake.Count > 0) MoveToBake();
         Now += dt;
         playout?.Update(Now, dt);
         AnimClock.Tick(dt);

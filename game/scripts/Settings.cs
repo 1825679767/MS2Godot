@@ -145,26 +145,13 @@ public static class Settings
     }
 
     /// <summary>
-    /// Npc models draw their clips from a pose texture baked once per install (<see cref="NpcBakes"/>, the setup step) instead
-    /// of an AnimationPlayer posing a skeleton each frame; a model the bake refuses (a billboard part) stays on the skeleton.
-    /// On by default; MS2_ANIM_BAKE=0, or [render] baked_npc_animation=false in res://local.cfg or user://settings.cfg, turns
-    /// it off (the env first, then those files). Read once; a set (the checks) holds for the bodies built after it.
-    /// </summary>
-    public static bool BakedNpcAnimation
-    {
-        get => bakedNpc ??= RenderFlag("baked_npc_animation", true);
-        set => bakedNpc = value;
-    }
-    static bool? bakedNpc;
-
-    /// <summary>
-    /// Npc models play the client's keyframe files in the engine (<see cref="NativePoses"/>), with nothing baked, in place of
-    /// <see cref="BakedNpcAnimation"/>. A prototype, off by default; MS2_NATIVE_POSES=1, or [render] native_npc_poses=true in
-    /// res://local.cfg or user://settings.cfg, turns it on in an engine that has the module. Read once.
+    /// The engine poses the npcs, bosses and pets from the client's keyframe files (<see cref="NativePoses"/>), with nothing baked or
+    /// saved. On by default; MS2_NATIVE_POSES=0, or [render] native_npc_poses=false in res://local.cfg or user://settings.cfg, turns
+    /// it off, and an engine without the module leaves it off: an AnimationPlayer then poses each body's skeleton. Read once.
     /// </summary>
     public static bool NativeNpcPoses
     {
-        get => nativeNpc ??= Flag("MS2_NATIVE_POSES", "render", "native_npc_poses", false);
+        get => nativeNpc ??= Flag("MS2_NATIVE_POSES", "render", "native_npc_poses", true);
         set => nativeNpc = value;
     }
     static bool? nativeNpc;
@@ -1981,7 +1968,6 @@ public static class Settings
         "screenshot_details" => "MS2_SCREENSHOT_DETAILS",
         "screenshot_map_name" => "MS2_SCREENSHOT_MAP_NAME",
         "screenshot_shift_no_ui" => "MS2_SCREENSHOT_SHIFT_NO_UI",
-        "baked_npc_animation" => "MS2_ANIM_BAKE",
         "frame_limit" => "MS2_FRAME_LIMIT",
         "bg_frame_limit_on" => "MS2_BG_FRAME_LIMIT_ON",
         "bg_frame_limit" => "MS2_BG_FRAME_LIMIT",
@@ -2175,7 +2161,7 @@ public static class Settings
         bool prevStreamer = StreamerMode;
         int prevMonitor = Monitor;
         var prevPadPromptStyle = PadPromptStyle;
-        bakedNpc = null;
+        nativeNpc = null;
         nativeMeshes = null;
         bakedRemote = null;
         rtShadows = null;

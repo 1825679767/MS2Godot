@@ -14,7 +14,7 @@ namespace Ms2Godot.Tests;
 
 /// <summary>
 /// Headless check (res://tests/npc_death_keys.tscn) of the effects the text keys of a death sequence play (a stump's death
-/// sound is an "effect_" key at the start of its Dead_ sequence), on the baked and on the skeleton route. StateDeadNPC::vfunc_4
+/// sound is an "effect_" key at the start of its Dead_ sequence), on the engine's and on the skeleton route. StateDeadNPC::vfunc_4
 /// (@0x1417c2c30, statedead.cpp:249) plays the sequence once, from its start at speed 1, and the sequence throws each key once
 /// a pass (NiControllerSequence.cpp:542-589), so over <see cref="Lies"/> seconds dead:
 /// - a sequence that clamps plays each key once, at its time after the death;
@@ -42,13 +42,11 @@ public partial class NpcDeathKeysCheck : Node3D
     public override void _Ready()
     {
         string dir = null;
-        bool baked = Settings.BakedNpcAnimation;
+        bool baked = Settings.NativeNpcPoses;
         try
         {
             dir = Path.Combine(OS.GetUserDataDir(), "checks", $"npc-death-keys-{System.Environment.ProcessId}");
             Directory.CreateDirectory(dir);
-            NpcBakes.StoreDir = dir;
-            NpcBakes.Blocking = true;
             var packs = PackSet.Shared(Settings.DataDir);
             var mb = new ModelBuilder(ModelBuilder.SharedSpec(Settings.NifXml), packs);
             var table = new NpcTable(packs);
@@ -57,9 +55,9 @@ public partial class NpcDeathKeysCheck : Node3D
             var loops = Loops(packs, mb, table, 4);
             var casts = Casts(packs, mb, table, 8);
             var clamps = Clamps(packs, mb, table, 4);
-            foreach (bool route in new[] { true, false })
+            foreach (bool route in ModelRoutes.Routes())
             {
-                Settings.BakedNpcAnimation = route;
+                Settings.NativeNpcPoses = route;
                 AskedAgain(packs, mb, table, loops, route);
                 Rounds(packs, mb, table, casts, route);
                 Stunned(packs, mb, table, loops.Concat(clamps).ToList(), cases.Take(4).ToList(), route);
@@ -67,8 +65,7 @@ public partial class NpcDeathKeysCheck : Node3D
             }
         }
         catch (Exception e) { fails.Add(e.ToString()); }
-        Settings.BakedNpcAnimation = baked;
-        NpcBakes.Blocking = false;
+        Settings.NativeNpcPoses = baked;
         if (dir != null && Directory.Exists(dir)) Directory.Delete(dir, true);
         foreach (var f in fails) GD.PrintErr("FAIL " + f);
         GD.Print(fails.Count == 0 ? "npc death keys: ok" : $"npc death keys: {fails.Count} FAILED");
@@ -194,12 +191,12 @@ public partial class NpcDeathKeysCheck : Node3D
             looked++;
             // the last pass's end and the next one's start may fall on either side of the last frame
             if (Math.Abs(thrown - passes * c.Keys.Count) > c.Keys.Count)
-                fails.Add($"{(route ? "baked" : "skeleton")}: {c.Row.Id} {c.Row.Kfm} {c.Sequence} asked for again while it plays: {thrown} keys in {passes} passes of {c.Keys.Count}");
+                fails.Add($"{(route ? "engine" : "skeleton")}: {c.Row.Id} {c.Row.Kfm} {c.Sequence} asked for again while it plays: {thrown} keys in {passes} passes of {c.Keys.Count}");
             npcs.Remove(id, false);
         }
-        GD.Print($"npc death keys, {(route ? "baked" : "skeleton")} route: {looked} looping sequences asked for again");
+        GD.Print($"npc death keys, {(route ? "engine" : "skeleton")} route: {looked} looping sequences asked for again");
         if (looked == 0) fails.Add("no looping sequence with an effect key was looked at");
-        npcs.DropBakes();
+        npcs.DropPoses();
     }
 
     /// <summary>The first few models with a clamped sequence whose last effect key comes late enough to pause before it.</summary>
@@ -233,7 +230,7 @@ public partial class NpcDeathKeysCheck : Node3D
     {
         const int id = 1, sub = 0x41;
         const double pause = 0.77, slack = 4.5 * Step;
-        string on = route ? "baked" : "skeleton";
+        string on = route ? "engine" : "skeleton";
         var npcs = new NpcLayer(packs, mb, table, this);
         var thrown = new List<(double At, string File)>();
         double body = 0;             // the seconds the body has played: it stands still in a pause
@@ -358,7 +355,7 @@ public partial class NpcDeathKeysCheck : Node3D
             }
         GD.Print($"npc death keys, {on} route: {looked} sequences in a stun's pause, {wrong} keys wrong");
         if (looked == 0) fails.Add($"{on}: no sequence was looked at in a stun's pause");
-        npcs.DropBakes();
+        npcs.DropPoses();
     }
 
     sealed record CastCase(Case Seq, double LoopStart, double LoopEnd);
@@ -431,13 +428,13 @@ public partial class NpcDeathKeysCheck : Node3D
                 want.Sort();
                 var at = thrown.Where(t => t.File == g.Key).Select(t => t.At).ToList();
                 if (at.Count == want.Count && at.Zip(want).All(p => Math.Abs(p.First - p.Second) <= slack)) continue;
-                fails.Add($"{(route ? "baked" : "skeleton")}: {c.Row.Id} {c.Row.Kfm} {c.Sequence} ({(c.Loops ? "loops" : "clamps")}) cast with {repeats} repeats of {from:0.###}-{to:0.###}: {g.Key} at {string.Join(", ", at.Select(x => x.ToString("0.##")))}, want {string.Join(", ", want.Select(x => x.ToString("0.##")))}");
+                fails.Add($"{(route ? "engine" : "skeleton")}: {c.Row.Id} {c.Row.Kfm} {c.Sequence} ({(c.Loops ? "loops" : "clamps")}) cast with {repeats} repeats of {from:0.###}-{to:0.###}: {g.Key} at {string.Join(", ", at.Select(x => x.ToString("0.##")))}, want {string.Join(", ", want.Select(x => x.ToString("0.##")))}");
             }
             npcs.Remove(id, false);
         }
-        GD.Print($"npc death keys, {(route ? "baked" : "skeleton")} route: {looked} casts with repeats");
+        GD.Print($"npc death keys, {(route ? "engine" : "skeleton")} route: {looked} casts with repeats");
         if (looked == 0) fails.Add("no cast sequence with loop keys and an effect key was looked at");
-        npcs.DropBakes();
+        npcs.DropPoses();
     }
 
     static string KfmFolder(string entry) => entry.LastIndexOf('/') is >= 0 and int s ? entry[..s] : "";
@@ -501,15 +498,15 @@ public partial class NpcDeathKeysCheck : Node3D
                     double first = g.Min(k => k.Time);
                     if (at.Count >= least && at.Count <= most && at.Count > 0 && Math.Abs(at[0] - first) <= 2.5 * Step) continue;
                     if (bad++ < 40)
-                        fails.Add($"{(route ? "baked" : "skeleton")}: {c.Row.Id} {c.Row.Kfm} {c.Sequence} after {before}: {g.Key} played {at.Count} times (want {least}{(most != least ? $"-{most}" : "")}, the first at {first:0.###}) at {string.Join(", ", at.Select(x => x.ToString("0.##")))}");
+                        fails.Add($"{(route ? "engine" : "skeleton")}: {c.Row.Id} {c.Row.Kfm} {c.Sequence} after {before}: {g.Key} played {at.Count} times (want {least}{(most != least ? $"-{most}" : "")}, the first at {first:0.###}) at {string.Join(", ", at.Select(x => x.ToString("0.##")))}");
                 }
                 npcs.Remove(id, false);
             }
             (c.Row.DeadDefaultActions, c.Row.DeadUpActions) = (actions, ups);
         }
-        GD.Print($"npc death keys, {(route ? "baked" : "skeleton")} route: {kills} kills of {cases.Count} death sequences, {bad} keys wrong");
-        if (kills == 0 && cases.Count > 0) fails.Add($"{(route ? "baked" : "skeleton")}: no npc was killed ({bodies} bodies)");
-        npcs.DropBakes();
+        GD.Print($"npc death keys, {(route ? "engine" : "skeleton")} route: {kills} kills of {cases.Count} death sequences, {bad} keys wrong");
+        if (kills == 0 && cases.Count > 0) fails.Add($"{(route ? "engine" : "skeleton")}: no npc was killed ({bodies} bodies)");
+        npcs.DropPoses();
     }
 
     static int Passes(double left, double duration) => left < 0 ? 0 : 1 + (duration > 0 ? (int)(left / duration) : 0);
