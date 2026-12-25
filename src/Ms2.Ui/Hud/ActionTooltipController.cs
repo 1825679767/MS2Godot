@@ -1,6 +1,7 @@
 using Ms2.Avm2;
 using Ms2.Avm2.Flash;
 using Ms2.Formats.Model;
+using Ms2.Formats.World;
 
 namespace Ms2.Ui.Hud;
 
@@ -65,7 +66,7 @@ public sealed class ActionTooltipController : UiController
     int shownAction = -1;
     string shownTitle = "", shownText = "";
     Vec3? target;
-    bool placed;
+    bool placed, forFinger;
 
     /// <summary>The shown action's key (GetAction), -1 when hidden.</summary>
     public int ShownAction => shownAction;
@@ -87,6 +88,7 @@ public sealed class ActionTooltipController : UiController
     {
         int cur = HasPlayer() ? Current() : NoAction;
         if (cur == NoAction) return false;                 // GetCurrentAction: no action under m_nCur
+        if (shownAction == cur && forFinger != TouchWords.On) return true;      // ours: a finger has no key to press
         return shownAction != cur || shownTitle != Title() || shownText != Caption();
     }
 
@@ -171,8 +173,22 @@ public sealed class ActionTooltipController : UiController
         ShownKeyText = KeyHintText();
         ShownKind = Kind();
         Host.Invoke(Host.Entity, "show", ShownKeyText, text, ShownKind);
+        forFinger = TouchWords.On;
+        if (forFinger) HideKey();
         // ChromaSDK::OnKeySkill: no keyboard lighting here
     }
+
+    /// <summary>Ours: the caption alone, from the panel's edge on, while a finger plays: it taps the button or the npc. The movie's
+    /// next show puts the key back.</summary>
+    void HideKey()
+    {
+        if (ShownKind is "watch" or "lock" || Host.FindNamed("keyButton") is not { } key || Host.FindNamed("actionName") is not { } name) return;
+        Host.SetVisible(key, false);
+        Host.SetChildVisible("keyName", false);
+        Host.Set(name, "x", (double)CaptionLeft);
+    }
+
+    const int CaptionLeft = 14;
 
     /// <summary>HideAction (@0x1418b1e60, uiactiontooltip.cpp:124): forget the action and play hide.</summary>
     public void HideAction()
