@@ -38,6 +38,10 @@ public sealed class KeyboardAsk
         if (focused != null) away = 0;
     }
 
+    /// <summary>After <see cref="Look"/>: the focus is nowhere, but may be on its way to the next field. The keyboard stays for it: one sent away and
+    /// asked for again needs most of a second on a phone, and a large window takes that for the player's own closing.</summary>
+    public bool Carries => asked && away > 0;
+
     /// <summary>Whether <paramref name="focused"/> has just got the focus: <see cref="Tick"/> reads its "opens" for such a field only.</summary>
     public bool IsNew(object focused) => focused != null && !ReferenceEquals(focused, field);
 

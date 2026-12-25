@@ -5230,7 +5230,7 @@ public partial class HudTests
     /// the frame hides it while the action is busy (gathering in StateInteraction 0x19), without a target it sits at the
     /// stage centre plus OffsetActionTooltipX/Y, with one at the projected point kept inside the stage less its size.
     /// </summary>
-    [Test]
+    [Test, NonParallelizable]   // sets the process-wide "a finger plays"
     [GameData]
     public void ActionTooltipShowsTheCaptionHidesWhileBusyAndPlacesItself()
     {
@@ -5280,6 +5280,28 @@ public partial class HudTests
         target = new Ms2.Formats.Model.Vec3(300, 200, 0);
         c.Refresh();
         Assert.That(c.Place, Is.EqualTo((300f, 200f)));
+
+        // ours: under a finger the caption stands alone, and the first key pressed brings the key's name back
+        (AsDisplayObject Key, AsDisplayObject KeyName, AsDisplayObject Name) parts = (h.FindNamed("keyButton"), h.FindNamed("keyName"), h.FindNamed("actionName"));
+        double left = parts.Name.x;
+        Assert.That(parts.Key.visible && parts.KeyName.visible, Is.True, "a PC: the key");
+        try
+        {
+            Ms2.Formats.World.TouchWords.On = true;
+            Assert.That(c.NeedsRefresh(), Is.True, "the last input is a finger's");
+            c.Refresh();
+            for (int i = 0; i < 25; i++) h.Player.Tick();
+            Assert.That(parts.Key.visible || parts.KeyName.visible, Is.False, "no key to press");
+            Assert.That(parts.Name.x, Is.LessThan(left).And.GreaterThan(0), "the caption takes its place");
+            Assert.That(Text(h, "actionName"), Is.EqualTo(caption));
+            Assert.That(c.NeedsRefresh(), Is.False);
+        }
+        finally { Ms2.Formats.World.TouchWords.On = false; }
+        Assert.That(c.NeedsRefresh(), Is.True, "a key was pressed");
+        c.Refresh();
+        for (int i = 0; i < 25; i++) h.Player.Tick();
+        Assert.That(parts.Key.visible && parts.KeyName.visible, Is.True, "the key is back");
+        Assert.That(parts.Name.x, Is.EqualTo(left).Within(0.01));
 
         caption = "";
         c.Refresh();
