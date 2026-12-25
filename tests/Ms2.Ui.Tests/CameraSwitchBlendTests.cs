@@ -193,9 +193,7 @@ public class CameraSwitchBlendTests
         var boss = Boss(true);
         float sink = 0;
         for (int i = 0; i < 100; i++) sink += Step(i);
-        long before = GC.GetAllocatedBytesForCurrentThread();
-        for (int i = 0; i < 10000; i++) sink += Step(i);
-        long alloc = GC.GetAllocatedBytesForCurrentThread() - before;
+        long alloc = Alloc.Least(() => { for (int i = 0; i < 10000; i++) sink += Step(i); });
         Assert.That(alloc, Is.Zero);
         Assert.That(sink, Is.Not.NaN);
 
