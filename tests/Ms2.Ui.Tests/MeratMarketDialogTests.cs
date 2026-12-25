@@ -619,7 +619,7 @@ public partial class MeratMarketDialogTests
     {
         var h = new MeratHeldProducts();
         h.Apply(Answer(0x0b, Held(1, 10, 100, lookUid: 55), Held(2, 20, 400, musicItem: 99)));
-        Assert.That((h.Count, h.DesignCount), Is.EqualTo((2, 1)));
+        Assert.That((h.Count, h.DesignCount(false)), Is.EqualTo((2, 1)));
         Assert.That(h.FindByDesignUid(55)?.Key.UgcId, Is.EqualTo(1));
         Assert.That(h.FindByMusicUid(99)?.Key.UgcId, Is.EqualTo(2));
         Assert.That(h.FindByMusicUid(55), Is.Null, "a design is not a music product");
@@ -691,8 +691,9 @@ public partial class MeratMarketDialogTests
         var h = new MeratHeldProducts();
         h.Apply(Answer(0x0b, Held(1, 10, 100, lookUid: 55), Held(2, 20, 100, lookUid: 56, state: 1), Held(3, 30, 100, lookUid: 57, state: 3),
             Held(4, 40, 100, lookUid: 58, state: 4), Held(5, 50, 400, musicItem: 99)));
-        Assert.That((h.Count, h.DesignCount), Is.EqualTo((5, 1)));
-        Assert.That(MeratHeldProducts.RegisterFee(h.DesignCount, "KR"), Is.EqualTo(30));
+        Assert.That((h.Count, h.DesignCount(false)), Is.EqualTo((5, 1)));
+        Assert.That(h.DesignCount(true), Is.EqualTo(2), "in the China region the pending one counts too");
+        Assert.That(MeratHeldProducts.RegisterFee(h.DesignCount(false), "KR"), Is.EqualTo(30));
     }
 
     /// <summary>calcMarketRegisterFee of the data's Lua (luautil.cpp:563-578): the expected fees are the GMS2 chunk run in Lua 5.1
@@ -730,6 +731,11 @@ public partial class MeratMarketDialogTests
         {
             Assert.That(min, Is.EqualTo(Math.Max(0, t.UgcShopSellMinPrice)), "the NA script has no score bounds: the constant stays");
             Assert.That(MeratHeldProducts.RegisterFee(1, t.Locale), Is.EqualTo(290));
+        }
+        else if (t.Locale == "CN")
+        {
+            Assert.That(min, Is.EqualTo(100));
+            Assert.That(MeratHeldProducts.RegisterFee(1, t.Locale), Is.EqualTo(120));
         }
         else
         {
@@ -837,7 +843,7 @@ public partial class MeratMarketDialogTests
         Assert.That(c.OnCallback("onChangeSelectedIndex", new object[] { 0, false, Undefined.Value }), Is.True);
         Assert.That(c.Selected, Is.SameAs(item));
         Assert.That(sounds, Is.EqualTo(new[] { "Market_ItemChoice" }));
-        Assert.That(c.SellPriceRange(item.Data).Min, Is.EqualTo(t.Locale == "KR" ? 15 : Math.Max(0, t.UgcShopSellMinPrice)));
+        Assert.That(c.SellPriceRange(item.Data).Min, Is.EqualTo(t.Locale == "KR" ? 15 : t.Locale == "CN" ? 100 : Math.Max(0, t.UgcShopSellMinPrice)));
         var row = t.UgcDesigns.All.FirstOrDefault(r => r.MarketMinPrice > 0);
         if (row != null)
         {

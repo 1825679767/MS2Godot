@@ -10,7 +10,6 @@ namespace Ms2.Ui;
 /// by level) and the payback period the client constants PaybackStartDate / PaybackEndDate (yyyymmdd, 0 = unset) give.
 /// The client builds the period's times with the host's mktime; here the server zone's local time is used (the one every other
 /// CMsTime reading in this client uses), STILL-OPEN as the host's zone is not read.
-/// STILL-OPEN: <see cref="IsLocaleEnabled"/> is the China region flag (CFeatureManager::IsRegionCN with FUN_14036d650), false here.
 /// </summary>
 public sealed class PaybackTable
 {
@@ -88,8 +87,9 @@ public sealed class PaybackTable
     /// <summary>GetStartTime @0x14071baa0: the period's first second (0 unset).</summary>
     public long StartTime => start;
 
-    /// <summary>IsLocaleEnabled @0x14071bc00: the China region only; false here.</summary>
-    public bool IsLocaleEnabled => false;
+    /// <summary>IsLocaleEnabled @0x14071bc00 (paybacktable.cpp:112): the China region with feature 0x43 (the red merat,
+    /// FUN_14036d650), where the share is paid back in red merat.</summary>
+    public bool IsLocaleEnabled { get; init; }
 
     /// <summary>GetLevelPercent @0x14071b4e0: (weight * 100) / total as a float.</summary>
     public float LevelPercent(LevelEntry e) => (float)unchecked(e.Weight * 100) / totalWeight;

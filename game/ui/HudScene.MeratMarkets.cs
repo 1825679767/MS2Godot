@@ -385,7 +385,7 @@ public partial class HudScene
             c.IsListed = held.IsListed;
             c.FindProduct = held.Find;
             c.ProductCount = () => held.Count;
-            c.Fee = _ => MeratHeldProducts.RegisterFee(held.DesignCount, hudModel.Tables.Locale);
+            c.Fee = _ => MeratHeldProducts.RegisterFee(held.DesignCount(hudModel.Tables.IsRegionCn), hudModel.Tables.Locale);
             // OnProductRegistered (FUN_141318aa0) and OnProductSaleStateChanged (OnProductChanged) while the dialog is open.
             Action<MeratProduct> onRegistered = c.ItemRegistered;
             Action<MeratProduct> onChanged = _ => c.ProductChanged();

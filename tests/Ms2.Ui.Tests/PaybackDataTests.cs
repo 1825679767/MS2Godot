@@ -45,6 +45,16 @@ public class PaybackDataTests
             Assert.That(Tables().Common(key), Is.Not.Null.And.Not.Empty, $"{DataSets.Name}: {key}");
     }
 
+    /// <summary>PaybackTable::IsLocaleEnabled (paybacktable.cpp:112): only the Chinese client pays back in red merat, and its line says so.</summary>
+    [Test]
+    [GameData]
+    public void OnlyTheChineseClientPaysBackInRedMerat()
+    {
+        bool cn = DataSets.Name == "cms2";
+        Assert.That(Tables().Payback.IsLocaleEnabled, Is.EqualTo(cn));
+        if (cn) Assert.That(Tables().Common("s_payback_dialog_merat_text_red_merat"), Is.Not.Null.And.Not.Empty);
+    }
+
     static MeratProduct PaybackProduct() => new()
     {
         Kind = 0,

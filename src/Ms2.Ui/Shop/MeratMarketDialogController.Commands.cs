@@ -1030,7 +1030,7 @@ public sealed partial class MeratMarketDialogController
         if (p.Kind == 1 && p.Ugc != null)
         {
             if (IsOwnUgc(p.Ugc)) { ShowData(MessageBoxQueue.Create(0, Common(0xa14), null, "")); return; }
-            if (MeratHeldProducts.IsMusicType(p.Ugc)) { ShowData(MessageBoxQueue.Create(0, CommonKey("s_meratmarket_error_add_basket_by_music_score"), null, "")); return; }
+            if (Region() != 3 && MeratHeldProducts.IsMusicType(p.Ugc)) { ShowData(MessageBoxQueue.Create(0, CommonKey("s_meratmarket_error_add_basket_by_music_score"), null, "")); return; }
         }
         if (p.Kind == 0 && p.Premium != null && MeratProductRules.HasLimit(p.Premium))
         {

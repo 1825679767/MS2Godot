@@ -201,7 +201,7 @@ public sealed class ManufactureDialogController : UiController, IMessageBoxListe
                 Host.Invoke(e, "bindProgress", progressKey, t.ItemName(recipe.ProductItemId) ?? "");
             }
             long left = craft.ReadyTime - ServerTime();
-            Host.Invoke(e, "setItemMeratLabel", F(0x7ba, MeratText(MeratCost(left))));
+            Host.Invoke(e, "setItemMeratLabel", F(0x7ba, MeratText(MeratCost(left, Model?.Tables?.Locale))));
             State = left > 0 ? 1 : 2;
         }
         Host.Invoke(e, "setProgress", State, DebugMode());
@@ -294,7 +294,7 @@ public sealed class ManufactureDialogController : UiController, IMessageBoxListe
         long left = craft.ReadyTime - ServerTime();
         if (left > 0)
         {
-            Host.Invoke(e, "setItemMeratLabel", F(0x7ba, MeratText(MeratCost(left))));
+            Host.Invoke(e, "setItemMeratLabel", F(0x7ba, MeratText(MeratCost(left, Model?.Tables?.Locale))));
             int total = craft.Value3C;
             int permille = total > 0 ? (int)(1000 - left * 1000 / total) : 0;
             Host.Invoke(e, "updateProgressGauge", TimeText(left, false, true), permille);
@@ -409,7 +409,7 @@ public sealed class ManufactureDialogController : UiController, IMessageBoxListe
     void ReceiveByMerat()
     {
         if (Craft() is not { } craft) return;
-        long cost = MeratCost(craft.ReadyTime - ServerTime());
+        long cost = MeratCost(craft.ReadyTime - ServerTime(), Model?.Tables?.Locale);
         bool paid = FeatureOn(MeratPriceFeature) ? HasRedMerat(cost) || HasMerat(cost) : HasMerat(cost);
         if (!paid) { Notice(0x35); return; }
         if (!Maid(out var npc, out var maid)) return;
@@ -569,8 +569,9 @@ public sealed class ManufactureDialogController : UiController, IMessageBoxListe
     /// <summary>CGameRule::FUN_14047b860: a count lowered by an ability rate (at least 1).</summary>
     public static uint RateDown(float rate, uint value) => rate > 0 ? (uint)Math.Max(1f, value * (1f - rate)) : value;
 
-    /// <summary>CLua::CalcManufactureCompleteByMerat (the client's lua): the merat price of finishing the time left now.</summary>
-    public static int MeratCost(long seconds)
+    /// <summary>CLua::CalcManufactureCompleteByMerat (the client's lua): the merat price of finishing the time left now. The script
+    /// takes six times the value in the CN locale (Locale_CN), before it rounds up.</summary>
+    public static int MeratCost(long seconds, string locale)
     {
         double t = seconds, v;
         if (t < 120) v = t / 120;
@@ -579,6 +580,7 @@ public sealed class ManufactureDialogController : UiController, IMessageBoxListe
         else if (t < 10800) v = 48 + (t - 7199) / 120 * 0.61;
         else if (t < 28800) v = 67 + (t - 10799) / 120 * 0.52;
         else v = 145 + (t - 28799) / 120 * 0.44;
+        if (locale == "CN") v = 6 * v;
         return (int)Math.Ceiling(v);
     }
 
