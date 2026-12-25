@@ -1343,8 +1343,7 @@ public sealed class MyInfoController : UiController, IEquipSlotOwner, IGemSlotOw
     public long ItemIn(string name)
     {
         if (WornSlot(name) is { } worn) return worn.Item.Uid;
-        return name.StartsWith(GemBagName + ".", StringComparison.Ordinal) && int.TryParse(name.AsSpan(GemBagName.Length + 1), out int index)
-            ? GemSlotItem(index)?.Uid ?? 0 : 0;
+        return IndexIn(GemBagName, name) is >= 0 and var index ? GemSlotItem(index)?.Uid ?? 0 : 0;
     }
 
     void PushSlot(string name)
@@ -1903,8 +1902,7 @@ public sealed class MyInfoController : UiController, IEquipSlotOwner, IGemSlotOw
     /// (CItem m_68, the record's slot) and the bag's kind (m_nKind); null for another name or an empty slot.</summary>
     public (Item Item, int Slot, int Kind)? WornSlot(string name)
     {
-        if (equipBagRecord == null || Model == null || !name.StartsWith(EquipBagName + ".", StringComparison.Ordinal)
-            || !int.TryParse(name.AsSpan(EquipBagName.Length + 1), NumberStyles.Integer, CultureInfo.InvariantCulture, out int slot)) return null;
+        if (equipBagRecord == null || Model == null || IndexIn(EquipBagName, name) is not (>= 0 and var slot)) return null;
         var item = EquipSlotItem(equipBagRecord, equipBagKind, slot);
         return item == null ? null : (item, (int)(item.Record?.Slot ?? 0), equipBagKind);
     }
@@ -2146,17 +2144,22 @@ public sealed class MyInfoController : UiController, IEquipSlotOwner, IGemSlotOw
         OpenDialog?.Invoke(0x4e75);
     }
 
+    /// <summary>The number of a slot name "bag.number", -1 for another bag's. Asked every frame a slot has the pad's focus: no string is built.</summary>
+    static int IndexIn(string bag, string name) =>
+        name.Length > bag.Length && name[bag.Length] == '.' && name.StartsWith(bag, StringComparison.Ordinal)
+        && int.TryParse(name.AsSpan(bag.Length + 1), NumberStyles.None, CultureInfo.InvariantCulture, out int i) ? i : -1;
+
     /// <summary>The gem bag slot index of a binding name; -1 for another name.</summary>
     int GemIndexOf(string name) =>
-        gemBagRecord != null && name.StartsWith(GemBagName + ".", StringComparison.Ordinal)
-        && int.TryParse(name.AsSpan(GemBagName.Length + 1), NumberStyles.Integer, CultureInfo.InvariantCulture, out int i)
-        && (uint)i < GemTypes.Length ? i : -1;
+        gemBagRecord != null && IndexIn(GemBagName, name) is >= 0 and var i && i < GemTypes.Length ? i : -1;
 
     /// <summary>GemSlot::vfunc_25 (gemslot.cpp:186): the record's gem of the slot's type (PCInfo::FindItemByGemType, the
     /// first with that gem type); null without a record or such a gem.</summary>
     Item GemSlotItem(int index)
     {
-        var e = gemBagRecord?.Gems?.FirstOrDefault(g => g.GemType == GemTypes[index]);
+        EquipItem e = null;
+        if (gemBagRecord?.Gems is { } gems)
+            foreach (var g in gems) if (g.GemType == GemTypes[index]) { e = g; break; }
         return e != null && Model != null ? InventoryController.ToItem(e, Model.Tables.Items) : null;
     }
 

@@ -49,6 +49,8 @@ public partial class HudScene
         var native = art == null ? null : NewSkillWindow(c);
         var m = new MovieDialog(assets, c, hudModel, ScreenMode.PixelSize(GetWindow()), native: native);
         if (native is Ms2.Ui.Hud.SkillWindowHost window)
+        {
+            PadQuickSlots(window, c);
             m.View.ShowNative(new Native.SkillCanvas(window, assets, art, m.View.ResolveImage, what =>
             {
                 RefuseSkillArt(what);
@@ -57,6 +59,7 @@ public partial class HudScene
                 ReplaceSkillBookView();
                 c.TakePlace(place);
             }));
+        }
         return m;
     }
 

@@ -1420,7 +1420,7 @@ public partial class As3View : Node2D
 
     // the window's IME (Ms2.Ui.WindowIme): on while a shown view's focus is an input field the IME may write into, synced once a frame by one
     // view in the tree, with inline preedit (Ms2.Ui.ImeComposition) and OS candidate popup rect positioned under the caret
-    static readonly Ms2.Ui.WindowIme ime = new(on => DisplayServer.WindowSetImeActive(on));
+    static readonly Ms2.Ui.WindowIme ime = new(on => DisplayServer.WindowSetImeActive(on), DisplayServer.HasFeature(DisplayServer.Feature.Ime));
     static readonly Ms2.Ui.ImeComposition imeComp = new();
     static readonly Action<int, int> SetImePos = (x, y) => DisplayServer.WindowSetImePosition(new Vector2I(x, y));
     static readonly Action<int, int, int, int> SetImeRect = (x, y, w, h) => DisplayServer.WindowSetImeRect(new Rect2I(x, y, w, h));

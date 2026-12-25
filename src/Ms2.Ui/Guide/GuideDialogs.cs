@@ -133,6 +133,8 @@ public sealed class GuideObjectNode : GuideNode
     /// native DisplayObject.width (or AsTextField.width) or CLIK UIComponent._width slot directly when not overridden by another AS3 getter.</summary>
     public override double WidthCeil => Math.Ceiling(ReadWidth());
 
+    public override double Scale => disp?.Matrix.D ?? 1;
+
     double ReadWidth()
     {
         if (nativeWidth) return disp is Ms2.Avm2.Flash.AsTextField tf ? tf.width : disp.width;

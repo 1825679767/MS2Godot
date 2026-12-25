@@ -7,7 +7,7 @@ namespace Ms2.Ui.Hud;
 /// The skill window drawn by the engine, on the stage of the dialogs (<see cref="NativeWindowHost"/>). What the window reports
 /// reaches <see cref="SkillBookTreeController"/> as the movie's callbacks do, so the tree's rules and its packets are the same ones.
 /// </summary>
-public sealed class SkillWindowHost : NativeWindowHost
+public sealed partial class SkillWindowHost : NativeWindowHost
 {
     public const double StageWidth = 1920, StageHeight = 1200;
 

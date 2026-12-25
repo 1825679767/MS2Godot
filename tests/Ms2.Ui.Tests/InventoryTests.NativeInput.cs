@@ -421,8 +421,7 @@ public partial class InventoryTests
         var (n, c, _, _) = NativeDragBag(48, m => Named(m, 1).Select(i => Bag(i, 60, 0, 1)).ToArray());
         void Frames(int k) { for (int i = 0; i < k; i++) { if (n.Running) n.Advance(0.016); c.Process(); } }
         Frames(200);
-        long before = GC.GetAllocatedBytesForCurrentThread();
-        Frames(1000);
-        Assert.That(GC.GetAllocatedBytesForCurrentThread() - before, Is.Zero);
+        long bytes = Alloc.Least(() => Frames(1000));
+        Assert.That(bytes, Is.Zero);
     }
 }

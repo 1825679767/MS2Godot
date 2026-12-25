@@ -92,6 +92,7 @@ public partial class LiveSession
     /// and the box shows there. A failure after the connect was made (the connection closed in the entry, our entry's own time
     /// bound) is the client's CGameSocket::OnClose -> uMsg 0x465 (gamesocket.cpp:219-230): the login scene and the disconnect box
     /// (<see cref="ShowDisconnect"/>); the client retries only a connect not made (scenestatemove.cpp:79-93).
+    /// A server that ends the entry with a notice (<see cref="EntryNoticeException"/>) has its text in the box instead, also over the login scene.
     /// STILL-OPEN: the first attempt's chat line (Unk_SSGFormatMsg 0x2dd with the address and port) and the retry text on the
     /// loading screen (UILoadingProgress::SetMoveChannelMessage, "s_reconnect_to_server" with the attempt number and
     /// "s_reconnect_to_server_fail" on kind 0x11 restore). After the sixth attempt, kind 0x11 restores the saved server address
@@ -138,6 +139,15 @@ public partial class LiveSession
                 GD.Print($"live: GameToGame key refused, move error {e.Error}");
                 ReturnToLoginScene();
                 Ms2.Ui.Hud.MessageBoxQueue.ShowMessageBox(Ms2.Ui.FieldMoveError.TextWithHint(e.Error, Ms2.Ui.Hud.MessageBoxData.CommonByKey), 0, null, "");
+                return;
+            }
+            catch (EntryNoticeException e) when (EntryNoticeBox(e.Notice, e.Gms2, chosen) is Ms2.Ui.Hud.MessageBoxData said)
+            {
+                if (Stale()) return;
+                DropKeptField(m.FieldId, ticket);
+                GD.PushWarning($"live: GameToGame entry failed: {e.Message}");
+                ReturnToLoginScene();
+                Ms2.Ui.Hud.MessageBoxQueue.Show(said);   // after the return's reset, which closes the open boxes
                 return;
             }
             catch (System.Net.Sockets.SocketException e) when (attempt < ReconnectRetries)

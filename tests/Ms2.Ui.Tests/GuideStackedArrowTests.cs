@@ -126,18 +126,21 @@ public class GuideStackedArrowTests
         Assert.That(bad, Is.Zero, $"{bad} of {rows} arrow rows, first in event {first}");
     }
 
-    sealed class FakeNode(double x, double y, Dictionary<string, FakeNode> kids = null) : GuideNode
+    sealed class FakeNode(double x, double y, Dictionary<string, FakeNode> kids = null, double width = 0) : GuideNode
     {
+        public double Size = 1;
+        public override double Scale => Size;
+        public override double WidthCeil => width;
         public override bool Visible => true;
         public override (double X, double Y, double Z) Position => (x, y, 0);
         public override GuideNode Child(string name) => kids != null && kids.TryGetValue(name, out var k) ? k : null;
     }
 
-    sealed class FakeMenu : GuideDialog
+    sealed class FakeMenu(GuideNode root = null) : GuideDialog
     {
         public override string TypeName => "GameMenuDialog";
         public override bool Hidden => false;
-        public override GuideNode Root { get; } = new FakeNode(0, 0, new()
+        public override GuideNode Root { get; } = root ?? new FakeNode(0, 0, new()
         {
             ["m_menus"] = new FakeNode(0, 0, new()
             {
@@ -260,6 +263,23 @@ public class GuideStackedArrowTests
         c.OneMenuArrow = null;
         c.FoldedMenuPos = null;
         Assert.That(Shown(c, h), Is.EqualTo(pc), "back on the PC layout both stand as before");
+    }
+
+    /// <summary>The touch controls draw a menu entry larger: what is in it, its width and the arrow's offset from its corner grow with it.</summary>
+    [Test]
+    [GameData]
+    public void AnArrowReachesIntoAMenuEntryDrawnLarger()
+    {
+        var (c, _) = LoadedPane();
+        var fame = new FakeNode(300, 200, new() { ["m_button"] = new FakeNode(10, 6, width: 40) });
+        var root = new FakeNode(5, 7, new() { ["m_menus"] = new FakeNode(0, 0, new() { ["fame"] = fame }) });
+        c.DialogOfName = n => n == "GameMenuDialog" ? new FakeMenu(root) : null;
+        c.AddArrow(EntryArrow(1, "fame", 6));
+        Assert.That(c.ArrowPosition(1), Is.EqualTo((5 + 300 + 10 + 20 - 80d, 7 + 200 + 6 + 23d)));
+        fame.Size = 1.5;
+        Assert.That(c.ArrowPosition(1), Is.EqualTo((5 + 300 + 1.5 * (10 + 20 - 80), 7 + 200 + 1.5 * (6 + 23))));
+        fame.Size = 1;
+        Assert.That(c.ArrowPosition(1), Is.EqualTo((5 + 300 + 10 + 20 - 80d, 7 + 200 + 6 + 23d)), "and back");
     }
 
     /// <summary>An arrow whose group is not there gives way to one that points at something.</summary>

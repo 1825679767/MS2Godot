@@ -118,13 +118,20 @@ public class StoreDialogController : UiController, IStoreSlotOwner
     protected virtual string BagId => Bag;
 
     /// <summary>The name of slot <paramref name="i"/> in this window's bag.</summary>
-    public string SlotOf(int i) => BagId + "." + i.ToString(CultureInfo.InvariantCulture);
+    public string SlotOf(int i)
+    {
+        if (slotNamesOf != BagId) { slotNames.Clear(); slotNamesOf = BagId; }
+        return slotNames.TryGetValue(i, out var name) ? name : slotNames[i] = BagId + "." + i.ToString(CultureInfo.InvariantCulture);
+    }
+    // the names are asked for in each frame of a drag or of the pad's focus
+    readonly Dictionary<int, string> slotNames = new();
+    string slotNamesOf;
 
     bool ParseSlot(object name, out int index)
     {
         index = -1;
         string bag = BagId;
-        return name is string n && n.StartsWith(bag + ".", StringComparison.Ordinal)
+        return name is string n && n.Length > bag.Length && n[bag.Length] == '.' && n.StartsWith(bag, StringComparison.Ordinal)
             && int.TryParse(n.AsSpan(bag.Length + 1), NumberStyles.None, CultureInfo.InvariantCulture, out index) && index >= 0;
     }
 
@@ -361,6 +368,7 @@ public class StoreDialogController : UiController, IStoreSlotOwner
     {
         if (!AsksBeforeClose || IsTalking?.Invoke() == true || IsClosed) return false;
         var box = MessageBoxQueue.Create(1, Model?.Tables.Common(homeBank ? AskCloseHomeBankText : AskCloseText) ?? "", null, AskCloseTag);
+        box.YesIsFree = true;
         box.Callback = (button, _) => { if (button == 0) Close(); return true; };
         ShowData(box);
         return true;

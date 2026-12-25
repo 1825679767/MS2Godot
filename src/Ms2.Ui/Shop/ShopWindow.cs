@@ -58,7 +58,7 @@ public sealed class ShopWorn
 /// The npc shop without its movie: what it shows, what the mouse is on and what a click asks of <see cref="ShopController"/>. It
 /// knows nothing of drawing: a canvas takes what changed (<see cref="TakeDirty"/>, <see cref="TakeCells"/>).
 /// </summary>
-public sealed class ShopWindow : IShopWindow, IDrawnWindow
+public sealed partial class ShopWindow : IShopWindow, IDrawnWindow
 {
     const uint AllCells = (1u << ShopLayout.Cells) - 1;
 
@@ -191,7 +191,9 @@ public sealed class ShopWindow : IShopWindow, IDrawnWindow
         if (Enabled == on) return;
         Enabled = on;
         if (!on) Drop();
-        Rehover();
+        // the product may be gone with the answer
+        if (padLit.Part != ShopPart.None) SetHover(on && (!padLit.OnProduct || RowAt(padLit) != null) ? padLit : ShopHit.None);
+        else Rehover();
         EnabledChanged?.Invoke();
     }
     /// <summary>The window waits for an answer, or no longer does.</summary>
@@ -611,12 +613,14 @@ public sealed class ShopWindow : IShopWindow, IDrawnWindow
     public void MouseMove(double x, double y)
     {
         (mouseX, mouseY) = (x, y);
+        padLit = ShopHit.None;
         if (figureButton >= 0) { Say("OnAvatarMouseMove", figureButton, x - pressX, y - pressY); return; }
         if (Scroll.Dragging) { Scroll.Drag(y); return; }
         SetHover(HitTest(x, y));
     }
     public void MouseGone()
     {
+        padLit = ShopHit.None;
         SetHover(ShopHit.None);
         Drop();
     }

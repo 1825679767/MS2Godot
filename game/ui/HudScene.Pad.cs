@@ -35,7 +35,7 @@ public partial class HudScene
         if (!PadPoll.Enabled && !shared.Present && !shared.CursorMode && !shared.ClickPending
             && !PadRumble.Shared.Active && !PadRumble.Shared.Rumbling
             && !padCursorShown && !padPickupHeld && !padAttackHeld && !(minimapSide?.PadTabHeld == true)
-            && !padRadial.IsOpen) return;
+            && !padRadial.IsOpen && padFocus.Window == null) return;
         var pad = PadPoll.Poll(hudModel?.Keys);
         bool photoBlocked = Ms2.Ui.InputBlock.PhotoModeActive;
         bool cursorBlocked = photoBlocked || !MoveInput.IsAppActive;
@@ -48,6 +48,7 @@ public partial class HudScene
         bool cursor = pad.Present && pad.CursorMode && !photoBlocked;
         if (cursor != padCursorShown) ShowPadCursor(cursor);
         TickPadRadial(pad, delta);   // before the pressed keys go out: the menu's keys reach nothing else
+        TickPadFocus(pad, delta);    // the same for a window with the pad's focus
         if (pad.Present && !Ms2.Ui.InputBlock.SceneHeld && hudModel?.Keys != null)
         {
             pad.PressedKeys(padPressed);
@@ -80,6 +81,7 @@ public partial class HudScene
     {
         PadPoll.StopRumble();
         ClosePadRadial();
+        ExitPadFocus();
         PadInput.Shared.ModifiedKeySelect -= PadModifiedKeySelect;
         if (padCursorShown) ShowPadCursor(false);
         var pad = PadInput.Shared;
@@ -117,7 +119,7 @@ public partial class HudScene
             return true;
         }
         if (padRadial.IsOpen && keys.GetKeyAction(id) == CancelAction) { ClosePadRadial(); return true; }   // the radial menu's cancel
-        if (GamePadMenuShown && gamePadMenu.KeyPressed(id)) return true;
+        if (GamePadMenuShown && GamePadMenuKey(id)) return true;
         if (ScreenReaderLayer.Instance?.PadKey(id) == true) return true;   // the screen reader's window (option)
         if (MessageBoxLayer.Instance is { Drawn: true } mb && mb.PadAction(keys.GetKeyAction(id))) return true;
         if (UiFocus.IsTyping) return false;
@@ -135,8 +137,8 @@ public partial class HudScene
     /// <summary>A key press and release through Godot's input, so the dialogs' key handlers see it as the keyboard's.</summary>
     static void SendPadKey(Key k)
     {
-        Input.ParseInputEvent(new InputEventKey { Keycode = k, PhysicalKeycode = k, Pressed = true });
-        Input.ParseInputEvent(new InputEventKey { Keycode = k, PhysicalKeycode = k, Pressed = false });
+        Input.ParseInputEvent(new InputEventKey { Device = PadKeyDevice, Keycode = k, PhysicalKeycode = k, Pressed = true });
+        Input.ParseInputEvent(new InputEventKey { Device = PadKeyDevice, Keycode = k, PhysicalKeycode = k, Pressed = false });
     }
 
     /// <summary>The held pickup and attack actions from the pad, kept apart from the keyboard's (<see cref="TrackPickupKey"/>):

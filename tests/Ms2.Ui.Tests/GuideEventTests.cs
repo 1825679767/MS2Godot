@@ -1060,6 +1060,25 @@ public class GuideEventTests
             "the last plain element's half width is part of the place");
         Assert.That(p170.Y, Is.EqualTo(ry + my + moved.Y + 23).Within(0.5));
 
+        // ours: the touch controls draw the group's icon larger and move the list, which keeps its size. The arrow stays at
+        // the same point of the same row.
+        var list = menuHost.GetSlot(groupButton, "_dropdownRef") as Ms2.Avm2.Flash.AsContainer;
+        Assert.That(list, Is.Not.Null, "the open list");
+        var (iconHome, listHome) = (charGroup.Matrix, list.Matrix);
+        var (icon, moves) = (iconHome, listHome);
+        (icon.A, icon.D) = (1.5, 1.5);
+        (moves.Tx, moves.Ty) = (listHome.Tx + 30, listHome.Ty - 40);
+        charGroup.Matrix = icon;
+        var beside = c.ArrowPosition(170).Value;
+        Assert.That(beside.X, Is.EqualTo(p170.X).Within(0.01), "a larger icon: the row is where it was");
+        Assert.That(beside.Y, Is.EqualTo(p170.Y).Within(0.01));
+        list.Matrix = moves;
+        beside = c.ArrowPosition(170).Value;
+        Assert.That(beside.X, Is.EqualTo(p170.X + 30).Within(0.01), "and it goes with the list");
+        Assert.That(beside.Y, Is.EqualTo(p170.Y - 40).Within(0.01));
+        (charGroup.Matrix, list.Matrix) = (iconHome, listHome);
+        Assert.That(c.ArrowPosition(170), Is.EqualTo(p170), "back at its own size");
+
         // the place is asked every frame the arrow is up (PaneArrow.Push): the walk's member reads and the menu table's
         // lookups take no closure or label each (0.9 GB over a 20 min play went there); what is left is the movie's
         // own getChildObjectPos call and its answer object

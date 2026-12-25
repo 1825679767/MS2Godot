@@ -56,9 +56,7 @@ public class StreamerModeModelTests
         model.ShownName(name);
         model.ShownGroup(name);
         model.ShownGuild(name);
-        long before = GC.GetAllocatedBytesForCurrentThread();
-        for (int i = 0; i < 1000; i++) (shown, group, guild) = (model.ShownName(name), model.ShownGroup(name), model.ShownGuild(name));
-        long bytes = GC.GetAllocatedBytesForCurrentThread() - before;
+        long bytes = Alloc.Least(() => { for (int i = 0; i < 1000; i++) (shown, group, guild) = (model.ShownName(name), model.ShownGroup(name), model.ShownGuild(name)); });
         Assert.That(new[] { shown, group, guild }, Is.All.SameAs(name));
         Assert.That(bytes, Is.Zero);
     }

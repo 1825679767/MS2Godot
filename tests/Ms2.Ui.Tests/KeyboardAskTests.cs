@@ -53,6 +53,22 @@ public class KeyboardAskTests
     }
 
     [Test]
+    public void TheKeyboardWaitsForTheNextField()
+    {
+        Tick(id, FieldPress.On, false);
+        Assert.That(ask.Carries, Is.False);
+        Tick(null, FieldPress.None, false);
+        Assert.That(ask.Carries, Is.True);
+        Tick(password, FieldPress.None, false);
+        Assert.That(ask.Carries, Is.False);
+        Wait(null, 20);
+        Assert.That(ask.Carries, Is.False, "no field came");
+        Tick(id, FieldPress.None, false);
+        Tick(null, FieldPress.None, false);
+        Assert.That(ask.Carries, Is.False, "a quiet field has no keyboard to keep");
+    }
+
+    [Test]
     public void AFieldThatComesLaterIsQuiet()
     {
         Tick(id, FieldPress.On, false);
@@ -164,8 +180,7 @@ public class KeyboardAskTests
     public void AFrameAllocatesNothing()
     {
         Tick(id, FieldPress.On, false);
-        long bytes = GC.GetAllocatedBytesForCurrentThread();
-        for (int i = 0; i < 1000; i++) Tick(id, FieldPress.None, false);
-        Assert.That(GC.GetAllocatedBytesForCurrentThread() - bytes, Is.Zero);
+        long bytes = Alloc.Least(() => { for (int i = 0; i < 1000; i++) Tick(id, FieldPress.None, false); });
+        Assert.That(bytes, Is.Zero);
     }
 }

@@ -93,6 +93,10 @@ public sealed class CubeBuildContext
     public int HomeUgcMap, HomeUgcGroup;
     /// <summary>CMIS f1b0, LoadUgcMap's map id (<see cref="Ms2.Net.CubeMapInfo.MapId"/>): the block the plot owners are found by.</summary>
     public int CubeMapId;
+    /// <summary>The furnishing storage and the cube stock (DAT_143ab2e20, DAT_143ab2e50); null leaves the stock rule open.</summary>
+    public Hud.FurnishingStock Stock;
+    /// <summary>The stock rule's answer, kept while the stock and the cube map stay the same.</summary>
+    public readonly FurnishingRoom Furnishings = new();
     /// <summary>CMIS FUN_1410d27c0's answers, kept while the cube map stays the same.</summary>
     public readonly CubePlaceLimits Limits = new();
 
@@ -122,7 +126,7 @@ public static class CubeBuildValidator
 {
     // the open reasons (const: a check allocates nothing)
     public const string OpenLock = "lock: construction unlock or the lock tables unknown";
-    public const string OpenStock = "stock: furnishing inventory count (W04)";
+    public const string OpenStock = "stock: no furnishing inventory";
     public const string OpenHousingTable = "housing table not loaded";
     public const string OpenAdminOnly = "CMIS FUN_1410d55d0: the UGC map table is not loaded";
     public const string OpenHeight = "height: the UGC map table (outdoor group height limit) is not loaded";
@@ -271,8 +275,8 @@ public static class CubeBuildValidator
 
     /// <summary>
     /// vfunc_3 (@0x1408817f0, :485-511), code 0x5b, for a craft mode other than 2: the item needs its housing row; a row with
-    /// a price (hasPrice, the price table's ugcHousingBuy) passes; else the stored count (the furnishing inventory and the
-    /// warehouse, DAT_143ab2e20 / DAT_143ab2e50) must exceed the placed count (CountCubesByItemId). The stock is W04: open.
+    /// a price (hasPrice, the price table's ugcHousingBuy) passes; else the stored and stocked count (DAT_143ab2e20 /
+    /// DAT_143ab2e50, the second one with the cubes that stand) must exceed the placed count (CountCubesByItemId).
     /// </summary>
     static (Tri, string) Stock(CubeBuildContext c, int itemId)
     {
@@ -280,7 +284,8 @@ public static class CubeBuildValidator
         var row = c.Table.Get(itemId);
         if (row == null) return (Tri.Fail, null);
         if (row.HasPrice) return (Tri.Pass, null);
-        return (Tri.Open, OpenStock);
+        if (c.Stock == null) return (Tri.Open, OpenStock);
+        return c.Furnishings.Has(c.Stock, c.Cubes, itemId) ? (Tri.Pass, null) : (Tri.Fail, null);
     }
 
     /// <summary>

@@ -23,7 +23,7 @@ public enum CommunityDirty { None = 0, Frame = 1, Tabs = 2, Count = 4, Rows = 8,
 /// (<see cref="CommunityModel"/> holds what it shows and what its buttons do). It has no engine reference. The numbers are the places
 /// of the player's own file (symbol community_dialog); the global client's window is one tab narrower.
 /// </summary>
-public sealed class CommunityWindow : IDrawnWindow
+public sealed partial class CommunityWindow : IDrawnWindow
 {
     public const double Height = 847, RowStep = 114, RowHeight = 112;
     public const int ShownRows = 6;
@@ -371,18 +371,22 @@ public sealed class CommunityWindow : IDrawnWindow
         var from = Pressed;
         EndPress();
         MouseMove(x, y);
-        if (from.Part == CommunityPart.None || Hover != from) return;
-        switch (from.Part)
+        if (from.Part != CommunityPart.None && Hover == from) Click(from);
+    }
+
+    void Click(CommunityHit on)
+    {
+        switch (on.Part)
         {
             case CommunityPart.Close: CloseAsked?.Invoke(); break;
-            case CommunityPart.Tab: Model.PickTab(from.Index); break;
+            case CommunityPart.Tab: Model.PickTab(on.Index); break;
             case CommunityPart.Add: Model.AskPerson(); break;
             case CommunityPart.Vip: Model.OpenVip(); break;
-            case CommunityPart.Visit: Model.Visit(from.Index); break;
-            case CommunityPart.Cancel: Model.Cancel(from.Index); break;
-            case CommunityPart.Accept: Model.Accept(from.Index); break;
-            case CommunityPart.Decline: Model.Decline(from.Index); break;
-            case CommunityPart.Memo: Model.EditMemo(Model.Rows[from.Index].Id, false); break;
+            case CommunityPart.Visit: Model.Visit(on.Index); break;
+            case CommunityPart.Cancel: Model.Cancel(on.Index); break;
+            case CommunityPart.Accept: Model.Accept(on.Index); break;
+            case CommunityPart.Decline: Model.Decline(on.Index); break;
+            case CommunityPart.Memo: Model.EditMemo(Model.Rows[on.Index].Id, false); break;
         }
     }
 

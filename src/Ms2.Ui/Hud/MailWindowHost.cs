@@ -8,7 +8,7 @@ namespace Ms2.Ui.Hud;
 /// The mailbox drawn by the engine, on the stage of the dialogs (<see cref="NativeWindowHost"/>). What the window reports reaches
 /// <see cref="MailListController"/> as the movie's callbacks do.
 /// </summary>
-public sealed class MailWindowHost : NativeWindowHost
+public sealed partial class MailWindowHost : NativeWindowHost
 {
     public const double StageWidth = 1600, StageHeight = 1200;
     const string LinkScheme = "event:";

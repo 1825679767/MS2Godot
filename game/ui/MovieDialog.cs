@@ -40,6 +40,11 @@ public partial class MovieDialog : Node2D
     /// </summary>
     public static readonly System.Collections.Generic.List<UiController> Live = new();
 
+    /// <summary>The dialogs in the tree whose window has no movie, for the pad's focus (<see cref="Ms2.Ui.Pad.IPadWindow"/>), in the order they came.</summary>
+    internal static readonly System.Collections.Generic.List<MovieDialog> Natives = new();
+    /// <summary>The window without a movie as the pad takes it, null for a movie.</summary>
+    internal Ms2.Ui.Hud.NativeWindowHost PadWindow => native as Ms2.Ui.Hud.NativeWindowHost;
+
     static bool ReadWindowEdgeSnap() => Settings.WindowEdgeSnap;
     static Ms2.Formats.Options.WindowAnimationMode ReadWindowAnimation() =>
         Ms2.Formats.Options.WindowMotionOptions.Effective(Settings.WindowAnimation, Settings.ReduceUiMotion);
@@ -322,6 +327,7 @@ public partial class MovieDialog : Node2D
             if (n is IUiStageHost h && h.UiStage != null) { stage = h.UiStage; break; }
         if (stage != null) stage.Add(Host, view.StageMouse, DrawOrder, view.IsVisibleInTree, ToLayerFront);
         if (raised >= 0) stage?.SwapLayer(Player, raised);
+        if (native != null) Natives.Add(this);
         if (stage != null) native?.Join(stage);
         else if (!OwnMovie) OffStageTextFocus.Add(Host.Player, view.IsVisibleInTree);   // a layer outside the scene's stage (the message box)
         if (!OwnMovie) Open.Add(this);
@@ -361,6 +367,7 @@ public partial class MovieDialog : Node2D
         left = true;
         native?.Reset();
         Open.Remove(this);
+        Natives.Remove(this);
         Player.CancelDrag();             // closed mid-drag: no capture left behind
         stage?.Remove(Host);
         stage = null;
