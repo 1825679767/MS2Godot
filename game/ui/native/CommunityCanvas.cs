@@ -58,7 +58,7 @@ public sealed partial class CommunityCanvas : NativeWindowCanvas
     RowLook nearby, online, offline, waiting, request, blocked, homeBlocked;
     PictureText titleText, countText, emptyText, messageText, memoText, hintText, trophyText;
     double lateTime;
-    bool picturesLate;
+    readonly System.Collections.Generic.List<string> latePictures = new();     // portraits still on their way
 
     public CommunityCanvas(CommunityWindowHost host, UiAssets assets, NativeWindowArt art, Func<string, Texture2D> image, Action<string> missing)
         : base(Movie, host, host.Window, assets, art, image, missing)
@@ -302,7 +302,7 @@ public sealed partial class CommunityCanvas : NativeWindowCanvas
     {
         list.Clear();
         foreach (var l in new[] { grounds, faces, grayFaces, rows, box, boxLight }) l.Clear();
-        picturesLate = false;
+        latePictures.Clear();
         var model = win.Model;
         if (model.RowCount == 0)
         {
@@ -369,7 +369,7 @@ public sealed partial class CommunityCanvas : NativeWindowCanvas
                 RenderingServer.CanvasItemAddTextureRect(to.Id, new Rect2(at + PicturePlace.Position, PicturePlace.Size), picture.GetRid());
                 to.Pages.Add(picture);
             }
-            else picturesLate = true;
+            else if (IsDownload(row.Picture)) latePictures.Add(row.Picture);
         }
         DrawPicture(rows, look.Over, at);
         if (!row.Waiting && look.TodayMemo != null) DrawPicture(rows, look.NoteIcon, at);
@@ -508,13 +508,15 @@ public sealed partial class CommunityCanvas : NativeWindowCanvas
     // ---- every frame
 
     // the caret and what the input method composes, and the pictures still on their way
-    protected override bool Moves => win.Model.Editing != null || picturesLate;
+    protected override bool Moves => win.Model.Editing != null || latePictures.Count > 0;
 
     protected override void Move(double delta)
     {
         field.Frame(delta);
-        if (!picturesLate || (lateTime += delta) < LateStep) return;
+        if (latePictures.Count == 0 || (lateTime += delta) < LateStep) return;
         lateTime = 0;
-        DrawRows();
+        // one that never comes draws nothing again
+        foreach (string name in latePictures)
+            if (image(name) != null) { DrawRows(); return; }
     }
 }
