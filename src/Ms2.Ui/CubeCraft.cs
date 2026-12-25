@@ -478,6 +478,9 @@ public sealed class CubeCraftState
         /// Unk_PCMove::FUN_141683900): the move input, x +1 left, y +1 forward (unit_141682f80.cpp:313-335), before the camera turns it; the sync record's
         /// m_pos3c (cubecraft_1.cpp:435).</summary>
         public Vector3 MoveInput;
+        /// <summary>The guide's own Unk_PCMove (m_unk_6d8): its diagonal hold and the keys it read last (<see cref="GuideKeys"/>).</summary>
+        internal DiagonalHold Hold;
+        internal Vector2 Keys;
         /// <summary>CConstructionGuideObject m_bBusy (cubecraft_1.cpp:870, :880): the last move step was undone at the edge of
         /// the build cells; the sync record then carries no move input (:446-447).</summary>
         public bool Busy;
@@ -605,6 +608,22 @@ public sealed class CubeCraftState
     public const float GuideMoveSpeed = 3.5f;
 
     /// <summary>
+    /// The own construction guide's Unk_PCMove each frame: CGuideObject::vfunc_125 (@0x1410a11e0, cubecraft_1.cpp:390-395) runs
+    /// UpdateMoveDirection before its state reads FUN_141683900, so the guide too keeps a diagonal for 50 ms when one of its keys is
+    /// let go (<see cref="DiagonalHold"/>). <paramref name="keys"/>: the move keys (x right, y forward), <paramref name="open"/>: the
+    /// guide's move gate (FUN_141683ef0) lets them through; shut it gives nothing and forgets the keys.
+    /// Returns the direction the guide moves by. No allocation.
+    /// </summary>
+    public Vector2 GuideKeys(Vector2 keys, bool open, float seconds, bool crisp)
+    {
+        if (Guide is not { } g) return Vector2.Zero;
+        if (!open) { g.Hold = default; g.Keys = default; return Vector2.Zero; }
+        var d = g.Hold.Step(g.Keys, keys, seconds, crisp, lastFrame: true);
+        g.Keys = keys;
+        return d;
+    }
+
+    /// <summary>
     /// The own construction guide's StateFloat each frame (StateFloat::vfunc_3 @0x1417c8310, statefloat.cpp:74-85, for an
     /// owner whose vfunc_63 holds): the flight step is CalcMoveDirectionNoYaw of the move input (<paramref name="moveWorld"/>,
     /// unit length or zero, x and y on the ground; <paramref name="moveInput"/> is the input itself, kept as m_pos98) times
@@ -622,7 +641,9 @@ public sealed class CubeCraftState
     /// Returns whether the guide moved. No allocation.
     /// The guide passes through everything, as the client's does: its controller hits group 3 alone (vfunc_10's SetGroups(8),
     /// cubecraft_1.cpp:785-796), the cubes are in 8 and 9, and no field one can build in has anything in 3.
-    /// STILL-OPEN: UpdateMoveDirection's 50 ms diagonal hold (unit_141682f80.cpp:454-492) and the click move for the guide's buffer.
+    /// The input is the keys' and the pad's after the diagonal hold (<see cref="GuideKeys"/>). GetMoveDirection's click move
+    /// (:352-360) never reaches the guide: CMouseController takes no click in cube mode 1 (FUN_140ad23f0,
+    /// mousecontroller.cpp:492) and ends a walk that runs (FUN_140ad3040, :726-729).
     /// </summary>
     public bool FloatStep(double seconds, Vector3 moveInput = default, Vector3 moveWorld = default)
     {

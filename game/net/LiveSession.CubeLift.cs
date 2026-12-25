@@ -93,14 +93,18 @@ public partial class LiveSession
     }
 
     /// <summary>The own construction guide's move input (StateFloat::vfunc_8, statefloat.cpp:89-97: vfunc_22 of the guide's own
-    /// Unk_PCMove::FUN_141683900, unit_141682f80.cpp:426-436): the move keys while a guide is out, as m_pos98 (x +1 left,
-    /// y +1 forward) and as the camera-turned world direction (CalcMoveDirectionNoYaw). The guide's own move gate
-    /// (FUN_141683ef0, :495-519) shuts it while the own pc is dead or the keys are held back (MoveInput.Blocked); the own
-    /// pc's gate is shut in cube mode 1 instead (<see cref="Player"/> Step), so the keys move the guide only.</summary>
-    (System.Numerics.Vector3 Input, System.Numerics.Vector3 World) OwnGuideMove()
+    /// Unk_PCMove::FUN_141683900, unit_141682f80.cpp:426-436): the move keys while a guide is out, a released diagonal held for
+    /// 50 ms (<see cref="Ms2.Ui.CubeCraftState.GuideKeys"/>), as m_pos98 (x +1 left, y +1 forward) and as the camera-turned world
+    /// direction (CalcMoveDirectionNoYaw). The guide's own move gate (FUN_141683ef0, :495-519) shuts it while the own pc is dead
+    /// or the keys are held back (MoveInput.Blocked); the own pc's gate is shut in cube mode 1 instead (<see cref="Player"/>
+    /// Step), so the keys move the guide only.</summary>
+    (System.Numerics.Vector3 Input, System.Numerics.Vector3 World) OwnGuideMove(float seconds)
     {
-        if (CubeCraft.Guide == null || player == null || !IsInstanceValid(player) || Me.Dead) return default;
-        var k = Movement.MoveInput.ReadGuide().Move;
+        if (CubeCraft.Guide == null || player == null || !IsInstanceValid(player)) return default;
+        bool open = !Me.Dead && Movement.MoveInput.GuideReads;
+        var keys = open ? Movement.MoveInput.ReadGuide().Move : Vector2.Zero;
+        var held = CubeCraft.GuideKeys(new(keys.X, keys.Y), open, seconds, Settings.CrispDiagonalRelease);
+        var k = new Vector2(held.X, held.Y);
         if (k == Vector2.Zero) return default;
         return (new System.Numerics.Vector3(-k.X, k.Y, 0f), player.SteerDirection(k));
     }

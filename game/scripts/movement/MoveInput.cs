@@ -145,6 +145,10 @@ public static class MoveInput
     /// through its owner's gate (<see cref="GuideBlocked"/>).</summary>
     public static State ReadGuide() => Read(GuideBlocked(), ref guideKeyOrder);
 
+    /// <summary>The construction guide's move gate is open: <see cref="ReadGuide"/> reads the keys (the app has the focus, no block,
+    /// and the guide system lets the pc move).</summary>
+    public static bool GuideReads => IsAppActive && !GuideBlocked() && !GuideHoldsMove();
+
     static State Read(bool blocked, ref OppositeMoveKeys order)
     {
         var s = ReadKeys(blocked, ref order);
