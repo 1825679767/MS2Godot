@@ -619,8 +619,9 @@ public sealed class CubeCraftState
     /// The move input is the guide's own Unk_PCMove (CConstructionGuideObject ctor, :504-518), whose gate
     /// (FUN_141683ef0, unit_141682f80.cpp:495-519) passes for the guide in cube mode 1 where the owner's own is shut (pc.cpp:1862).
     /// Returns whether the guide moved. No allocation.
-    /// STILL-OPEN: the physics controller's cube collision inside PCBase::vfunc_68 (the guide passes through cubes here);
-    /// UpdateMoveDirection's 50 ms diagonal hold (unit_141682f80.cpp:454-492) and the click move for the guide's buffer.
+    /// The guide passes through everything, as the client's does: its controller hits group 3 alone (vfunc_10's SetGroups(8),
+    /// cubecraft_1.cpp:785-796), the cubes are in 8 and 9, and no field one can build in has anything in 3.
+    /// STILL-OPEN: UpdateMoveDirection's 50 ms diagonal hold (unit_141682f80.cpp:454-492) and the click move for the guide's buffer.
     /// </summary>
     public bool FloatStep(double seconds, Vector3 moveInput = default, Vector3 moveWorld = default)
     {
