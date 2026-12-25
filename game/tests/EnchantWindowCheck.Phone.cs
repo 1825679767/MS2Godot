@@ -21,10 +21,11 @@ public partial class EnchantWindowDriver
 
     async Task Tap(PhoneArea area, string name, double hold = 0)
     {
-        Phone.Settle();
+        PhoneWindow page = Choice ?? (PhoneWindow)Phone;
+        page.Settle();
         if (area.Find(name) is not { } p) { Check(false, name + " is not there"); return; }
         bool still = area.Parts.Contains(p);
-        if (!still) { area.List.Show(p); Phone.Mark(area); await Frames(2); }
+        if (!still) { area.List.Show(p); page.Mark(area); await Frames(2); }
         var b = still ? p.Box : p.Box.Moved(area.List.View.X, area.List.View.Y - area.List.Scroll.Offset);
         Move(GetWindow().GetFinalTransform().AffineInverse() * new Vector2(b.X + b.W / 2f, b.Y + b.H / 2f)); await Frames(3);
         Button(MouseButton.Left, true);

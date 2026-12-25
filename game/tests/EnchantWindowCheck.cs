@@ -222,7 +222,7 @@ public partial class EnchantWindowDriver : Node
         "twice", "item 2", "accept", "wait 1.2", "away", "wait 0.5", "is 2", "shot c-twice",
         "open ophelia 5 0", "twice", "item 1", "info 3 0 0", "away", "wait 1.2", "shot twice",
         // drawn another way while an enchant is out: the answer comes in the new one
-        "open ophelia 5 3", "item 1", "info 3 2 0", "wait 1", "catalyst 0", "press", "windows classic", "wait 0.5", "shot s-movie", "success", "wait 1", "shot s-movie-film", "wait 3", "windows native",
+        "open ophelia 5 3", "close", "item 1", "info 3 2 0", "wait 1", "catalyst 0", "press", "windows classic", "wait 0.5", "shot s-movie", "success", "wait 1", "shot s-movie-film", "wait 3", "windows native",
         "open ophelia 5 0", "item 1", "info 3 0 0", "wait 1", "press", "failure", "wait 0.5", "windows classic", "windows native", "wait 0.4", "shot s-film", "wait 3.4", "away", "wait 0.5", "shot s-done",
     };
 
@@ -264,6 +264,7 @@ public partial class EnchantWindowDriver : Node
                     break;
                 case "have": have = (int)Num(1); Window.BagChanged(); break;
                 case "windows": Settings.OriginalInventory = a[1] == "classic"; Call("ShowNativeParts"); await Frames(2); Check(Window.Native == null == Settings.OriginalInventory, "the open window did not change to " + a[1]); break;
+                case "close": Change?.Close(); break;      // the other window, which lies over this one
                 case "twice": await Twice(); break;
                 case "away": Move(new Vector2(3, 3)); break;
                 case "move": Move(At(Num(1), Num(2))); break;

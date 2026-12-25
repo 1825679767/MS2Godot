@@ -47,7 +47,7 @@ public sealed class PhoneEnchantSelectWindow : PhoneWindow, IEnchantSelectWindow
     void Lay()
     {
         int g = M.Gap, free = M.SafeBottom - M.SafeTop - 2 * g;
-        int wide = Math.Min(M.S(2000), M.SafeRight - M.SafeLeft - 2 * g), half = (wide - 2 * g - 3 * g) / 2;
+        int wide = Math.Min(M.S(2000), M.SafeRight - M.SafeLeft - 2 * g), half = (wide - 3 * g) / 2, room = half - 2 * g;
         int head = M.Foot, button = Math.Max(M.Foot, M.Hit(9)), name = M.S(90), mark = Recommends() ? M.S(60) : 0;
         int around = 2 * g + head + g + mark + name + g + g + button;
         // the words take as much height as they need; where the screen has less, they are written smaller
@@ -56,7 +56,7 @@ public sealed class PhoneEnchantSelectWindow : PhoneWindow, IEnchantSelectWindow
         int text;
         while (true)
         {
-            says = [Kit.Wrap([new PhoneRun(T("$s_enchant_select_type1_desc"), PhoneKit.White)], size, half), Kit.Wrap([new PhoneRun(T("$s_enchant_select_type2_desc"), PhoneKit.White)], size, half)];
+            says = [Kit.Wrap([new PhoneRun(T("$s_enchant_select_type1_desc"), PhoneKit.White)], size, room), Kit.Wrap([new PhoneRun(T("$s_enchant_select_type2_desc"), PhoneKit.White)], size, room)];
             text = Math.Max(says[0].Count, says[1].Count) * PhoneKit.LinePitch(size);
             if (around + text <= free || size <= M.Least) break;
             size--;
@@ -70,16 +70,16 @@ public sealed class PhoneEnchantSelectWindow : PhoneWindow, IEnchantSelectWindow
         Popup.Parts.Add(Kit.Divider(inside.X, top - g / 2, inside.W));
         for (int i = 0; i < 2; i++)
         {
-            int kind = i + 1, x = inside.X + g / 2 + i * (half + 2 * g), at = top;
+            int kind = i + 1, x = i == 0 ? inside.X : inside.Right - half, centre = x + half / 2, at = top;
             if (mark > 0)
             {
-                if (kind == 2) Popup.Parts.Add(Kit.Text("recommended", T("$s_enchant_select_type2_recommend"), M.Small, Recommended, x + half / 2, at + mark / 2, PhoneAlign.Middle, half));
+                if (kind == 2) Popup.Parts.Add(Kit.Text("recommended", T("$s_enchant_select_type2_recommend"), M.Small, Recommended, centre, at + mark / 2, PhoneAlign.Middle, room));
                 at += mark;
             }
-            Popup.Parts.Add(Kit.Text("name " + kind, T($"$s_enchant_select_type{kind}_title"), M.Big, PhoneKit.White, x + half / 2, at + name / 2, PhoneAlign.Middle, half));
+            Popup.Parts.Add(Kit.Text("name " + kind, T($"$s_enchant_select_type{kind}_title"), M.Big, PhoneKit.White, centre, at + name / 2, PhoneAlign.Middle, room));
             at += name + g;
             int pitch = PhoneKit.LinePitch(size);
-            for (int l = 0; l < says[i].Count; l++, at += pitch) Popup.Parts.Add(Kit.Line($"words {kind} {l}", says[i][l], size, x, at, pitch));
+            for (int l = 0; l < says[i].Count; l++, at += pitch) Popup.Parts.Add(Kit.Text($"words {kind} {l}", string.Concat(says[i][l].Select(r => r.Text)), size, PhoneKit.White, centre, at + pitch / 2, PhoneAlign.Middle));
             Popup.Parts.Add(Kit.Button("choose " + kind, new PhoneRect(x, inside.Bottom - button, half, button), T("$s_enchant_select_enchant_button"), () => Picked?.Invoke(kind), PhoneLook.Yellow, size: M.Big, row: "choices"));
         }
     }
