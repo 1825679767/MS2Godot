@@ -40,6 +40,23 @@ public sealed class EnchantSelectDialogController : UiController
     /// <summary>ShowSystemNotice(text, 1, 1).</summary>
     public event Action<string> NoticeText;
 
+    /// <summary>The window drawn without its movie, null when the movie is the window.</summary>
+    public IEnchantSelectWindow Native { get; set; }
+
+    public override AsObject FindEntity() => Native != null ? Native.Open(Host) : base.FindEntity();
+
+    public override bool CoversStage => Native is { CoversStage: true };
+
+    protected override bool AlignEntity(double stageW, double stageH)
+    {
+        if (!CoversStage) return base.AlignEntity(stageW, stageH);
+        SetPositionInt(0, 0);
+        return true;
+    }
+
+    /// <summary>Feature 0xfc: the exp enchant carries the recommend marker.</summary>
+    public bool Recommends => Model?.IsFeatureEnabled(RecommendFeature) == true;
+
     /// <summary>The recommend marker's visibility as set on load.</summary>
     public bool RecommendShown { get; private set; }
 
@@ -48,13 +65,14 @@ public sealed class EnchantSelectDialogController : UiController
     public override void OnLoadComplete()
     {
         base.OnLoadComplete();
+        if (Native != null) { RecommendShown = Recommends; return; }
         if (Host.Child("m_close") is { } close) Click(close, Close);   // BindCloseButton: vfunc_70 -> vfunc_67
         BindWebGuideButton("m_webGuideButton");                        // FUN_1419260d0(name, 0)
         if (Host.Child("m_type1Button") is { } t1) Click(t1, () => OnTypeButtonClick(1));
         if (Host.Child("m_type2Button") is { } t2) Click(t2, () => OnTypeButtonClick(2));
         if (Host.Child("m_recommendType2") is { } rec)
         {
-            RecommendShown = Model?.IsFeatureEnabled(RecommendFeature) == true;
+            RecommendShown = Recommends;
             Host.SetVisible(rec, RecommendShown);                                                    // vfunc_4
         }
     }
@@ -71,6 +89,7 @@ public sealed class EnchantSelectDialogController : UiController
     public void OnTypeButtonClick(int button)
     {
         (int npc, string mode) = button switch { 1 => (LotteryNpc, LotteryMode), 2 => (ExpNpc, ExpMode), _ => (0, "") };
+        if (CloseAsked) return;     // the second click of a double click: its talk has begun
         if (TalkRefused())
         {
             NoticeText?.Invoke(Model?.Tables.Common("s_error_talk_battle_state_force_talk") ?? "");

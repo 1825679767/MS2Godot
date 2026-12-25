@@ -148,7 +148,7 @@ public partial class HudScene
         WatchPhoneMenu();
         var quests = PhoneQuests;
         var skills = PhoneSkills;
-        PhoneWindow enchant = PhoneEnchant ?? (PhoneWindow)PhoneRemake;
+        PhoneWindow enchant = PhoneEnchant ?? PhoneRemake ?? (PhoneWindow)PhoneEnchantSelect;
         var goods = PhoneShop;
         var map = PhoneMapPage?.Window;
         if (phoneBag == null && quests == null && skills == null && goods == null && map == null && enchant == null && PhoneMail == null && PhoneMailSend == null

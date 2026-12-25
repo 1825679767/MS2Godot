@@ -94,6 +94,7 @@ public partial class HudScene
     {
         if (PhoneEnchant != null) ReopenItemEnchant();
         if (PhoneRemake != null) reopenItemRemake();
+        RelayoutPhoneEnchantSelect();
     }
 
     /// <summary>Opens the open window once more, drawn the way that is chosen now.</summary>
@@ -103,6 +104,7 @@ public partial class HudScene
     /// <summary>"Original windows" was switched: an open window changes at once.</summary>
     void ShowEnchantWindow()
     {
+        ShowEnchantSelectAsChosen();
         if (itemEnchantMovie != null && itemEnchant != null && (itemEnchant.Native != null) == Settings.OriginalInventory) ReopenItemEnchant();
         if (itemRemakeMovie != null && itemRemake != null && (itemRemake.Native != null) == Settings.OriginalInventory) reopenItemRemake?.Invoke();
     }

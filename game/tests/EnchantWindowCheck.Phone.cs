@@ -43,6 +43,9 @@ public partial class EnchantWindowDriver
             case "part": await Tap(Phone.Areas.First(x => x.Name == a[1]), string.Join(' ', a.Skip(2))); return true;
             case "hold": await Tap(Phone.Areas.First(x => x.Name == a[1]), string.Join(' ', a.Skip(2)), 0.8); return true;
             case "back": Check(Window.EscapeKey(), "Back is taken"); return true;
+            case "choice": await OpenChoice(a.Contains("marked")); return true;
+            case "choose": await Tap(Choice.Popup, "choose " + a[1]); return true;
+            case "chosen": Check(chosen == a[1] && Choice == null, $"the choice gives {a[1]} and is closed, not {chosen}"); return true;
             case "gone": Check(closed == 1, $"the window is closed once, not {closed} times"); return true;
             case "away": Move(new Vector2(3, GetViewport().GetVisibleRect().Size.Y - 2)); return true;
             case "align": await Measured(); return true;
@@ -51,19 +54,49 @@ public partial class EnchantWindowDriver
         }
     }
 
+    // ---- the choice between the two enchants, which the bag's button opens first
+
+    string chosen;
+    MovieDialog ChoiceMovie => Field<MovieDialog>("enchantSelectMovie");
+    PhoneEnchantSelectWindow Choice => (PhoneEnchantSelectWindow)typeof(HudScene).GetProperty("PhoneEnchantSelect", Private)!.GetValue(hud);
+
+    async Task OpenChoice(bool marked)
+    {
+        chosen = null;
+        var c = new EnchantSelectDialogController { BeginTalk = _ => true, OpenTalkDialog = (_, mode) => chosen = mode };
+        void Set(string name, object value) => typeof(HudScene).GetField(name, Private)!.SetValue(hud, value);
+        c.Unloaded += () => Set("enchantSelectMovie", null);
+        Set("enchantSelect", c);
+        var watch = System.Diagnostics.Stopwatch.StartNew();
+        var movie = (MovieDialog)Call("NewEnchantSelectView", c);
+        Set("enchantSelectMovie", movie);
+        Field<Node>("uiRoot").AddChild(movie);
+        GD.Print(FormattableString.Invariant($"   the choice opened in {watch.Elapsed.TotalMilliseconds:0.0} ms"));
+        await Frames(3);
+        Check(Choice != null, "the choice is the one for fingers");
+        Settings.OriginalInventory = true; Call("ShowNativeParts"); await Frames(2);
+        Check(Choice == null && ChoiceMovie?.Loaded == true && c.Native == null, "\"Original windows\" shows the movie's choice");
+        Settings.OriginalInventory = false; Call("ShowNativeParts"); await Frames(2);
+        Check(Choice != null && !c.IsClosed, "and off again the one for fingers");
+        Choice.Recommends = () => marked;      // the data says it by a feature
+        Choice.Start();
+    }
+
     async Task Measured()
     {
-        for (int i = 0; i < 300 && Phone.Counting && Phone.Note.Hidden; i++) await Frames(1);
+        var (page, set) = Choice is { } choice ? (choice, ((PhoneEnchantSelectCanvas)ChoiceMovie.View.Native).Set) : ((PhoneWindow)Phone, Drawn.Set);
+        for (int i = 0; i < 300 && page.Counting && page.Note.Hidden; i++) await Frames(1);
         await Frames(2);
         await ToSignal(RenderingServer.Singleton, RenderingServer.SignalName.FramePostDraw);
         using var image = GetViewport().GetTexture().GetImage();
-        var c = PhoneMeasure.Of(Phone, Drawn.Set.Ink, Drawn.Set.Art, image);
+        var c = PhoneMeasure.Of(page, set.Ink, set.Art, image);
         GD.Print($"   {c.Buttons} buttons, {c.Texts} texts, {c.Pictures} pictures, {c.Rows} rows, {c.Faults.Count} faults");
         foreach (var fault in c.Faults) Check(false, fault);
     }
 
     static readonly string[] PhoneSurvey =
     {
+        "choice", "away", "wait 0.3", "shot choice", "align", "choose 1", "chosen lottery", "choice marked", "away", "wait 0.3", "shot choice-marked", "align", "choose 2", "chosen expMode",
         "open ophelia 22 6", "away", "wait 0.6", "shot empty", "align", "item 2", "wait 0.4", "shot asked", "info 3 0 0", "away", "wait 1", "shot chosen", "align",
         "hold items items 3", "away", "wait 0.4", "shot details", "align", "back", "item 5", "info 4 2 0", "away", "wait 1", "shot stack", "align",
         "catalyst 0", "catalyst 1", "taken 1 1001", "away", "wait 0.4", "shot put", "align", "press", "success", "wait 0.8", "shot film-a", "wait 0.45", "shot film-b", "wait 0.4", "shot film-c",
