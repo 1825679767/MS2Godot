@@ -158,10 +158,10 @@ public partial class PhoneShopDriver : Node
             (model.Tables.ShopBuyConfirmPrice, model.Tables.ShopSellConfirmPrice) = (1500, 10_000);      // data without them asks before every purchase
             // as at the start of a session with these windows chosen
             ulong began = Time.GetTicksMsec();
-            PhoneUi.Start(Field<UiAssets>("assets"), GetWindow(), PhoneShopWindow.LayoutWidth);
+            PhoneUi.Prepare(Field<UiAssets>("assets"), GetWindow());
             for (int i = 0; i < 6000 && PhoneUi.Working; i++) await Frames(1);
-            Check(!PhoneUi.Working, "the pictures of the phone windows are still being made");
-            GD.Print($"phone shop: the pictures were made {Time.GetTicksMsec() - began} ms after their start");
+            Check(!PhoneUi.Working, "a worker is still preparing the phone windows");
+            GD.Print($"phone shop: pictures and code were ready {Time.GetTicksMsec() - began} ms after their start");
             await Seconds(3);
             switch (part)
             {
@@ -233,16 +233,28 @@ public partial class PhoneShopDriver : Node
             ResetInterval = 86400, ResetEnable = type != 4, HideReset = type == 4, ResetPrice = 1000, Icon = type == 2 ? "starpoint" : "equip", HasNewTab = type != 4,
         };
         if (head != null) info = head(info);
+        await model.Tables.PrefetchItems(goods.Select(g => g.ItemId).ToArray());     // as with a server: the goods reach the shop once their items are read
         long bytes = GC.GetAllocatedBytesForCurrentThread();
+        var (jit, methods) = (System.Runtime.JitInfo.GetCompilationTime(true), System.Runtime.JitInfo.GetCompiledMethodCount(true));
+        double ran = Ran();
         ulong t = Time.GetTicksUsec();
         Call("ShowShop", info, goods);
         double call = (Time.GetTicksUsec() - t) / 1000.0;
+        ran = Ran() - ran;
         await Frames(1);
-        GD.Print($"phone shop: open {type} with {goods.Length} goods: call {call:F2} ms, with its first frame {(Time.GetTicksUsec() - t) / 1000.0:F2} ms, {(GC.GetAllocatedBytesForCurrentThread() - bytes) / 1024} KB");
+        GD.Print($"phone shop: open {type} with {goods.Length} goods: call {call:F2} ms ({ran:F2} on the processor), with its first frame {(Time.GetTicksUsec() - t) / 1000.0:F2} ms, {(GC.GetAllocatedBytesForCurrentThread() - bytes) / 1024} KB, " +
+            $"{System.Runtime.JitInfo.GetCompiledMethodCount(true) - methods} methods compiled in {(System.Runtime.JitInfo.GetCompilationTime(true) - jit).TotalMilliseconds:F1} ms");
         Shop.Send = sent.Add;
         await Frames(2);
         if (!Settings.OriginalInventory) Check(Win != null, $"the phone's window opens for form {type}");
         await Seconds(0.5);
+    }
+
+    /// <summary>The milliseconds the main thread ran on a processor, 0 where the system does not say: on a busy machine a call takes longer than it costs.</summary>
+    static double Ran()
+    {
+        string f = $"/proc/self/task/{System.Environment.ProcessId}/schedstat";
+        return File.Exists(f) ? long.Parse(File.ReadAllText(f).Split(' ')[0]) / 1e6 : 0;
     }
 
     /// <summary>The client's pictures that the window had not asked for; those of items come as they are shown.</summary>
@@ -469,7 +481,7 @@ public partial class PhoneShopDriver : Node
     /// <summary>An open window that nobody touches marks nothing to be drawn.</summary>
     async Task Drawn()
     {
-        await Seconds(3.5);
+        await Seconds(8.5);     // longer than a sale waits for its answer: the button comes back once
         int marked = 0;
         for (int i = 0; i < 60; i++) { await Frames(1); if (Win.Dirty || Win.Counting) marked++; }
         Check(marked == 0, $"{marked} of 60 frames draw though nothing changes");
