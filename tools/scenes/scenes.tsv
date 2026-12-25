@@ -114,6 +114,8 @@ phone_guild	-	MS2_TOUCH_DPI=512 MS2_TOUCH_SAFE=145,0,0,0	--size 3120x1440 --part
 phone_map	-	MS2_TOUCH_DPI=512 MS2_TOUCH_SAFE=145,0,0,0	--size 3120x1440 --shot-dir @TMP@ ;; --size 3120x1440 --text 150 --shot-dir @TMP@	600
 phone_mail	-	MS2_TOUCH_DPI=512 MS2_TOUCH_SAFE=145,0,0,0	--size 3120x1440 --shot-dir @TMP@ ;; --size 3120x1440 --text 150 --shot-dir @TMP@	600
 phone_menu	-	MS2_TOUCH_DPI=512 MS2_TOUCH_SAFE=145,0,0,0	--size 3120x1440 --shot-dir @TMP@ ;; --size 3120x1440 --text 150 --shot-dir @TMP@	600
+phone_home	-	MS2_TOUCH_DPI=512 MS2_TOUCH_SAFE=145,0,0,0	--size 3120x1440 --options-file @OPTS@ --shot-dir @TMP@ ;; --size 3120x1440 --text 150 --options-file @OPTS@ --shot-dir @TMP@	600
+phone_notice	-	MS2_TOUCH_DPI=512 MS2_TOUCH_SAFE=145,0,0,0	--size 3120x1440 --options-file @OPTS@ --shot-dir @TMP@ ;; --size 3120x1440 --text 150 --options-file @OPTS@ --shot-dir @TMP@	600
 phone_bag	-		--size 3120x1440 --shot-dir @TMP@ ;; --size 3120x1440 --text 150 --shot-dir @TMP@		
 phone_shop	-	MS2_TOUCH_DPI=512 MS2_TOUCH_SAFE=145,0,0,0	--size 3120x1440 --part walk --shot-dir @TMP@ ;; --size 3120x1440 --text 150 --part forms --shot-dir @TMP@	600
 phone_market	-	MS2_TOUCH_DPI=512 MS2_TOUCH_SAFE=145,0,0,0	--size 3120x1440 --part looks --shot-dir @TMP@ ;; --size 3120x1440 --part sell --shot-dir @TMP@ ;; --size 3120x1440 --part questions:yes --shot-dir @TMP@ ;; --size 3120x1440 --part questions:back --shot-dir @TMP@ ;; --size 3120x1440 --text 150 --part filters --shot-dir @TMP@ ;; --size 3120x1440 --part life	600
