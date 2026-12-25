@@ -224,7 +224,7 @@ public class GuildWindowTests
     }
 
     /// <summary>A master's guild that can pay for everything: the player's own tables, every skill, event and request there is.</summary>
-    static GuildBook RichGuild(Action<GuildInfo> change = null)
+    internal static GuildBook RichGuild(Action<GuildInfo> change = null)
     {
         var packs = TestData.Packs(DataSets.Dir());
         bool Available(System.Xml.Linq.XElement e) => FeatureElements.IsAvailable(packs, e);

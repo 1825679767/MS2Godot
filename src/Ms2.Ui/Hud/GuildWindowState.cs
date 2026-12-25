@@ -597,6 +597,7 @@ public abstract class GuildWindowState : IGuildWindow
     /// <summary>The skills of one of the two pages, and the pictures of those that run.</summary>
     public sealed class SkillSet
     {
+        /// <summary>False for a day after joining: nothing of the list is used or raised.</summary>
         public bool CanUse { get; private set; } = true;
         public IReadOnlyList<GuildSkillRow> Rows { get; private set; } = Array.Empty<GuildSkillRow>();
         public IReadOnlyList<string> Active { get; set; } = Array.Empty<string>();
@@ -626,7 +627,8 @@ public abstract class GuildWindowState : IGuildWindow
 
     public void PickSkill(int id, bool upgrade)
     {
-        if (!Free || Skills(Page).Rows.FirstOrDefault(r => r.Id == id) is not { } row) return;
+        var skills = Skills(Page);
+        if (!Free || !skills.CanUse || skills.Rows.FirstOrDefault(r => r.Id == id) is not { } row) return;
         if (upgrade ? !row.CanUpgrade : row.State != 0) return;
         Tell((Page == GuildPage.MemberSkill, upgrade) switch
         {

@@ -383,10 +383,11 @@ public sealed partial class PhoneGuildWindow
         string key = KeyOf(r);
         int id = r.Id;
         int top = Head(r.Name, Plain(r.Info), r.Icon, key: key, gray: r.State == 1);
-        var use = new PhoneKit.Cell("use", T("$s_guild_skill_use_button"), () => Guild.PickSkill(id, false), r.State == 0 ? Wait : Plain(r.StateText), Look: PhoneLook.Yellow);
-        int bottom = LastRow(key, r.CanUpgrade ? [new("upgrade", T("$s_guild_house_npc_upgrade"), () => Guild.PickSkill(id, true), Wait), use] : [use]);
+        string early = skills.CanUse ? null : T("$s_guild_skill_not_enough_join_date");
+        var use = new PhoneKit.Cell("use", T("$s_guild_skill_use_button"), () => Guild.PickSkill(id, false), early ?? (r.State == 0 ? Wait : Plain(r.StateText)), Look: PhoneLook.Yellow);
+        int bottom = LastRow(key, r.CanUpgrade ? [new("upgrade", T("$s_guild_house_npc_upgrade"), () => Guild.PickSkill(id, true), early ?? Wait), use] : [use]);
         var t = Beside(top, bottom);
-        if (!skills.CanUse) { t.Say(T("$s_guild_skill_not_enough_join_date"), Short); t.Rule(); }
+        if (early != null) { t.Say(early, Short); t.Rule(); }
         t.Pair(Sale(r), r.Price, MoneyOf(r), r.Enough ? White : Short);
         if (r.State != 0) t.Pair("", Plain(r.StateText), color: Gold);
         if (r.State == 3 && r.Left > 0) t.Gauge(1 - r.Rate, Guild.LeftText(r.Left));

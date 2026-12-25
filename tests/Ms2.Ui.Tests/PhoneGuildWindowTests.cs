@@ -158,6 +158,33 @@ public class PhoneGuildWindowTests
         }
     }
 
+    /// <summary>For a day after joining the buffs are shown but neither used nor raised; the buttons say why.</summary>
+    [Test, GameData]
+    public void ANewMemberUsesNoBuffsForADay([Values("Skill", "MemberSkill")] string tab)
+    {
+        const long joined = 1_700_000_000;
+        var book = GuildWindowTests.RichGuild();
+        book.Me.Fc8 = joined;
+        foreach (bool early in new[] { true, false })
+        {
+            book.ServerTime = () => joined + (early ? 86399 : 86400);
+            var p = new Page(book);
+            p.C.EffectIcon = (_, _) => "x.png";
+            p.C.EffectText = (_, _, what) => what;
+            p.Tab(tab);
+            foreach (string name in new[] { "use", "upgrade" })
+            {
+                Assert.That(p.Can(p.W.Detail, name), Is.EqualTo(!early), $"{name}, early {early}");
+                p.Tap(p.W.Detail, name);
+                if (early) Assert.That((p.Boxes.Count, p.Sent.Count), Is.EqualTo((0, 0)), name);
+                p.Boxes.Clear();
+            }
+            p.Guild.PickSkill(p.Guild.Skills(p.Guild.Page).Rows[0].Id, false);
+            Assert.That(p.Boxes.Count + p.Sent.Count, Is.EqualTo(early ? 0 : 1));
+            p.Boxes.Clear();
+        }
+    }
+
     [Test, GameData]
     public void ADonationIsSentOnceAndNeverMoreThanThereIs()
     {
