@@ -1,5 +1,7 @@
+using System;
 using System.Collections.Generic;
 using Godot;
+using Ms2.Formats.Model;
 using Ms2.Formats.World;
 using Ms2.Ui;
 
@@ -204,7 +206,7 @@ public sealed class FieldBreakables
         if (m.Effect is { } dead)
         {
             m.EffectPlayed();
-            if (effects != null && effects.Has(dead)) effects.Insert(dead, e.Transform with { T = m.Position }, false, 0, Ms2.Audio.SoundMusicEffectState.CasterMyPc);
+            if (effects != null && effects.Has(dead)) effects.Insert(dead, DeadPlace(m, e), false, 0, Ms2.Audio.SoundMusicEffectState.CasterMyPc);
         }
         if (actors.TryGetValue(e, out var a)) OnActorState(m, a, state);
         if (!targets.TryGetValue(e, out var t)) return;
@@ -213,6 +215,15 @@ public sealed class FieldBreakables
             case 4: Fader.FadeEntity(t.Id, t.Target, false, 0.5f); break;
             case 2: case 3: case 5: case 6: Fader.Stop(t.Id, t.Target, true); break;
         }
+    }
+
+    /// <summary>Where the dead effect plays: on the entity's node (FUN_140ae0a90 hands the effect the node itself), so a moving
+    /// breakable's at its place and turn now.</summary>
+    internal static Xform DeadPlace(BreakableObjects.Marker m, FieldEntity e)
+    {
+        double turn = (m.Rotation.Z - m.RotBase.Z) * Math.PI / 180, c = Math.Cos(turn), s = Math.Sin(turn);
+        var place = e.Transform with { T = m.Position };
+        return turn == 0 ? place : place with { R = new Xform(default, new[] { c, -s, 0, s, c, 0, 0, 0, 1 }, 1).Compose(place).R };
     }
 
     void OnActorState(BreakableObjects.Marker m, FieldNpcs.TriggerActor a, int state)

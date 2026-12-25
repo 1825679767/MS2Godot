@@ -99,6 +99,19 @@ public partial class BreakableActorsCheck : Node
         if (fx.Played.Count != 1 || fx.Played[0].Effect != effect || fx.Played[0].Kind != 1 || !fx.Played[0].At.T.Equals(p))
             fails.Add($"{target.Name}: the dead effect played {fx.Played.Count} times ({string.Join("; ", fx.Played)}), want once at {p}, kind 1");
         if (target.Effect != null) fails.Add($"{target.Name}: the dead effect is left to play");
+        // a moving one that has turned at its end (moveRoundType 2) plays it turned as well
+        var turned = typeof(BreakableObjects.Marker).GetProperty("Rotation");
+        var rest = target.Rotation;
+        turned.SetValue(target, new Vec3(rest.X, rest.Y, rest.Z + 90));
+        fx.Played.Clear();
+        set.SetValue(target, effect);
+        State(3); State(2);
+        set.SetValue(target, null);
+        turned.SetValue(target, rest);
+        Vec3 X(Xform x) => x.Apply(new Vec3(1, 0, 0)) - x.T;
+        Vec3 was = X(target.Entity.Transform), now = fx.Played.Count == 1 ? X(fx.Played[0].At) : default;
+        if (Math.Abs(now.X + was.Y) > 1e-4 || Math.Abs(now.Y - was.X) > 1e-4 || Math.Abs(now.Z - was.Z) > 1e-4)
+            fails.Add($"{target.Name}: turned by 90 degrees the dead effect's x axis is {now}, the entity's {was}");
     }
 
     void State(byte state) =>
