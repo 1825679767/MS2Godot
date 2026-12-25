@@ -88,6 +88,7 @@ public partial class TriggerFadeCheck : Node
     void Plumbing(FieldMap map, FieldBuilder fb)
     {
         var add = typeof(FieldBuilder).GetMethod("AddFadeDraw", BindingFlags.Instance | BindingFlags.NonPublic);
+        var addHaze = typeof(FieldBuilder).GetMethod("AddHazeDraw", BindingFlags.Instance | BindingFlags.NonPublic);
         var kinds = new (string Name, Func<FieldEntity, bool> Is, Dictionary<FieldEntity, List<FieldBuilder.FadeDraw>> Draws)[]
         {
             ("trigger mesh", FieldBuilder.IsTriggerMesh, fb.TriggerFadeDraws),
@@ -106,6 +107,10 @@ public partial class TriggerFadeCheck : Node
             var got = draws.TryGetValue(e, out var l) ? l.LastOrDefault(d => d.Mm == mm) : null;
             if (got == null) fails.Add($"{name}: AddFadeDraw recorded no fade draw");
             else if (got.LightOff != Mask) fails.Add($"{name}: the recorded fade draw has light-off {got.LightOff}, want {Mask}");
+            // and a heat haze of the entity, which its fade draws on the shimmer's layer
+            mm = new MultiMesh { TransformFormat = MultiMesh.TransformFormatEnum.Transform3D, InstanceCount = 1 };
+            addHaze.Invoke(fb, new object[] { e, mm, 0, xf, null, null });
+            if (l?.LastOrDefault(d => d.Mm == mm) is not { Haze: true }) fails.Add($"{name}: AddHazeDraw recorded no haze to fade");
             tried.Add(name);
         }
         if (!tried.Contains("trigger mesh")) fails.Add("no trigger mesh entity on the field to check AddFadeDraw with");
