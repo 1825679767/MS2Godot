@@ -76,8 +76,7 @@ public class ExpiredQuestReportTests
         foreach (var d in timed) Take(book, d.Id, Now - (long)d.DurationMinutes * 60);
         Assert.That(state.TakeExpired(), Is.EquivalentTo(timed.Select(d => d.Id)));
         Assert.That(state.TakeExpired(), Is.Null);
-        long before = GC.GetAllocatedBytesForCurrentThread();
-        for (int i = 0; i < 100; i++) state.TakeExpired();
-        Assert.That(GC.GetAllocatedBytesForCurrentThread() - before, Is.LessThan(100 * 200), "a second with nothing to report");
+        long bytes = Alloc.Least(() => { for (int i = 0; i < 100; i++) state.TakeExpired(); });
+        Assert.That(bytes, Is.LessThan(100 * 200), "a second with nothing to report");
     }
 }

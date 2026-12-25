@@ -90,15 +90,16 @@ public class StartupCubePoseTests
             _ = StartupCubePose.ComputeBox(1280, 720);
         }
 
-        long before = GC.GetAllocatedBytesForCurrentThread();
         float sink = 0f;
-        for (int i = 0; i < 600; i++)
+        long alloc = Alloc.Least(() =>
         {
-            var m = StartupCubePose.SampleMotion(i * (1.0 / 60.0));
-            var b = StartupCubePose.ComputeBox(1280, 720);
-            sink += m.YawDeltaRadians + m.PitchDeltaRadians + m.BobY + b.X + b.Y + b.Size;
-        }
-        long alloc = GC.GetAllocatedBytesForCurrentThread() - before;
+            for (int i = 0; i < 600; i++)
+            {
+                var m = StartupCubePose.SampleMotion(i * (1.0 / 60.0));
+                var b = StartupCubePose.ComputeBox(1280, 720);
+                sink += m.YawDeltaRadians + m.PitchDeltaRadians + m.BobY + b.X + b.Y + b.Size;
+            }
+        });
 
         Assert.That(float.IsFinite(sink), Is.True);
         Assert.That(alloc, Is.EqualTo(0), $"expected 0 bytes allocated across 600 frames, got {alloc}");

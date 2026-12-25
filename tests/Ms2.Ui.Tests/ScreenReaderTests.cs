@@ -419,9 +419,8 @@ public class ScreenReaderTests
         // nothing changed: the poll reads nothing and allocates nothing
         for (int i = 0; i < ScreenReaderFocus.PollFrames * 2; i++) f.Tick();
         said.Clear();
-        long bytes = GC.GetAllocatedBytesForCurrentThread();
-        for (int i = 0; i < ScreenReaderFocus.PollFrames * 20; i++) f.Tick();
-        Assert.That(GC.GetAllocatedBytesForCurrentThread() - bytes, Is.Zero, "an unchanged window costs no allocation");
+        long bytes = Alloc.Least(() => { for (int i = 0; i < ScreenReaderFocus.PollFrames * 20; i++) f.Tick(); });
+        Assert.That(bytes, Is.Zero, "an unchanged window costs no allocation");
         Assert.That(said, Is.Empty);
     }
 

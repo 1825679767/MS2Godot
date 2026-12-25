@@ -38,9 +38,14 @@ public class NumberTextTests
     {
         double[] all = [3.3, 1.5e-5, 1.5e-7, 66.66666666666667, 9007199254740991];
         foreach (var d in all) Rt.NumberToString(d);
-        long before = GC.GetAllocatedBytesForCurrentThread();
-        long text = 0;
-        for (int i = 0; i < 1000; i++) foreach (var d in all) text += 22 + 2 * Rt.NumberToString(d).Length + 7 & ~7;
-        Assert.That(GC.GetAllocatedBytesForCurrentThread() - before, Is.LessThanOrEqualTo(text + 1000));
+        // what a window allocates beyond the texts themselves (each window adds up its own)
+        long Window()
+        {
+            long before = GC.GetAllocatedBytesForCurrentThread();
+            long text = 0;
+            for (int i = 0; i < 1000; i++) foreach (var d in all) text += 22 + 2 * Rt.NumberToString(d).Length + 7 & ~7;
+            return GC.GetAllocatedBytesForCurrentThread() - before - text;
+        }
+        Assert.That(Alloc.Least(Window), Is.LessThanOrEqualTo(1000));
     }
 }

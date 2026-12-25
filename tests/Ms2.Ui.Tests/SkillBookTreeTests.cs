@@ -958,6 +958,7 @@ public partial class SkillBookTreeTests
         for (int r = 0; r < 25; r++)
         {
             p.MouseMove(x, y);
+            // alloc-window: a report of the bytes of one press (no limit), the first 5 presses dropped
             long a0 = GC.GetAllocatedBytesForCurrentThread(); long t0 = System.Diagnostics.Stopwatch.GetTimestamp();
             p.MouseButton(true);
             long t1 = System.Diagnostics.Stopwatch.GetTimestamp(); long a1 = GC.GetAllocatedBytesForCurrentThread();

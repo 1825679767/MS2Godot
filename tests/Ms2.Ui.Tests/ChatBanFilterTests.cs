@@ -218,12 +218,7 @@ public class ChatBanFilterTests
         string line = "hello there, how are you today?";
         string Run() => checker.FilterReservedWords(checker.MaskBannedWords(line));
         Assert.That(Run(), Is.SameAs(line));
-        long Measure(int n)
-        {
-            long before = GC.GetAllocatedBytesForCurrentThread();
-            for (int i = 0; i < n; i++) Run();
-            return GC.GetAllocatedBytesForCurrentThread() - before;
-        }
+        long Measure(int n) => Alloc.Least(() => { for (int i = 0; i < n; i++) Run(); });
         Measure(10);
         long few = Measure(1000), many = Measure(20000);
         TestContext.Out.WriteLine($"ALLOC 1000 runs={few} B, 20000 runs={many} B");

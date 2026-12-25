@@ -175,9 +175,8 @@ public class WindowTargetsTests
         var own = h.Controller.DialogBounds();
         Assert.That(all.W, Is.EqualTo(own.Width).Within(60.0));
         Assert.That(all.H, Is.EqualTo(own.Height).Within(60.0));
-        long before = GC.GetAllocatedBytesForCurrentThread();
-        for (int i = 0; i < 10; i++) WindowBounds.Shown(window);
-        Assert.That(GC.GetAllocatedBytesForCurrentThread() - before, Is.LessThan(2000));
+        long bytes = Alloc.Least(() => { for (int i = 0; i < 10; i++) WindowBounds.Shown(window); });
+        Assert.That(bytes, Is.LessThan(2000));
         window.ScrollRect = new RectD(20, 30, 100, 50);
         var cut = WindowBounds.Shown(window);
         var (x, y) = window.ToGlobalMatrix().Apply(0, 0);

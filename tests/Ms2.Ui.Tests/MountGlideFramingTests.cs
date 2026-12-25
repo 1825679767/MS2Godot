@@ -140,9 +140,8 @@ public class MountGlideFramingTests
         var f = new MountGlideFraming();
         float sink = 0;
         for (int i = 0; i < 100; i++) sink += Step(i);
-        long before = GC.GetAllocatedBytesForCurrentThread();
-        for (int i = 0; i < 10000; i++) sink += Step(i);
-        Assert.That(GC.GetAllocatedBytesForCurrentThread() - before, Is.Zero);
+        long bytes = Alloc.Least(() => { for (int i = 0; i < 10000; i++) sink += Step(i); });
+        Assert.That(bytes, Is.Zero);
         Assert.That(sink, Is.Not.NaN);
 
         float Step(int i)

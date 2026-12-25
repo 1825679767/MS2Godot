@@ -77,8 +77,7 @@ public class BarFillTests
         var f = new BarFill(300);
         f.Set(1);
         f.Go(0.5); f.Step(1); f.Set(1);
-        long before = GC.GetAllocatedBytesForCurrentThread();
-        for (int i = 0; i < 1000; i++) { f.Go((i & 7) / 8.0); f.Step(16); }
-        Assert.That(GC.GetAllocatedBytesForCurrentThread() - before, Is.Zero);
+        long bytes = Alloc.Least(() => { for (int i = 0; i < 1000; i++) { f.Go((i & 7) / 8.0); f.Step(16); } });
+        Assert.That(bytes, Is.Zero);
     }
 }

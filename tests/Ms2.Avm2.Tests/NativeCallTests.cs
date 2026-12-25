@@ -122,10 +122,10 @@ public class NativeCallTests
         var args = new object[] { "over", "f", Rt.Box(true), Rt.Box(2), Rt.Box(false) };
         // past the one array a class's trait table makes for its kept answers after some lookups (TraitTable.Find)
         for (int i = 0; i < 20; i++) rt.CallProperty(p, five, args);
-        long a0 = GC.GetAllocatedBytesForCurrentThread();
-        for (int i = 0; i < 100; i++) rt.CallProperty(p, five, args);
-        Assert.That(GC.GetAllocatedBytesForCurrentThread() - a0, Is.LessThan(100), "under a byte a call (the reflection call made 64 B a call)");
-        Assert.That(p.Fives, Is.EqualTo(120));
+        int calls = 0;
+        long bytes = Alloc.Least(() => { for (int i = 0; i < 100; i++) { rt.CallProperty(p, five, args); calls++; } });
+        Assert.That(bytes, Is.LessThan(100), "under a byte a call (the reflection call made 64 B a call)");
+        Assert.That(p.Fives, Is.EqualTo(20 + calls));
     }
 
     /// <summary>

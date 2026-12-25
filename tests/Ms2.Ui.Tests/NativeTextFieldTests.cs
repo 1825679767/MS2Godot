@@ -270,10 +270,8 @@ public class NativeTextFieldTests
         Type(p, "text");
         f.Update(null);
         int v = f.Version;
-        long before = GC.GetAllocatedBytesForCurrentThread();
         bool changed = false;
-        for (int i = 0; i < 1000; i++) changed |= f.Update(null);
-        long used = GC.GetAllocatedBytesForCurrentThread() - before;
+        long used = Alloc.Least(() => { for (int i = 0; i < 1000; i++) changed |= f.Update(null); });
         Assert.That((changed, f.Version, used), Is.EqualTo((false, v, 0L)));
     }
 

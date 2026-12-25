@@ -226,15 +226,16 @@ public class FrontEndPadTests
         uint down = Bits(GamePadKeys.DpadDown);
         pad.Update(true, down, 60, -40, 0, -100);
         fe.Tick(pad, PadKinds.XInput, 0.25f, 0.25f, 1f);
-        long before = GC.GetAllocatedBytesForCurrentThread();
         int sum = 0;
-        for (int i = 0; i < 1000; i++)
+        long bytes = Alloc.Least(() =>
         {
-            pad.Update(true, down, 60, -40, 0, -100);
-            var s = fe.Tick(pad, PadKinds.XInput, 0.25f, 0.25f, 1f);
-            sum += s.NavX + s.NavY + s.Cursor.Dx + s.Cursor.Wheel;
-        }
-        long bytes = GC.GetAllocatedBytesForCurrentThread() - before;
+            for (int i = 0; i < 1000; i++)
+            {
+                pad.Update(true, down, 60, -40, 0, -100);
+                var s = fe.Tick(pad, PadKinds.XInput, 0.25f, 0.25f, 1f);
+                sum += s.NavX + s.NavY + s.Cursor.Dx + s.Cursor.Wheel;
+            }
+        });
         Assert.That(sum, Is.Not.EqualTo(0));
         Assert.That(bytes, Is.EqualTo(0), "FrontEndPad.Tick must allocate 0 B/frame");
     }

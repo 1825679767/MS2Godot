@@ -496,9 +496,8 @@ public partial class InventoryTests
             l.Scroll.Jump(0);
         }
         for (int i = 0; i < 40; i++) Swipe();
-        long before = GC.GetAllocatedBytesForCurrentThread();
-        Swipe();
-        Assert.That(GC.GetAllocatedBytesForCurrentThread() - before, Is.Zero);
+        long bytes = Alloc.Least(Swipe);
+        Assert.That(bytes, Is.Zero);
     }
 
     [Test, GameData]

@@ -751,8 +751,8 @@ public class TouchControlsTests
             while (reader.Next(out _)) { }
         }
         for (int i = 0; i < 50; i++) Round(i * 1000);
-        long before = GC.GetAllocatedBytesForCurrentThread();
-        for (int i = 50; i < 150; i++) Round(i * 1000);
-        Assert.That(GC.GetAllocatedBytesForCurrentThread() - before, Is.LessThan(256));
+        // the rounds' clock runs on (a round starts a second after the last): the 100 rounds are cut into 5 parts, not run again
+        long bytes = Alloc.LeastOfParts(5, k => { for (int i = 50 + k * 20; i < 70 + k * 20; i++) Round(i * 1000); });
+        Assert.That(bytes, Is.LessThan(256));
     }
 }

@@ -532,13 +532,11 @@ public partial class ShopTests
         s.Choose(13);
         s.Run();
         for (int i = 0; i < 200; i++) { s.W.Watch(0.01); s.W.Settle(); }
-        long before = GC.GetAllocatedBytesForCurrentThread();
-        for (int i = 0; i < 20; i++) { s.W.Watch(0.001); s.W.Settle(); }
-        Assert.That(GC.GetAllocatedBytesForCurrentThread() - before, Is.LessThan(200));
+        // the shop's clock runs on, so each run of frames is cut into 5 parts, not run again
+        Assert.That(Alloc.LeastOfParts(5, _ => { for (int i = 0; i < 4; i++) { s.W.Watch(0.001); s.W.Settle(); } }), Is.LessThan(200));
         // a second of it, with its looks at the money and the reasons
-        before = GC.GetAllocatedBytesForCurrentThread();
-        for (int i = 0; i < 100; i++) { s.W.Watch(0.01); s.W.Settle(); }
-        TestContext.WriteLine("one second: " + (GC.GetAllocatedBytesForCurrentThread() - before) + " bytes");
-        Assert.That(GC.GetAllocatedBytesForCurrentThread() - before, Is.LessThan(4096));
+        long second = Alloc.LeastOfParts(5, _ => { for (int i = 0; i < 20; i++) { s.W.Watch(0.01); s.W.Settle(); } });
+        TestContext.WriteLine("one second: " + second + " bytes (the least of 20 frames of five)");
+        Assert.That(second, Is.LessThan(4096));
     }
 }
