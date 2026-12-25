@@ -23,9 +23,10 @@ public class PhoneOptionWindowTests
         public bool Keyboard;
 
         /// <summary>Every page and own row; the client's controls are those of the newest movie.</summary>
-        public Win(PhoneScreen? screen = null, double text = 1, int scene = 0, Func<string, string> words = null)
+        public Win(PhoneScreen? screen = null, double text = 1, int scene = 0, Func<string, string> words = null, Action<GameOption.Graphic> graphic = null)
         {
             Game = new Host { SceneId = scene };
+            graphic?.Invoke(Game.Opt.GraphicOption);
             OptionFormTests.Same(Game, false, true, null);
             Form = Game.Form = new OptionForm(Game.Dialog, words ?? (s => s), s => s.Length * 9, (_, _) => true);
             Game.Dialog.OnLoadComplete();
@@ -96,6 +97,23 @@ public class PhoneOptionWindowTests
         "m_resolution", "m_monitor", "m_screenModeWindow", "m_screenModeFullWindow", "m_enableMouseControl", "m_cameraMouseSensitivity", "m_cameraMouseInvertY",
         "m_systemCursor", "m_windowEdgeSnap", "m_tooltipDelay",
     };
+
+    /// <summary>The page has no size of the window to choose: Apply leaves the screen alone, also when the list of sizes has none like
+    /// the screen's. The desktop's window, which shows that list, takes the size it shows, as the original does.</summary>
+    [Test, GameData]
+    public void ApplyLeavesThePhonesScreenAlone([Values] bool phone)
+    {
+        var w = new Win(graphic: g => (g.Width, g.Height, g.ScreenMode, g.ResolutionIndex) = (3120, 1440, 2, 7));
+        if (!phone) { w.W.Leave(); _ = new OptionWindow(w.Form); }
+        var sheet = w.Form.Groups.SelectMany(g => g.Sheets).First(s => w.Form.Open(s) && s.Rows.Any(r => r.Name == "m_resolution"));
+        Assert.That(w.Form.Current, Is.EqualTo(sheet));
+        w.Game.Log.Clear();
+        w.Form.SetApplyEnabled(true);
+        w.Form.Apply();
+        Assert.That(w.Game.Log.Any(l => l.StartsWith("window ")), Is.EqualTo(!phone), string.Join(", ", w.Game.Log));
+        var g = w.Game.Opt.GraphicOption;
+        if (phone) Assert.That((g.Width, g.Height, g.ScreenMode, g.ResolutionIndex), Is.EqualTo((3120, 1440, 2, 7)));
+    }
 
     [Test, GameData]
     public void OpensOnTheTouchControlsWithTheLargeChangesFirst()

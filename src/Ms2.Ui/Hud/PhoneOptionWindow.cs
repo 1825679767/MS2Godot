@@ -67,6 +67,7 @@ public sealed class PhoneOptionWindow : PhoneWindow, IOptionWindow
     public PhoneOptionWindow(PhoneKit kit, OptionForm form) : base(kit)
     {
         Form = form;
+        form.KeepsScreen = true;
         int left = M.S(PagesWidth);
         pages = AddArea("pages", Inside.X, left, true);
         rows = AddArea("rows", Inside.X + left + M.Gap, Inside.W - left - M.Gap, true);

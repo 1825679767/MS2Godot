@@ -146,10 +146,11 @@ public partial class OptionNativeDriver
         await Tap("apply");
         await Frames(4);
         Check(!Page.Form.ApplyEnabled, "everything is saved");
+        var after = ScreenMode.PixelSize(GetWindow());
+        Check((int)after.X == Wanted.X && (int)after.Y == Wanted.Y, $"Apply leaves the screen alone: {after}, not {Wanted}");
         foreach (var p in Host.Dialog.Pages) if (p.HasChanges() != 0) GD.Print($"option native: page {p.Id} (type {p.Type}, {p.GetType().Name}) reads back other values than it saved");
         await Tap("close");
-        await Seconds(.6);
-        Check(View.Movie == null, "the close button closes it");
+        Check(await Until(() => View.Movie == null, 300), "the close button closes it");
         await OpenPage();
         Settings.OriginalInventory = true;
         await Seconds(1);

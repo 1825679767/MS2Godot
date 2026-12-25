@@ -473,7 +473,11 @@ public sealed partial class OptionForm : IOptionTab
     bool ownChanged;
     public bool TakeOwnSliderChanged() { bool c = ownChanged; ownChanged = false; return c; }
 
-    public bool? IsSelected(string name) => Find(name)?.Selected;
+    /// <summary>The window offers no size and mode of the game's own window (a phone): these rows are not read back, as a list that has
+    /// no row for the size of now would answer with another one, and Apply would change the screen to it.</summary>
+    public bool KeepsScreen { get; set; }
+
+    public bool? IsSelected(string name) => KeepsScreen && name is ("m_screenModeWindow" or "m_screenModeFullWindow") ? null : Find(name)?.Selected;
     public void SetSelected(string name, bool selected)
     {
         if (Find(name) is { } c && c.Selected != selected) { Tick(c, selected); Touch(); }
@@ -569,7 +573,7 @@ public sealed partial class OptionForm : IOptionTab
     }
 
     public int GetResolution(int tabType) =>
-        SheetAt(dialog.MovieIndex(tabType)) is { rows: not null } s && s.byName.GetValueOrDefault("m_resolution") is { Numbers: { } n } c
+        !KeepsScreen && SheetAt(dialog.MovieIndex(tabType)) is { rows: not null } s && s.byName.GetValueOrDefault("m_resolution") is { Numbers: { } n } c
         && (uint)c.Index < (uint)n.Length ? n[c.Index] : -1;
 
     public bool SetKeyRows(int category, int tabType, IReadOnlyList<KeyRow> rows)

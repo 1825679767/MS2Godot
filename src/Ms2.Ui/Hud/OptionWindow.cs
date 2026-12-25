@@ -88,6 +88,7 @@ public sealed partial class OptionWindow : IOptionWindow, IDrawnWindow
     public OptionWindow(OptionForm form, double barWidth = 660)
     {
         Form = form;
+        form.KeepsScreen = false;
         BarWidth = barWidth;
         Scroll.Place(642, 97, 24, 25, 474);
         Scroll.ScrollSpeed = menuBar.ScrollSpeed = () => ScrollSpeed?.Invoke() ?? UiScrollOptions.DefaultStep;
