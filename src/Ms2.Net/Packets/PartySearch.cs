@@ -159,6 +159,8 @@ public sealed partial class PartyBook {
     public event Action RegisterTitleCleared;
     /// <summary>The search dialog's ClearSearchText (error 0x6c on a search).</summary>
     public event Action SearchTextCleared;
+    /// <summary>The server refused a register (0), a join (1) or a search (2); raised after its message.</summary>
+    public event Action<int> SearchRefused;
 
     /// <summary>SendMatchPartyMode0 (:1592): the register send; recruitPending set.</summary>
     public void RegisterRecruit(string title, bool autoJoin, int maxMembers) {
@@ -218,7 +220,9 @@ public sealed partial class PartyBook {
                 break;
             }
             case PartySearchError err:
+                if (err.Type == 2) SearchPending = false;            // no results follow
                 ApplyError(err.Type, err.Result);
+                SearchRefused?.Invoke(err.Type);
                 break;
         }
     }

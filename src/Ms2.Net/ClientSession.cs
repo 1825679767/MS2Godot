@@ -97,7 +97,7 @@ public sealed class ClientSession {
 
     /// <summary>SendTimeSyncRequest (networkservice.cpp:750): the next sequence, noted in m_latency.Sent, then RequestTimeSync.</summary>
     public RequestTimeSync NextTimeSyncRequest() {
-        int seq = ++timeSyncSeq;
+        int seq = Interlocked.Increment(ref timeSyncSeq);   // the receive loop asks and the main thread does
         Latency.Sent((uint)seq, (uint)ElapsedMs);
         return new RequestTimeSync(seq);
     }

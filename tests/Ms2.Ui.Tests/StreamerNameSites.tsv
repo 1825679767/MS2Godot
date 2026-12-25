@@ -97,6 +97,8 @@ src/Ms2.Ui/Hud/BlackMarketDialogController.cs	s.Percent ? s.Name + " (%)" : s.Na
 src/Ms2.Ui/Hud/BlackMarketDialogController.cs	t.AutoCompleteName	-	game data
 src/Ms2.Ui/Hud/BlackMarketDialogController.cs	t.Name	-	game data
 src/Ms2.Ui/Hud/BlackMarketDialogController.cs	target	-	game data
+src/Ms2.Ui/Hud/BlackMarketDialogController.cs	g.Name	-	game data
+src/Ms2.Ui/Hud/BlackMarketWindowState.cs	MarketField.Name	3	not a name: the field an item is searched in
 src/Ms2.Ui/Hud/BlueMarbleGameDialogController.cs	name	-	game data
 src/Ms2.Ui/Hud/BootyPopupController.cs	name	-	game data
 src/Ms2.Ui/Hud/BootyPopups.cs	name	-	game data
@@ -182,6 +184,7 @@ src/Ms2.Ui/Hud/HomeOptionDialogController.cs	name	-	game data
 src/Ms2.Ui/Hud/HomeSaveSlotDialogController.cs	name	-	game data
 src/Ms2.Ui/Hud/HomeVisitGate.cs	targetName ?? ""	1	masked where it is drawn: the gate's callers put ShownName on it
 src/Ms2.Ui/Hud/HousingPointDialogController.cs	r.Name	-	game data
+src/Ms2.Ui/Hud/IEnchantWindow.cs	o.Name	-	game data
 src/Ms2.Ui/Hud/InventoryController.ItemBox.cs	name	-	game data
 src/Ms2.Ui/Hud/InventoryController.ItemRename.cs	new ItemNameChangeRequest(uid, name)	-	game data
 src/Ms2.Ui/Hud/InventoryController.UseFunctions.cs	name	1	the name the user typed: the partner of a couple item, and item names
@@ -234,6 +237,7 @@ src/Ms2.Ui/Hud/MapleSurvivalBuyBundleDialogController.cs	Handler(name, a)	-	game
 src/Ms2.Ui/Hud/MapleSurvivalPassDialogController.cs	Handler(name, a)	-	game data
 src/Ms2.Ui/Hud/MapleSurvivalSkinDialogController.cs	Handler(name, a)	-	game data
 src/Ms2.Ui/Hud/MapleSurvivalSkinDialogController.cs	target	-	game data
+src/Ms2.Ui/Hud/MarketFields.cs	f == MarketField.Name ? null : f is >= MarketField.Least0 and <= MarketField.Least2 ? "0-9." : "0-9,"	1	not a name: the letters a field takes
 src/Ms2.Ui/Hud/MasteryController.cs	name	-	game data
 src/Ms2.Ui/Hud/MasteryObjectMarkController.cs	m.ObjName	-	game data
 src/Ms2.Ui/Hud/MasteryObjectMarkController.cs	n.Name	-	game data
@@ -298,6 +302,7 @@ src/Ms2.Ui/Hud/PartyNotices.cs	name ?? ""	1	masked where it is drawn: OnResult p
 src/Ms2.Ui/Hud/PartyNotices.cs	s.Name	2	masked where it is drawn: the messenger puts ShownName on its invite line
 src/Ms2.Ui/Hud/PartyObserving.cs	target	-	game data
 src/Ms2.Ui/Hud/PartySearchRegisterDialogController.cs	target	-	game data
+src/Ms2.Ui/Hud/PartySearchWindow.cs	[Rows[row].Leader]	1	masked where it is made: the shown name goes back to the controller, which finds the real one
 src/Ms2.Ui/Hud/PartyVoteUi.cs	owner	1	masked where it is drawn: the line puts ShownName on it
 src/Ms2.Ui/Hud/PcBangDialogController.cs	target	-	game data
 src/Ms2.Ui/Hud/PetSystemDialogController.cs	name	-	game data
@@ -314,12 +319,25 @@ src/Ms2.Ui/Hud/PhoneCommunityQueryWindow.cs	isName	1	not a name: which of the tw
 src/Ms2.Ui/Hud/PhoneCommunityWindow.cs	name	1	not a name of a player: the name of a drawn part
 src/Ms2.Ui/Hud/PhoneCommunityWindow.cs	name + " " + n++	1	not a name of a player: the name of a drawn part
 src/Ms2.Ui/Hud/PhoneCommunityWindow.cs	row.Name	2	masked before: the row holds what ShownName gave
+src/Ms2.Ui/Hud/PhoneEnchantWindow.cs	o.Name ?? ""	-	game data
 src/Ms2.Ui/Hud/PhoneMailSendWindow.cs	name + " label"	1	not a name: the label of a field
 src/Ms2.Ui/Hud/PhoneMailWindow.cs	card.Groom + " & " + card.Bride	1	masked where it is made: the value is the shown name
 src/Ms2.Ui/Hud/PhoneMailWindow.cs	open.Sender	1	masked where it is made: the value is the shown name
 src/Ms2.Ui/Hud/PhoneMailWindow.cs	r.Sender	1	masked where it is made: the value is the shown name
 src/Ms2.Ui/Hud/PhoneMapWindow.cs	name	-	game data
+src/Ms2.Ui/Hud/PhoneMarketHost.cs	MarketField.Name	1	not a name: the field an item is searched in
+src/Ms2.Ui/Hud/PhoneMarketWindow.Form.cs	name + " label" + (i > 0 ? " " + i : "")	-	game data
+src/Ms2.Ui/Hud/PhoneMarketWindow.Form.cs	name + " to"	-	game data
+src/Ms2.Ui/Hud/PhoneMarketWindow.Sheet.cs	sale.Name	-	game data
+src/Ms2.Ui/Hud/PhoneMarketWindow.Sheet.cs	sheet.Name	-	game data
+src/Ms2.Ui/Hud/PhoneMarketWindow.cs	MarketField.Name	3	not a name: the field an item is searched in
+src/Ms2.Ui/Hud/PhonePartyRegisterWindow.cs	name	1	not a name: the label of a line
+src/Ms2.Ui/Hud/PhonePartySearchWindow.cs	r.Leader	1	masked where it is made: the value is the shown name
+src/Ms2.Ui/Hud/PhonePlayerTradeWindow.cs	tip.TryGetValue("tooltip", out object name) ? name : null	-	game data
 src/Ms2.Ui/Hud/PhoneQuestWindow.cs	name	-	game data
+src/Ms2.Ui/Hud/PhoneRemakeWindow.cs	p.Name	-	game data
+src/Ms2.Ui/Hud/PhoneUpgradeWindow.cs	name ?? ""	-	game data
+src/Ms2.Ui/Hud/PhoneUpgradeWindow.cs	name + " count"	-	game data
 src/Ms2.Ui/Hud/PhotoStudioMenuDialogController.cs	name	-	game data
 src/Ms2.Ui/Hud/PlayInstrumentDialogController.cs	target	-	game data
 src/Ms2.Ui/Hud/PlayInstrumentDialogController.cs	writer	1	masked where it is drawn: the value is the shown name
@@ -446,6 +464,9 @@ src/Ms2.Ui/Phone/PhoneMenuWindow.cs	name	2	masked where it is drawn: the value i
 src/Ms2.Ui/Phone/PhoneSheet.cs	a.Name + " head " + i	-	game data
 src/Ms2.Ui/Phone/PhoneSheet.cs	a.Name + " line " + n++	-	game data
 src/Ms2.Ui/Phone/PhoneSheet.cs	a.Name + " value " + n	-	game data
+src/Ms2.Ui/Phone/PhoneTradeWindow.cs	data.TryGetValue("tooltip", out object name) ? name : null	-	game data
+src/Ms2.Ui/Phone/PhoneTradeWindow.cs	name + " " + i	-	game data
+src/Ms2.Ui/Phone/PhoneWindowHost.cs	TextInput(e, name, size, maxChars)	1	not a name: what the field is called
 src/Ms2.Ui/Phone/PinsView.cs	p.Name	1	the name the user typed: the map pin's
 src/Ms2.Ui/Phone/ProfilesView.cs	p.Name	1	the name the user typed: the settings profile's
 src/Ms2.Ui/QuestNotices.cs	table.ChapterText(d.Chapter)?.Name ?? ""	-	game data

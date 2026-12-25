@@ -424,4 +424,23 @@ public partial class MessageBoxTests
         if (lines == 1) Assert.That(under.Y - check.Y, Is.EqualTo(under.Of.Y - check.Of.Y), "one line: the original's place");
         else Assert.That(under.Y, Is.GreaterThanOrEqualTo(check.Y + check.Height));
     }
+
+    /// <summary>The box closes at any answer, and the one that waited behind it shows: as in the original, whose bingo leaves the closing
+    /// to the box and whose cube question closes it itself.</summary>
+    [Test]
+    [GameData]
+    public void TheAnsweredQuestionGivesWayToTheNextBox([Values("bingo", "cube")] string of, [Values(0, 1)] int button)
+    {
+        var s = Drawn();
+        long now = 1000;
+        s.Boxes.NowMs = () => now;
+        int removed = 0;
+        Ask(1, "behind");
+        MessageBoxQueue.Show(of == "bingo" ? MessageBoxQueue.Create(1, "mark it?", new BingoEventDialogController(new BingoBoard()), "3")
+            : MessageBoxQueue.Create(1, "remove it?", new CubeRemoveQuestion(() => removed++), CubeRemoveQuestion.Tag));
+        s.Run(0.6);
+        now += 5000;
+        s.Click(BoxItem.Button, button);
+        Assert.That((MessageBoxQueue.Current()?.Msg, removed), Is.EqualTo(("behind", of == "cube" && button == 0 ? 1 : 0)));
+    }
 }

@@ -364,7 +364,7 @@ public partial class PhoneWindows : Node
         {
             if (open[n].Phone is not { Shown: true } i) continue;
             if (open[n].Host?.Controller is TalkCinematicController) talk = open[n];
-            else if (i is { Form: WindowForm.Phone, Own: false, Whole: false }) last = Math.Max(last, i.Since);
+            else if (i.Own || i is { Form: WindowForm.Phone, Whole: false }) last = Math.Max(last, i.Since);
         }
         if (talk?.Phone is not { Canvas: { } canvas } t || !IsInstanceValid(canvas)) return;
         if (last > t.Since) talkBehind = talk;

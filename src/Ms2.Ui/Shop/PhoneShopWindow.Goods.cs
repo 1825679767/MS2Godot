@@ -6,19 +6,6 @@ namespace Ms2.Ui.Shop;
 
 public sealed partial class PhoneShopWindow
 {
-    static PhonePart Card(string name, PhoneRect box, Action tap, PhoneLook look) => new() { Name = name, Kind = PhoneKind.Field, Look = look, Box = box, Tap = tap, Clicks = true };
-
-    /// <summary>Writes a text into a part: smaller when it is too long, and cut when that is not enough. Returns its width.</summary>
-    double Put(PhonePart p, string s, int size, uint color, int x, int middle, double room, PhoneAlign align = PhoneAlign.Left)
-    {
-        if (string.IsNullOrEmpty(s) || room <= 0) return 0;
-        int least = Math.Min(size, M.Least);
-        while (size > least && Kit.Width(s, size) > room) size = Math.Max(least, size - Math.Max(1, size / 16));
-        if (Kit.Width(s, size) > room) s = Kit.Cut(s, size, room);
-        p.Texts.Add(new PhoneText(s, size, color, x, middle, align));
-        return Kit.Width(s, size);
-    }
-
     // ---- the categories
 
     void BuildKinds()
@@ -28,18 +15,7 @@ public sealed partial class PhoneShopWindow
         if (Selling)
         {
             if (Bag == null) return;
-            for (int i = 0; i < Bag.Tabs.Count; i++)
-            {
-                int n = i;
-                string icon = PhoneBagWindow.CategoryPicture(Bag.Tabs[i].Tab);
-                cells.Add(new("category " + i, T(Bag.Tabs[i].Label), () => PickBagTab(n), Icon: icon != null && Kit.Font.Shape(icon) > 0 ? icon : null));
-            }
-            Kit.Column(Kinds, "categories", view, M.S(204), cells, Bag.Tab);
-            for (int i = 0; i < Kinds.List.Parts.Count && i < cells.Count; i++)
-            {
-                Kinds.List.Parts[i].Dot = Bag.IsNew(i);
-                if (Bag.IsNew(i) && Kinds.List.Parts[i].Box.Bottom > Kinds.List.View.H && Kinds.Find("categories next") is { } next) next.Dot = true;
-            }
+            BagKinds(Kinds, PickBagTab);
             return;
         }
         var lines = Shop.Lines;
@@ -95,18 +71,6 @@ public sealed partial class PhoneShopWindow
         return new PhoneRect(c.X, y, c.W, FootTop + M.Foot - y);
     }
 
-    void Barred(PhoneList list) =>
-        list.Bar = list.Content > list.View.H ? new PhoneRect(Goods.Box.Right - M.S(11), list.View.Y, M.S(6), list.View.H) : default;
-
-    void Nothing(PhoneRect room, string say)
-    {
-        Goods.List.View = default;
-        Goods.List.Content = 0;
-        Goods.List.Sized();
-        if (say == null) return;     // the goods are still coming
-        Goods.Parts.Add(Kit.Text("empty", say, M.S(44), PhoneKit.Quiet, room.X + room.W / 2, room.Y + room.H / 2, PhoneAlign.Middle, room.W - 4 * M.Gap));
-    }
-
     // ---- the bag's slots
 
     void BuildBag()
@@ -115,17 +79,11 @@ public sealed partial class PhoneShopWindow
         Goods.List.Bar = default;
         var room = Tabs();
         if (Bag == null) return;
-        int g = M.Gap, least = Math.Max(M.S(168), M.Tap), columns = Math.Max(1, (room.W + g) / (least + g)), cell = (room.W + g) / columns - g;
-        // what is left over of the width is shared by both sides
-        room = room with { X = room.X + (room.W - columns * (cell + g) + g) / 2, W = columns * (cell + g) - g };
-        Kit.Slots(Goods.List, room, columns, cell, Bag.Slots, static i => "slot " + i, i =>
+        SlotsIn(Goods, room, Bag.Slots, ChosenSlot, i =>
         {
             long at = Bag?.Controller.ShownUidAt(i) ?? 0;
             if (at != 0) ChooseItem(at);
         });
-        Barred(Goods.List);
-        int chosen = ChosenSlot;
-        foreach (var p in Goods.List.Parts) p.Chosen = p.Slot == chosen;
     }
 
     // ---- the goods
@@ -140,16 +98,9 @@ public sealed partial class PhoneShopWindow
         var room = Tabs();
         if (BuildFoot()) room = room with { H = FootTop - M.Gap - room.Y };
         var rows = Shop.Rows;
-        if (rows.Count == 0) { Nothing(room, Group == 0 && controller.GoodsOnTheWay ? null : Own(Shop.SearchText.Length > 0 ? "none_found" : "empty")); return; }
-        int g = M.Gap, columns = room.W >= 2 * M.S(700) + g ? 2 : 1, width = (room.W + g) / columns - g;
-        int least = Math.Max(M.S(176), M.Tap), whole = Math.Max(1, (room.H + g) / (least + g)), pitch = (room.H + g) / whole, high = pitch - g;
-        list.View = new PhoneRect(room.X, room.Y, room.W, whole * pitch - g);
-        list.Row = pitch;
-        list.Rim = M.Rim;
+        if (rows.Count == 0) { Nothing(Goods, room, Group == 0 && controller.GoodsOnTheWay ? null : Own(Shop.SearchText.Length > 0 ? "none_found" : "empty")); return; }
+        var (columns, width, high, pitch) = CardsIn(Goods, room, rows.Count);
         for (int i = 0; i < rows.Count; i++) AddCard(i, rows[i], new PhoneRect(i % columns * (room.W - width), i / columns * pitch, width, high));
-        list.Content = (rows.Count + columns - 1) / columns * pitch - g;
-        list.Sized();
-        Barred(list);
     }
 
     void AddCard(int i, ShopRow row, PhoneRect box)
@@ -197,9 +148,6 @@ public sealed partial class PhoneShopWindow
         if (why == Own("not_now")) foreach (string member in Conditions) if (Flat(row[member] as string) is { Length: > 0 } s) return s;
         return Flat(why);
     }
-
-    /// <summary>A text of the client on one line, without its markup.</summary>
-    static string Flat(string html) => string.IsNullOrEmpty(html) ? "" : PhoneMarkup.Text(html).Replace('\n', ' ').Trim();
 
     ShopPurse PurseFor(ShopOffer o)
     {
@@ -269,7 +217,4 @@ public sealed partial class PhoneShopWindow
             Shop.Restock();
         }));
     }
-
-    string No => Word("s_word_cancel", Common(0x476));
-    string Common(int id) => controller.Model?.Tables.Common(id) ?? "";
 }

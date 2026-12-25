@@ -277,8 +277,8 @@ public sealed class Achieve
 
     /// <summary>
     /// CheckRequire (@0x140159290): false with no require type; with one, false when a require is an enabled game event
-    /// (type 1, which falls through to the type 2 test) or a found event id (type 2), else true. The game events
-    /// (GameEventManagerCli) are not ported: <paramref name="eventEnabled"/> and <paramref name="eventFound"/> answer for them.
+    /// (type 1, which falls through to the type 2 test) or a found event id (type 2), else true.
+    /// <paramref name="eventEnabled"/> and <paramref name="eventFound"/> are GameEventManagerCli's answers.
     /// </summary>
     public bool CheckRequire(Func<string, bool> eventEnabled, Func<long, bool> eventFound)
     {

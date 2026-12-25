@@ -174,7 +174,7 @@ public abstract partial class PhoneWindow : IDrawnWindow
         if (Dims) Frame.Parts.Add(new PhonePart { Name = "behind", Kind = PhoneKind.Panel, Look = PhoneLook.Dim, Box = Frame.Box });
         Frame.Parts.Add(new PhonePart { Name = "window", Kind = PhoneKind.Panel, Look = PhoneLook.Window, Box = Window });
         foreach (var a in areas)
-            if (a.Look == PhoneLook.Panel && a != Popup && a != Note)
+            if (a.Look == PhoneLook.Panel && !a.Hidden && a != Popup && a != Note)
                 Frame.Parts.Add(new PhonePart { Name = a.Name, Kind = PhoneKind.Panel, Look = PhoneLook.Panel, Box = a.Box });
     }
 
@@ -326,7 +326,7 @@ public abstract partial class PhoneWindow : IDrawnWindow
     bool pressedOff;
     int pressedPopup;
     PhoneRect pressedBox;
-    double downX, downY, downAt, tapAt = double.NegativeInfinity;
+    double downX, downY, downAt, movedAt, tapAt = double.NegativeInfinity;
     bool down, swiped, stopped, acted, shown, dragging;
     bool repeating;         // the part under the finger has repeated: its tap is spent
     double repeatAt;
@@ -355,7 +355,7 @@ public abstract partial class PhoneWindow : IDrawnWindow
         Settle();
         if (down) Lose();
         (down, swiped, stopped, acted, shown) = (true, false, false, false, false);
-        (downX, downY, downAt) = (x, y, Clock());
+        (downX, downY, downAt) = (x, y, movedAt = Clock());
         repeatAt = downAt + RepeatDelay;
         pressedArea = AreaAt(x, y);
         (pressedName, pressedPopup) = (null, popups);
@@ -401,10 +401,18 @@ public abstract partial class PhoneWindow : IDrawnWindow
         var list = pressedArea.List;
         if (!swiped)
         {
+            double before = movedAt;
+            movedAt = Clock();
             if (Near(x, y, downX, downY, M.Swipe)) return;
             swiped = true;
             Show(false);
-            if (list != null && list.Scroll.Held) list.Scroll.Take(y, Clock());
+            if (list != null && list.Scroll.Held)
+            {
+                // a slow frame tells of the whole way at once: only what makes it a swipe is left out
+                double way = y - downY;
+                list.Scroll.Take(Math.Abs(way) > M.Swipe ? downY + Math.Sign(way) * M.Swipe : y, before);
+                if (list.Scroll.Drag(y, movedAt)) ListMoved?.Invoke(pressedArea);
+            }
             else if (pressedName == null && !stopped) dragging = DragBegun(pressedArea, x, y);
             return;
         }

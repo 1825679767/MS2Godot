@@ -239,6 +239,7 @@ public sealed class PhoneMeasure
         if (!a.Box.Empty && a.Box.Less(Line) is var inner && inner.Has(box)) room = Common(room, inner);      // the area's own line is not what is in it
         if (button) room = box;
         else if (p.Kind == PhoneKind.Slot && p.Look != PhoneLook.None) room = box.Less(m.S(4));      // its frame is not what is in it
+        else if (p.Kind == PhoneKind.Picture && p.Look == PhoneLook.Field) room = box.Less(m.S(4));      // a bar's field neither
         if (button && p.Look != PhoneLook.None) { Buttons++; Body(s); }
         if (p.Chosen) Ring(s);
         if (p.Kind == PhoneKind.Slot) InSlot(s);
@@ -480,7 +481,7 @@ public sealed class PhoneMeasure
             }
             if (a != window?.Bar && most - least > 1) Fault(a, name, $"gaps from {least} to {most}");
             // the main button's text is larger than its neighbours', also while it is greyed, and so is a number between its steps
-            var sizes = row.Where(s => s.Part.Texts.Count > 0 && s.Part.Look != PhoneLook.Yellow && !(s.Part.Look == PhoneLook.Off && s.Part == row[0].Part && s.Box.W > row[^1].Box.W) && s.Part.Kind != PhoneKind.Field).Select(s => s.Part.Texts[0].Size).Distinct().ToList();
+            var sizes = row.Where(s => s.Part.Texts.Count > 0 && s.Part.Look != PhoneLook.Yellow && !(s.Part.Look == PhoneLook.Off && row.All(o => o.Part == s.Part || o.Box.W < s.Box.W)) && s.Part.Kind != PhoneKind.Field).Select(s => s.Part.Texts[0].Size).Distinct().ToList();
             if (a != window?.Bar && sizes.Count > 1) Fault(a, name, $"texts of {string.Join(" and ", sizes)} pixels in one row");
         }
     }
@@ -518,12 +519,12 @@ public sealed class PhoneMeasure
             if (box.Meets(view) && !view.Has(box)) Fault(a, NameOf(p), $"cut by its list: {box} in {view}");
         }
         if (list.Rim == 0) return;
-        var framed = list.Parts.Where(p => p.Chosen || p.Lit || p.Marked).Select(p => p.Box.Moved(view.X, view.Y - list.Scroll.Offset).Less(-m.Gap)).ToList();      // also one under the note
+        var framed = list.Parts.Where(p => p.Chosen || p.Lit || p.Marked).Select(p => p.Box.Moved(view.X, view.Y - list.Scroll.Offset)).Where(b => b.Meets(view)).Select(b => b.Less(-m.Gap)).ToList();      // also one under the note, but none that lies outside the view
         int air = m.Gap > 8 ? 2 : 1;      // a small screen's gap has only a few rows
         foreach (var (from, to) in new[] { (view.Y - m.Gap + air, view.Y - 1), (view.Bottom + 1, view.Bottom + m.Gap - air) })
             for (int y = from; y < to; y += air)
             {
-                var ground = At(view.X - m.Rim, y);
+                var ground = At(view.X - m.Rim / 2, y);        // the frame of a wide area is wider
                 for (int x = view.X; x < view.Right; x += 2)
                 {
                     if (Differ(At(x, y), ground) <= Far || framed.Any(b => b.Has(x, y)) || a.Parts.Any(p => p.Box.Has(x, y))) continue;
@@ -544,6 +545,8 @@ public sealed class PhoneMeasure
         bool open = solid.All(s => s.Part.Kind == PhoneKind.Slot) && left <= m.Gap + 1;
         bool middle = Math.Abs(left - (a.Box.Right - first.Box.Right)) <= 1;     // one button in the middle of the window
         if (right == m.Gap && solid.All(s => s.Box.Right == a.Box.Right - m.Gap)) return;       // the button at the end of a heading, and those at the ends of the lines
+        // words left of the buttons at the foot: they end the line there
+        if (right == m.Gap && left > right && parts.Any(s => s.Part.Kind == PhoneKind.Text && s.Box.Right <= a.Box.X + left && s.Box.Y < solid[0].Box.Bottom && s.Box.Bottom > solid[0].Box.Y)) return;
         if (open ? right < left - 1 : Math.Abs(left - right) > 1 && !middle) Fault(a, NameOf(first), $"margins of {left} left and {right} right");
         int top = solid.Min(s => s.Box.Y) - a.Box.Y, bottom = a.Box.Bottom - solid.Max(s => s.Box.Bottom);
         if (left < 0 || top < 0 || bottom < 0) Fault(a, NameOf(first), "leaves its area");
@@ -579,10 +582,24 @@ public sealed class PhoneMeasure
         if (parts.Count > 0 && parts[^1].Box.Right != window.Inside.Right) Fault(window.Bar, NameOf(parts[^1]), $"ends at {parts[^1].Box.Right}, the window at {window.Inside.Right}");
     }
 
+    /// <summary>Areas of the same width, one under the other a gap apart, count as the one that they fill.</summary>
+    List<PhoneArea> Columns(List<PhoneArea> areas)
+    {
+        var columns = new List<PhoneArea>();
+        foreach (var column in areas.GroupBy(a => (a.Box.X, a.Box.W)).OrderBy(c => c.Key.X))
+        {
+            var parts = column.OrderBy(a => a.Box.Y).ToList();
+            for (int i = 1; i < parts.Count; i++)
+                if (parts[i].Box.Y - parts[i - 1].Box.Bottom != m.Gap) Fault(parts[i], "area", $"{parts[i].Box.Y - parts[i - 1].Box.Bottom} below {parts[i - 1].Name}, not {m.Gap}");
+            columns.Add(parts.Count == 1 ? parts[0] : new PhoneArea(string.Join(" and ", parts.Select(a => a.Name))) { Box = parts[0].Box with { H = parts[^1].Box.Bottom - parts[0].Box.Y } });
+        }
+        return columns;
+    }
+
     void Areas(List<PhoneArea> areas)
     {
         if (Stacked(areas)) { Under(areas); return; }
-        areas = areas.OrderBy(a => a.Box.X).ToList();
+        areas = Columns(areas);
         for (int i = 1; i < areas.Count; i++)
         {
             var (a, b) = (areas[i - 1], areas[i]);

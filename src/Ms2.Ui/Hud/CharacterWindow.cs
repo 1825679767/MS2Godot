@@ -57,7 +57,7 @@ public sealed class CharacterSlotLook
 /// The numbers are the window's places at its layout's own size (the player's file, symbol myinfo_dialog_body) and those measured
 /// on the running window where it places a part by its text's width.
 /// </summary>
-public sealed class CharacterWindow : ICharacterWindow, IDrawnWindow
+public sealed partial class CharacterWindow : ICharacterWindow, IDrawnWindow
 {
     public const double NarrowWidth = 696, WideWidth = 1087, Height = 730, BarHeight = 54;
     /// <summary>What the wide window is wider by; its close and guide buttons stand that much further right.</summary>

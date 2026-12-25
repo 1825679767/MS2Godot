@@ -77,8 +77,8 @@ public sealed partial class MessageBoxCanvas : NativeWindowCanvas
 
     static NativePicture TextsOf(NativePictures p, string symbol) => symbol == StageSymbol ? StageTexts(p) : p.Part(symbol, "texts", static (n, _) => n != null && TextNames.Contains(n), 0, Transform2D.Identity);
     const string Link = "m_hyperLink";
-    /// <summary>The field of a link, which lies in a clip.</summary>
-    static NativePicture LinkOf(NativePictures p, string symbol) => p.Part(symbol, "link", static (n, _) => n == Link, 0, Transform2D.Identity);
+    /// <summary>The field of a link, which lies in a clip; null when the movie of the data set has none.</summary>
+    static NativePicture LinkOf(NativePictures p, string symbol) => p.Has(symbol + "/" + Link) ? p.Part(symbol, "link", static (n, _) => n == Link, 0, Transform2D.Identity) : null;
     /// <summary>What a box paints itself, without a name.</summary>
     static NativePicture OwnOf(NativePictures p, string symbol) => p.Part(symbol, "ground", static (n, c) => n == null && c == null, 0, Transform2D.Identity);
     static NativePicture SlotGroundOf(NativePictures p, double scale) => p.Part(Slot, SlotGround, static (n, _) => n == SlotGround, 0, Scaled(scale, scale));
@@ -113,7 +113,7 @@ public sealed partial class MessageBoxCanvas : NativeWindowCanvas
     /// <summary>The line of the link. One data set's movie has none: there it is written as the title in whose place it stands.</summary>
     PictureText LinkField(NativePicture link)
     {
-        foreach (var t in link.Texts) if (t.Name == Text) return t;
+        if (link != null) foreach (var t in link.Texts) if (t.Name == Text) return t;
         return Named(TextsOf(pics, win.Layout.Symbol), "m_title");
     }
     /// <summary>The field a text of the box is written in.</summary>

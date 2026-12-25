@@ -20,4 +20,18 @@ public class LapenshardDataTests
         Assert.That(d.Apply(new LapenshardMessage.Preview(5)), Is.False, "the upgrade tab's kinds leave it alone");
         Assert.That(d.Count, Is.EqualTo(1));
     }
+
+    /// <summary>What is read from the worn stones is kept by the version (the HUD's skill grades), so a clear at the way back to the
+    /// characters must not hand the next character's packet a number that was used.</summary>
+    [Test]
+    public void AClearMovesTheVersionOn()
+    {
+        var d = new LapenshardData();
+        d.Apply(new LapenshardMessage.Worn(new[] { (1, 10) }));
+        int first = d.Version;
+        d.Clear();
+        Assert.That((d.Count, d.Version), Is.EqualTo((0, first + 1)));
+        d.Apply(new LapenshardMessage.Worn(new[] { (1, 20) }));
+        Assert.That(d.Version, Is.GreaterThan(first + 1));
+    }
 }

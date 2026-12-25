@@ -115,6 +115,8 @@ public sealed partial class FieldBuilder
         /// <summary>The node that draws <see cref="Mm"/> when it is also the one that casts its shadow (a placed cube's); null when
         /// the shadow is another MultiMesh's (the batches' caster cells).</summary>
         public MultiMeshInstance3D Caster;
+        /// <summary>A shimmer mesh's draw, on the shimmer layer (<see cref="AddHazeDraw"/>).</summary>
+        public bool Haze;
     }
     /// <summary>The draws of every entity BGTransparencyMgr can fade (<see cref="IsFadeTarget"/>), for world/FieldFade.</summary>
     public readonly Dictionary<FieldEntity, List<FadeDraw>> FadeDraws = new();
@@ -481,6 +483,23 @@ public sealed partial class FieldBuilder
         list.Add((mm, index));
     }
 
+    /// <summary>One drawn instance of an entity's shimmer mesh: its entity's draws, and what a trigger, vibrate, breakable or lift
+    /// fade draws alone (<see cref="World.TriggerFade"/>). Not the camera fade's (<see cref="FadeDraws"/>).</summary>
+    void AddHazeDraw(FieldEntity e, MultiMesh mm, int index, in Transform3D xf, ModelMesh mesh, Node3D parent)
+    {
+        AddTriggerDraw(e, mm, index, xf);
+        if (reactableOf.ContainsKey(e) || taxiDisabledOf.ContainsKey(e)) return;
+        void To(Dictionary<FieldEntity, List<FadeDraw>> of)
+        {
+            if (!of.TryGetValue(e, out var own)) of[e] = own = new List<FadeDraw>();
+            own.Add(new FadeDraw { Mm = mm, Index = index, Mesh = mesh, Parent = parent, Haze = true });
+        }
+        if (IsVibrate(e)) To(VibrateFadeDraws);
+        if (IsBreakable(e)) To(BreakableFadeDraws);
+        if (IsLiftable(e)) To(LiftableFadeDraws);
+        if (IsTriggerMesh(e)) To(TriggerFadeDraws);
+    }
+
     void AddFadeDraw(FieldEntity e, MultiMesh mm, int index, in Transform3D xf, ModelMesh mesh, Node3D parent, bool notReceiving, uint lightOff)
     {
         AddTriggerDraw(e, mm, index, xf);
@@ -668,9 +687,9 @@ public sealed partial class FieldBuilder
     /// reaching by their size. Loads those models into the field's cache, where the build finds them; a step per entity, so
     /// the loading screen keeps its frames. <see cref="NightLampsAdded"/> holds how many were added once it ends. Only for the
     /// path tracer (<paramref name="traced"/>) and with the cycle (the raster's lamp grid, LampGrid) are the lit parts' emission
-    /// and surface read (<see cref="PartsEmit"/>); their cycle and lit meshes only for the path tracer. Under the path tracer
-    /// (<paramref name="traced"/>) a model the effect runtime plays is left out (<see cref="NightLamps.LightsTracer"/>) and
-    /// counted in <see cref="NightLampEffects"/>; the raster's lamp grid keeps it. On the raster a lava or fluid surface tile
+    /// and surface read (<see cref="PartsEmit"/>); their cycle and lit meshes only for the path tracer. A model the effect
+    /// runtime plays (the aurora) is left out (<see cref="NightLamps.IsCandidate"/>) and counted in
+    /// <see cref="NightLampEffects"/>. On the raster a lava or fluid surface tile
     /// (<see cref="NightLamps.SurfaceTile"/>) is no candidate, counted in <see cref="NightLampTiles"/>.
     /// </summary>
     internal IEnumerable<int> AddNightLamps(IEnumerable<FieldEntity> entities, bool traced)
@@ -697,9 +716,8 @@ public sealed partial class FieldBuilder
             }
             t0 = System.Diagnostics.Stopwatch.GetTimestamp(); b0 = GC.GetAllocatedBytesForCurrentThread();
             if (Model(llid) is not { } me) { yield return 0; continue; }
-            // a model the effect runtime plays (the aurora, the light effects) is not part of the traced field
-            // (NightLamps.LightsTracer); the raster's lamp grid keeps it as it was
-            if (traced && entry != null && !NightLamps.LightsTracer(e, archive, me.Data)) { NightLampEffects++; yield return 0; continue; }
+            // a model the effect runtime plays (the aurora, the light effects) is no lamp (NightLamps.IsCandidate)
+            if (entry != null && !NightLamps.IsCandidate(e, archive, me.Data)) { NightLampEffects++; yield return 0; continue; }
             var xf = ModelBuilder.ToGodot(e.Transform);   // Z-up field space, as the entity transform
             if (lamp && DayNight)
             {
@@ -1817,16 +1835,16 @@ public sealed partial class FieldBuilder
             foreach (var (mesh, local) in me.Meshes)
             {
                 // a shimmer mesh is never drawn as colour (ms2renderlistprocessor.cpp:198, :693): one draw of the heat shimmer's
-                // offset (field_lit SHIMMER) on its own layer, which the shimmer option turns off; no fade or shadow. A glow
+                // offset (field_lit SHIMMER) on its own layer, which the shimmer option turns off; no shadow. A glow
                 // map's mask joins the glow pass on the same instances, whatever the shimmer option (ModelBuilder.HasGlowTwin).
                 // It stays in its entity's scene graph, and MS2ShimmerSortProcessor walks the visible array only
                 // (unit_14150c5e0.cpp:97-128), so an entity the trigger, interact, breakable or lift state hides drops its haze,
                 // and a vibrating one shakes it: each instance joins its entity's draws (AddTriggerDraw), as the colour ones do.
                 // A fade of the entity does not weaken it: SetNodeAlpha skips a material with an NiAlphaController
-                // (alphaanimation.cpp:412-421, :497), which every haze that fades has but one (HazeFadeSweepTests), so the haze goes
-                // or comes with the entity's own switch at the fade's end.
-                // STILL-OPEN: that one, trigger mesh 3004 of 52000032, has no controller and its script shows it over 0.3 s; here it
-                // comes at once. The camera fade (BGTransparencyMgr) gives a haze a copy of its material with the controller
+                // (alphaanimation.cpp:412-421, :497), which every haze that fades has but one (HazeFadeSweepTests), so the haze stays
+                // at its strength from a show's start and until a hide's end. That one (trigger mesh 3004 of 52000032, shown over
+                // 0.3 s) takes the fade in its material alpha (TriggerFade).
+                // STILL-OPEN: the camera fade (BGTransparencyMgr) gives a haze a copy of its material with the controller
                 // (NiObjectNET::CopyMembers); whether the controller's alpha or the fade's is drawn is not read, and it stays as it is.
                 if (mesh.Shimmer)
                 {
@@ -1844,7 +1862,7 @@ public sealed partial class FieldBuilder
                         var xf = ModelBuilder.ToGodot(ents[i].Transform) * local;
                         InstanceRows.SetTransform(sm, i, xf);
                         InstanceRows.SetColor(sm, i, InstanceColor(ents[i]));
-                        AddTriggerDraw(ents[i], sm, i, xf);
+                        AddHazeDraw(ents[i], sm, i, xf, mesh, visuals);
                         origins[i] = xf.Origin;
                     }
                     var shim = new MultiMeshInstance3D { Name = $"{ents[0].ModelName}{mi++}_shimmer", Multimesh = sm, Layers = Field.ShimmerLayer, CastShadow = GeometryInstance3D.ShadowCastingSetting.Off };

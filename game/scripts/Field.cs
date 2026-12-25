@@ -294,19 +294,7 @@ public partial class Field : Node3D, World.ITargetCamera, World.ILocalCameraFoll
         BeginLoad();
         if (coverStarted) await NextFrame();         // the new loading screen enters the tree and is drawn before the build
         bgmReadAhead = FieldAudio.ReadAheadFieldBgm(data, packs, fieldName);   // its cue starts at the load's end (FieldAudio.Start)
-        AssetIndex.Prefetch(packs);
-        packs.Prefetch("Resource/Exported", "Resource/Model/Map", "Resource/Model/Effect", "Resource/Model/Npc", "Resource/Model/Textures", "Resource/Image", "Resource/Model/Character", "Resource/Model/Item");   // every field's build opens these; their indexes open side by side
-        World.FieldContents.Prefetch(packs);   // the npc and region spawn tables
-        Ms2.Ui.GameTables.Shared(packs, GameOptions.StringLanguage).PrefetchSkillDamage(Flow.Session.Chosen?.User?.JobCode ?? 0);   // the own job's skills; any other one is read at its first lookup, a field's npcs' and the skill book's behind the loading screen (EffectPreload)
-        _ = Ms2.Ui.GameTables.Shared(packs, GameOptions.StringLanguage).PrefetchItemTooltip();   // the first item tooltip reads them
-        World.NpcTalk.PrefetchScripts(packs);   // the first talk check reads it
-        // shared UI movie parses overlap the field build; then the level-up notice and the revival dialog, which open on their own in play
-        Ui.UiAssets.Prefetch(packs, new[] { "gfxfontlib", "commonNameTag", "component_v1" }, "uirewardnotify", "uirevivaldialog");
-        Ui.WindowTables.Prefetch(packs, GameOptions.StringLanguage);   // the world map, guild and mail windows' tables, read once per pack set
-        // the PC's time zone (TimeZoneInfo.Local: the zone file read and parsed, 14-18 ms CPU cold) is read once per process at the first
-        // local time; on a worker here, not at the first chat line's timestamp or an AS3 Date on the main thread
-        System.Threading.Tasks.Task.Run(() => _ = DateTime.Now);
-        Ui.AvatarView.RegisterScripts();   // the model previews' script registration, once per session, under the loading screen
+        PrefetchFieldTables();
         var spec = ModelBuilder.SharedSpec(nifxml);
         var builder = new ModelBuilder(spec, packs);
         AssetIndex assets;
@@ -416,25 +404,7 @@ public partial class Field : Node3D, World.ITargetCamera, World.ILocalCameraFoll
             // the raster's lamp lights (the cycle's, not the tracer's: it lights the lamps itself): each pixel takes the lamps
             // nearest it (LampGrid), the field's draws none of the night lamp rows of the lamps it carries; set after the
             // lights (FieldLights.SetLamps)
-            long gridT0 = System.Diagnostics.Stopwatch.GetTimestamp(), gridB0 = GC.GetTotalAllocatedBytes(true);
-            lampGrid = dayNightHere && !traced && fb.Lamps != null ? FieldLights.LampsFor(fb.Lights, fb.Lamps, fb.FreezeAt) : null;
-            if (lampGrid != null)
-            {
-                double gridMs = System.Diagnostics.Stopwatch.GetElapsedTime(gridT0).TotalMilliseconds;
-                double gridKB = (GC.GetTotalAllocatedBytes(true) - gridB0) / 1024.0;   // every thread's: the ranking runs on the pool
-                fb.Lights.GridRows = lampGrid.RowsOf(fb.Lights);
-                GD.Print($"MS2Godot lamp grid: {lampGrid.Lights.Count} lamps ({lampGrid.Dropped} without a known emission, {lampGrid.Shut} shut in by their own model), {lampGrid.Nx}x{lampGrid.Nz} cells of {lampGrid.Cell:0}, "
-                    + $"{lampGrid.Overflow} cells missing over {LampGrid.OverflowShare:P0} (worst {lampGrid.WorstMissing:P1}), "
-                    + $"{lampGrid.Visible} of them by a display step or more (worst {lampGrid.WorstSteps:0.0} at {lampGrid.WorstX:0},{lampGrid.WorstZ:0}), "
-                    + $"{lampGrid.CycleLights} cycling ({lampGrid.LensesOpen} lenses open, {lampGrid.LensesClosed} closed, farthest {lampGrid.LensFar:0.0} from the head), "
-                    + $"{gridMs:0.0} ms {gridKB:0} KB (all threads)");
-            }
-            ptLamps = traced ? Ms2.Formats.World.NightLamps.Traced(fb.Lights, fb.Lamps, FieldLights.TracedLampCap) : null;
-            if (traced)
-            {
-                fb.TraceLamps(ptLamps);
-                GD.Print($"MS2Godot path traced lamp lights: {ptLamps.Count} (cap {FieldLights.TracedLampCap})");
-            }
+            SetUpLamps(fb, dayNightHere, traced);
             foreach (var _ in fb.BuildSteps(map)) await Budget();
             ptFreezeAt = fb.FreezeAt;
             if (traced)
@@ -445,6 +415,72 @@ public partial class Field : Node3D, World.ITargetCamera, World.ILocalCameraFoll
             }
         }
         finally { fb.EndPrep(); }
+        var alphaSort = AddFieldDraws(fb, map, contents, builder, fieldName);
+        var regionSkills = AddFieldEffects(fb, map, fd, contents, builder, taxis, taxiField, dayNightHere, out var particlesByEntity);
+        while (EffectPreloader.Step()) await Budget();
+        long tBuild = sw.ElapsedMilliseconds;
+        GD.Print($"MS2Godot effect preload: {EffectPreloader.Files} effect files, {EffectPreloader.Scenes} scenes, {EffectPreloader.Built} built, {EffectPreloader.Ms:0} ms (longest step {EffectPreloader.MaxStepMs:0} ms); workers parsed {EffectPreloader.ParsedOff} scenes and decoded {EffectPreloader.DecodedOff} textures, the steps {EffectPreloader.ParsedInStep} and {EffectPreloader.DecodedInStep}");
+        await Budget();
+        GD.Print($"MS2Godot load count {contents.Load.Count} / {contents.Load.Total} entities placed");
+        ReportBuild(fb, map, fieldName, tMap, tBuild);
+        cameraPlanes = CameraFrustum.Gameplay(flats);
+        BuildEnvironment(map, fieldName, hdrOn);
+        regionSkills.Fog.Open();   // the fog effects of the field entry's packets run from the field's own fog
+        await Budget();
+        GD.Print($"MS2Godot lights: {FieldLights.Add(fb.Lights, Ms2.Formats.Options.GraphicGates.LightDimmerScale(hdrOn))}, {fb.LightMaskedDraws} draws masked");
+        FieldLights.SetLamps(lampGrid);
+        // the lamps nearest the camera's target cast real shadows (LampShadows): only over the raster's own shadow casters,
+        // with which a shadow map sees the walls and housings (none built: no map, as it would see nothing)
+        if (lampGrid != null && fb.CastsShadows && fb.RtCasters == null && Settings.LampShadows > 0)
+            AddChild(lampShadows = new LampShadows(this, lampGrid, Settings.LampShadows) { Name = "LampShadows" });
+        StartDayNight();
+        await Budget();
+        AddPlayerAndCubes(fb, map, flats, contents, builder, regionSkills, particlesByEntity, alphaSort);
+        await Budget();
+        // Build animated props, actors, stand-in NPCs, mobs, and NPC presence time-sliced under the carried cover
+        // (before Restore and CompactUnderCover) so the loading screen stays responsive and advances from 70% to 99%.
+        AddChild(contents);
+        contents.Animations.Sun = sunLight;
+        contents.Animations.Focus = () => CameraTarget;   // the far gate's focus (WorldService::Update, worldservice_1.cpp:9677-9698)
+        contents.Animations.InCutScene = () => Ui.MovieLayerHost.Layers.InCutScene;
+        bool offlineContents = SpawnsLocalPlayer && !Net.LiveSession.Active;
+        await contents.PrepareAsync(map, fieldName, player, offlineContents, staged ? Budget : null,
+            (c, t) => ReportScaledProgress(Ms2.Ui.LoadingProgressController.ContentsProgress(c, t)));
+        // the navmesh's load ends under the loading screen (only there: a field built in one frame does not wait for it)
+        if (staged)
+        {
+            long waitFrom = sw.ElapsedMilliseconds;
+            while (!nav.Loaded) await NextFrame();
+            var how = nav.Failure is { } failure ? $"failed after {nav.LoadMs:0} ms ({failure})" : $"loaded in {nav.LoadMs:0} ms";
+            GD.Print($"MS2Godot navmesh {fieldName}: {how}, the loading screen waited {sw.ElapsedMilliseconds - waitFrom} ms for it");
+            UiCode.CompactUnderCover(fieldName);   // the build's last step, under the loading screen (its settle frames follow, still covered)
+        }
+        // From here to the end of the load, one frame: FieldContents.FinishStart adopts the loading screen into the field,
+        // so no frame is drawn between it and Loaded. The field is enabled again first, as it was throughout the one-frame
+        // build: its colliders are back in the physics space for what follows (the camera's near-plane test in its first placement).
+        Restore();
+        abandon = null;
+        contents.FinishStart(map, fieldName, player, offlineContents);
+        fb.DropPrep();   // the prepped pixels the field's effects and props did not take either
+        dropPrep = null;
+        BindFieldObjects(fb, map, assets, flats, contents, builder);
+        SetUpFieldCamera(fd, map, builder, hdrOn);
+        OnFieldBuilt(builder, map, fieldName);
+        Built?.Invoke(this, builder);
+        StartFieldAudio(map, data, fieldName);
+        // the own PC's idle bore effects, listed for the own preload before the own sounds are queued
+        await ListOwnBoreEffects();
+        BuildOwnBoreClips();
+        StartFieldSoundsAndQuest(builder, map, fieldName, nav, questNpc);
+        EndLoad();
+    }
+
+    // The parts of LoadField without a wait in them, each a method of its own: the locals and temporaries of one method
+    // all have their own place in its stack frame, and Mono on ARM64 handles only frames of limited size (docs/stack-frames.md).
+
+    /// <summary>LoadField: the built draws enter the tree, with the objects that fade, move or switch them.</summary>
+    AlphaSort AddFieldDraws(FieldBuilder fb, FieldMap map, World.FieldContents contents, ModelBuilder builder, string fieldName)
+    {
         var fieldWorld = fb.World;
         AddChild(fieldWorld);
         var alphaSort = new AlphaSort(fb.AlphaEntries, fieldWorld);   // the client's alpha key on the field's blended draws
@@ -496,147 +532,12 @@ public partial class Field : Node3D, World.ITargetCamera, World.ILocalCameraFoll
         foreach (var (e, off) in fb.LightOffElsewhere) contents.Props.LightOff[e] = off;
         contents.Props.Traced.UnionWith(fb.TracedEntities);   // a traced lamp drawn as a prop leaves its lit parts off the bounces
         contents.Props.TracedParts = fb.TracedParts;
-        var rangedEffects = new Dictionary<FieldEntity, Node3D>();
-        AddChild(World.FieldEffects.Build(packs, builder, fb.EffectEntities, portalEffects, dayNightHere ? timeShown : null, rangedEffects));
-        if (timeShown.Count > 0) GD.Print($"MS2Godot time shown effects: {timeShown.Count(t => t.kind == TimeShowKind.Night)} night, {timeShown.Count(t => t.kind == TimeShowKind.Day)} day");
-        var attachedEffects = new Dictionary<FieldEntity, List<Node3D>>();
-        AddChild(World.FieldEffects.BuildAttached(packs, builder, fb.AttachedEffects, attachedEffects));
-        Triggers.BindAttached(attachedEffects);
-        if (fb.AttachedNotPlaced > 0) GD.Print($"MS2Godot attached nifs: {fb.AttachedNotPlaced} not placed");
-        if (fb.PortalsNotFollowing > 0) GD.Print($"MS2Godot portals: {fb.PortalsNotFollowing} without an effect model, drawn by their load IsVisible");
-        var particleCopies = new Dictionary<FieldEntity, (World.FieldInstancedParticles batch, int copy)>();
-        AddChild(World.FieldEffects.BuildInstancedParticles(builder, fb.InstancedParticleBatches(), particleCopies));
-        Triggers.BindInstancedParticles(particleCopies);
-        var particlesByEntity = new Dictionary<FieldEntity, Node3D>();
-        AddChild(World.FieldEffects.BuildParticles(builder, fb.ParticleEntities, fb.StaticParticleModelsNotIn(particleCopies), particlesByEntity));
-        AddClip(fb, contents.Props, rangedEffects, attachedEffects, particlesByEntity);
-        Triggers.BindParticles(particlesByEntity);
-        weatherPacks = packs;
-        weatherBuilder = builder;
-        rainHeights = Ms2.Ui.RainCubeHeights.Build(map.Entities);
-        defaultMapEffectId = fd?.MapEffectId;
-        areaEffectId = defaultMapEffectId;
-        if (World.FieldWeather.Create(packs, builder, defaultMapEffectId, rainHeights, () => player?.GlobalPosition) is { } weather)
-        {
-            fieldWeather = weather;
-            AddChild(weather);
-        }
-        if (taxis.Count > 0) AddChild(World.TaxiStations.Start(packs, builder, taxis, taxiField, fb.TaxiEnabledDraws, fb.TaxiDisabledDraws, Fade));
-        var regionSkills = new World.RegionSkills(packs, builder) { Lease = models, Fog = new Ms2.Formats.World.FogEffects(() => FogNow, ShowEffectFog) };   // WorldService's region skill objects (OnRegionSkill 0x4C)
-        AddChild(regionSkills);
-        effectService = regionSkills;   // and the click mark of click to move
-        regionSkills.PlayAreaEffect(defaultMapEffectId);   // the map effect's screen parts (the sky object is fieldWeather's)
-        World.ScreenPassNode.Preload();
-        if (mouseMove != null && IsInstanceValid(mouseMove)) mouseMove.Effects = regionSkills;
-        Triggers.Bind(regionSkills);   // the effect trigger objects' effects go through the same effect service
-        Vibrates.Bind(regionSkills);   // and the vibrate objects' XmlFilePath effects
-        Interacts.Bind(regionSkills);  // and the interact objects' state effects
-        Liftables.Bind(regionSkills, Ms2.Ui.GameTables.Shared(packs, GameOptions.StringLanguage).CommonResource("EFFECT_LIFTABLE_QUEST_EFFECT"));   // the lifts' quest effect
-        LiftMarkers = new World.LiftTargetMarkers(Net.LiveSession.Instance?.LiftTargets, regionSkills);   // and the lift target markers
-        // the skill effects of the npcs the field can spawn and of the own PC, built behind the loading screen (EffectPreload)
-        AddChild(EffectPreloader = new Net.EffectPreload(packs, builder, models));
-        EffectPreloader.AddFieldNpcs(map, World.FieldContents.Regions(packs), fd?.Id ?? 0);
-        EffectPreloader.AddBook(Net.LiveSession.Instance?.SkillBook);
-        if (Net.LiveSession.Instance != null)   // the level-up effects (a live session's packets play them)
-            EffectPreloader.AddOwnCommon(Ms2.Ui.GameTables.Shared(packs, GameOptions.StringLanguage).CommonResource);
-        while (EffectPreloader.Step()) await Budget();
-        long tBuild = sw.ElapsedMilliseconds;
-        GD.Print($"MS2Godot effect preload: {EffectPreloader.Files} effect files, {EffectPreloader.Scenes} scenes, {EffectPreloader.Built} built, {EffectPreloader.Ms:0} ms (longest step {EffectPreloader.MaxStepMs:0} ms); workers parsed {EffectPreloader.ParsedOff} scenes and decoded {EffectPreloader.DecodedOff} textures, the steps {EffectPreloader.ParsedInStep} and {EffectPreloader.DecodedInStep}");
-        await Budget();
-        GD.Print($"MS2Godot load count {contents.Load.Count} / {contents.Load.Total} entities placed");
-        GD.Print($"MS2Godot field {fieldName}: {map.Entities.Count} entities, {fb.Instances} instances in {fb.MultiMeshes} multimeshes ({fb.DrawCells} opaque static groups, {fb.OwnShells} own-group shells, {fb.SplitObjects} split blended objects, {fb.FrozenGroups} static meshes held at the add time, grid {fb.InstancingGrid}, {fb.NotReceivingDraws} draws without the sun shadow, {fb.NotReceivingBlended} of them blended), " +
-                 $"colliders {fb.Boxes} boxes / {fb.Meshes} PhysX-mesh entities ({fb.SkippedNifMeshes} GeneratePhysX or breakable entities without their NIF meshes) / {fb.Whiteboxes} whiteboxes, {fb.Missing} unresolved models; " +
-                 $"entity set {tMap} ms, build {tBuild - tMap} ms");
+        return alphaSort;
+    }
 
-        cameraPlanes = CameraFrustum.Gameplay(flats);
-        BuildEnvironment(map, fieldName, hdrOn);
-        regionSkills.Fog.Open();   // the fog effects of the field entry's packets run from the field's own fog
-        await Budget();
-        GD.Print($"MS2Godot lights: {FieldLights.Add(fb.Lights, Ms2.Formats.Options.GraphicGates.LightDimmerScale(hdrOn))}, {fb.LightMaskedDraws} draws masked");
-        FieldLights.SetLamps(lampGrid);
-        // the lamps nearest the camera's target cast real shadows (LampShadows): only over the raster's own shadow casters,
-        // with which a shadow map sees the walls and housings (none built: no map, as it would see nothing)
-        if (lampGrid != null && fb.CastsShadows && fb.RtCasters == null && Settings.LampShadows > 0)
-            AddChild(lampShadows = new LampShadows(this, lampGrid, Settings.LampShadows) { Name = "LampShadows" });
-        StartDayNight();
-        await Budget();
-        Movement.MoveProof.Effects = (packs, builder);   // the scripted run's fx step
-        if (SpawnsLocalPlayer) SpawnPlayer(builder, map);
-        // the placed cubes and the house area (CubeMapInformationService f98 / f2b8): own nodes and bodies, beside the static build
-        if (player?.Cubes != null) AddChild(PlacedCubes = new World.FieldCubes(fb, player.Cubes.Cells, flats, Net.LiveSession.ItemDataOf) { Props = contents.Props, Particles = particlesByEntity, Fade = Fade, Sort = alphaSort, Lifts = Net.LiveSession.Instance?.Liftables, Dolls = Net.LiveSession.Instance?.FittingDolls, DollModel = item => Net.FittingDollLayer.BuildGuideDoll(builder, item), OwnAccount = () => Net.LiveSession.Instance?.OwnAccountId ?? 0 });
-        if (Interacts != null)
-        {
-            Interacts.PlacedNode = key => PlacedCubes?.NodeAt(key);   // the polled function cube's outline, and a lift cube's
-            Interacts.LiftCube = name => Net.LiveSession.Instance?.Liftables.Find(name)?.CubeKey;
-            if (PlacedCubes != null) PlacedCubes.NodeChanged = Interacts.RefreshPlaced;
-        }
-        BindRainColumns();
-        var commonFx = Ms2.Ui.GameTables.Shared(packs, GameOptions.StringLanguage);
-        PlacedCubes?.Bind(regionSkills, commonFx.CommonResource(Ms2.Ui.CubeCellMap.RegenerateEffectKey),   // a ground cube's return effect
-            commonFx.CommonResource(Ms2.Ui.CubeCellMap.RemoveEffectKey));   // a placed cube's removal effect
-        // the set items and the own house's TROPHY_BUFF (CubeSetEffects): the field's cubes are in, every set runs
-        PlacedCubes?.BindSets(commonFx.UgcMapSetItems, id => commonFx.Housing?.Get(id)?.SetItemId ?? 0u, commonFx.UgcMapSetItemEffectCountLimit,
-            commonFx.CommonResource(Ms2.Ui.CubeSetEffects.HouseEffectKey), Net.LiveSession.Instance is { } live ? live.CubeHouseFacts : null);
-        SaleEffects = new World.SalePostEffects(map, regionSkills, Ms2.Ui.GameTables.Shared(packs, GameOptions.StringLanguage).CommonResource(Ms2.Ui.SalePosts.EffectKey));   // a plot owner change's effect at its sale post
-        if (player != null) { Triggers.Bind(player.Climbs); player.ForceRegions = regionSkills.Objects; player.Platforms = Net.LiveSession.Instance?.Breakables ?? devBreakables; }   // FUN_141bc8420's zones
-        if (player?.Platforms != null) AddChild(new World.MarkerStep { Markers = player.Platforms, Live = Net.LiveSession.Instance != null });   // the markers move before the player steps
-        await Budget();
-        // Build animated props, actors, stand-in NPCs, mobs, and NPC presence time-sliced under the carried cover
-        // (before Restore and CompactUnderCover) so the loading screen stays responsive and advances from 70% to 99%.
-        AddChild(contents);
-        contents.Animations.Sun = sunLight;
-        contents.Animations.Focus = () => CameraTarget;   // the far gate's focus (WorldService::Update, worldservice_1.cpp:9677-9698)
-        contents.Animations.InCutScene = () => Ui.MovieLayerHost.Layers.InCutScene;
-        bool offlineContents = SpawnsLocalPlayer && !Net.LiveSession.Active;
-        await contents.PrepareAsync(map, fieldName, player, offlineContents, staged ? Budget : null,
-            (c, t) => ReportScaledProgress(Ms2.Ui.LoadingProgressController.ContentsProgress(c, t)));
-        // the navmesh's load ends under the loading screen (only there: a field built in one frame does not wait for it)
-        if (staged)
-        {
-            long waitFrom = sw.ElapsedMilliseconds;
-            while (!nav.Loaded) await NextFrame();
-            var how = nav.Failure is { } failure ? $"failed after {nav.LoadMs:0} ms ({failure})" : $"loaded in {nav.LoadMs:0} ms";
-            GD.Print($"MS2Godot navmesh {fieldName}: {how}, the loading screen waited {sw.ElapsedMilliseconds - waitFrom} ms for it");
-            UiCode.CompactUnderCover(fieldName);   // the build's last step, under the loading screen (its settle frames follow, still covered)
-        }
-        // From here to the end of the load, one frame: FieldContents.FinishStart adopts the loading screen into the field,
-        // so no frame is drawn between it and Loaded. The field is enabled again first, as it was throughout the one-frame
-        // build: its colliders are back in the physics space for what follows (the camera's near-plane test in its first placement).
-        Restore();
-        abandon = null;
-        contents.FinishStart(map, fieldName, player, offlineContents);
-        fb.DropPrep();   // the prepped pixels the field's effects and props did not take either
-        dropPrep = null;
-        Fade.WarmProps();   // and the animated props' (built just now), not in the first test's frame
-        World.FieldContents.WarmInstanceForms("load");   // the instance forms of the characters built, not compiled in their first fade, chaos or portrait
-        Triggers.Bind(contents.TriggerActors);   // the actor trigger objects' drawn actors
-        BannerPictures.UseProps(contents.Props, fb.DrawnElsewhere);   // the animated banners' picture meshes (built just now)
-        PlacedCubes?.BindSpawner(contents.Actors, contents.ActorParent);   // the KFM function cubes' actors (Y-up parent)
-        // the portal entities' draws: live, the registered portals' shown flags (contents.Start attached them), then each change;
-        // offline, the sandbox's list (its quest masks for a fresh character)
-        portalDraws = new Ms2.Ui.PortalDraws((e, shown) => { if (portalEffects.TryGetValue(e, out var fx)) World.FieldEffects.Show(fx, shown); });
-        if (Net.LiveSession.Active)
-        {
-            portalDraws.Bind(Net.LiveSession.Instance?.Portals);
-            // the portals the server spawns have no xblock entity: their template entity's model, drawn on its own
-            spawnedPortals = new World.SpawnedPortalDraws(packs, builder, flats, assets, this);
-            spawnedPortals.Bind(Net.LiveSession.Instance?.Portals);
-            liveContents = contents;   // what a channel switch that keeps the field binds again (BindServerObjects)
-        }
-        else if (contents.Portals != null)
-            foreach (var p in contents.Portals.All)
-                if (portalEffects.TryGetValue(p.Entity, out var fx)) World.FieldEffects.Show(fx, p.Visible);
-        Breakables.BindActors(contents.BreakableActors);   // the breakable actors, at their markers' states
-        BindReactionDoors(map, contents.ReactionActors);   // the doors and curtains that open for a player in their box
-        if (Net.LiveSession.Instance is { } lsInteract)   // the objects contents.Start attached, then each state change
-        {
-            Interacts.SpawnWith(contents.Actors, contents.ActorParent, fb);   // mode 9 chests & billboard balloons
-            PlotMarks = new World.PlotBoundaryMarkDraws(fb, contents.Props, packs);   // the own plot boundary marks
-            AddChild(BuildGuides = new World.PlotBuildGuideDraws(fb));   // the build guide lines
-            BindInteractObjects(lsInteract, contents);
-        }
-        devBreakables?.AttachField(map.Entities);
-        DevBreakableStates();
+    /// <summary>LoadField: the camera with its passes, constants and modes.</summary>
+    void SetUpFieldCamera(FieldData fd, FieldMap map, ModelBuilder builder, bool hdrOn)
+    {
         var hdr = new FieldHdr();
         cam = fd?.Camera ?? cam;
         hdr = fd?.Hdr ?? hdr;
@@ -711,6 +612,7 @@ public partial class Field : Node3D, World.ITargetCamera, World.ILocalCameraFoll
         // sets (SetAdvancedEffect has no caller); with multisampling the mask reads the resolved depth, asked for only then
         bool dof = Ms2.Formats.Options.DepthOfField.Enabled(GameOptions.Current.GraphicOption);
         bloom.Dof = dof;
+        Net.EffectInstance.SoftParticles = dof;   // the same option enables SoftParticlesManager (gameoptionstruct.cpp:1983-1987)
         bloom.SyncDepth();
         AddChild(camera);
         if (PathTracer.Active) PtSet(true);
@@ -757,26 +659,11 @@ public partial class Field : Node3D, World.ITargetCamera, World.ILocalCameraFoll
         // also holding own movement/cast keys while client-only Photo Mode moves the free camera.
         Ms2.Ui.InputBlock.PhotoMode = static () => Active is { PhotoModeOn: true };
         Ms2.Ui.InputBlock.OwnCameraAllowsMove = static () => Active is not { PhotoModeOn: true } && (Active?.TriggerCamera?.AllowsMove ?? true);
-        OnFieldBuilt(builder, map, fieldName);
-        Built?.Invoke(this, builder);
-        Audio = FieldAudio.Start(this, data, packs, fieldName, map, player, player?.Anim);   // sound: game/audio
-        if (Audio != null) Triggers.Bind(Audio);   // the sound trigger objects' music and ambient sounds
-        // the own PC's common effects' sounds (level-up, job change), decoded ahead as their scenes are (EffectPreload.AddOwnCommon)
-        // the job code is 0 at the first field after login (the own user comes with this field's FieldAddUser): the plain event,
-        // which is every job's while these effects have no job sounds (EffectPart.JobEvents is null for all three)
-        if (Audio != null && Net.LiveSession.Instance is { } own && packs != null)
-        {
-            var common = Ms2.Ui.GameTables.Shared(packs, GameOptions.StringLanguage);
-            Audio.PredecodeEffectSounds(Ms2.Formats.World.EffectTable.For(packs),
-                System.Linq.Enumerable.Select(Net.EffectPreload.OwnCommonEffectKeys, common.CommonResource), own.Me.User?.JobCode ?? 0);
-            // the guide arrow's loop sound (GuideEventController.UpdateArrowSound), and the item drops' and picks' sounds
-            Audio.PredecodeEffectSounds(Ms2.Formats.World.EffectTable.For(packs),
-                new[] { common.CommonResource(Ms2.Ui.Hud.GuideEventController.ArrowSoundKey) }, 0);
-            Audio.PredecodeDropSounds(packs);
-        }
-        // the own PC's idle bore effects, listed for the own preload before the own sounds are queued
-        await ListOwnBoreEffects();
-        BuildOwnBoreClips();
+    }
+
+    /// <summary>LoadField: the npc and step sounds, the own player's last hooks and the quest guide.</summary>
+    void StartFieldSoundsAndQuest(ModelBuilder builder, FieldMap map, string fieldName, NavDebug nav, int questNpc)
+    {
         // the sounds of the field's npcs' effects (their spawn, hit, dead and skill effects, EffectPreload.NpcFiles), decoded
         // ahead on the pool threads so an npc's first cast, hit or death does not decode its sound in that frame; the files are
         // read on the pool too, and an npc that spawns later queues its own files (NpcLayer)
@@ -834,7 +721,186 @@ public partial class Field : Node3D, World.ITargetCamera, World.ILocalCameraFoll
             script.Enqueue((3.0f, new Vector2(-1, 0.3f), false, "field_run_left.png"));
             script.Enqueue((1.0f, Vector2.Zero, false, "field_idle_end.png"));
         }
-        EndLoad();
+    }
+
+    /// <summary>LoadField: the tables the field and the first windows read, read ahead on the workers.</summary>
+    void PrefetchFieldTables()
+    {
+        AssetIndex.Prefetch(packs);
+        packs.Prefetch("Resource/Exported", "Resource/Model/Map", "Resource/Model/Effect", "Resource/Model/Npc", "Resource/Model/Textures", "Resource/Image", "Resource/Model/Character", "Resource/Model/Item");   // every field's build opens these; their indexes open side by side
+        World.FieldContents.Prefetch(packs);   // the npc and region spawn tables
+        Ms2.Ui.GameTables.Shared(packs, GameOptions.StringLanguage).PrefetchSkillDamage(Flow.Session.Chosen?.User?.JobCode ?? 0);   // the own job's skills; any other one is read at its first lookup, a field's npcs' and the skill book's behind the loading screen (EffectPreload)
+        _ = Ms2.Ui.GameTables.Shared(packs, GameOptions.StringLanguage).PrefetchItemTooltip();   // the first item tooltip reads them
+        World.NpcTalk.PrefetchScripts(packs);   // the first talk check reads it
+        // shared UI movie parses overlap the field build; then the level-up notice and the revival dialog, which open on their own in play
+        Ui.UiAssets.Prefetch(packs, new[] { "gfxfontlib", "commonNameTag", "component_v1" }, "uirewardnotify", "uirevivaldialog");
+        Ui.WindowTables.Prefetch(packs, GameOptions.StringLanguage);   // the world map, guild and mail windows' tables, read once per pack set
+        // the PC's time zone (TimeZoneInfo.Local: the zone file read and parsed, 14-18 ms CPU cold) is read once per process at the first
+        // local time; on a worker here, not at the first chat line's timestamp or an AS3 Date on the main thread
+        System.Threading.Tasks.Task.Run(() => _ = DateTime.Now);
+        Ui.AvatarView.RegisterScripts();   // the model previews' script registration, once per session, under the loading screen
+    }
+
+    /// <summary>LoadField: the lamp grid of the raster, or the lamps of the path tracer.</summary>
+    void SetUpLamps(FieldBuilder fb, bool dayNightHere, bool traced)
+    {
+        long gridT0 = System.Diagnostics.Stopwatch.GetTimestamp(), gridB0 = GC.GetTotalAllocatedBytes(true);
+        lampGrid = dayNightHere && !traced && fb.Lamps != null ? FieldLights.LampsFor(fb.Lights, fb.Lamps, fb.FreezeAt) : null;
+        if (lampGrid != null)
+        {
+            double gridMs = System.Diagnostics.Stopwatch.GetElapsedTime(gridT0).TotalMilliseconds;
+            double gridKB = (GC.GetTotalAllocatedBytes(true) - gridB0) / 1024.0;   // every thread's: the ranking runs on the pool
+            fb.Lights.GridRows = lampGrid.RowsOf(fb.Lights);
+            GD.Print($"MS2Godot lamp grid: {lampGrid.Lights.Count} lamps ({lampGrid.Dropped} without a known emission, {lampGrid.Shut} shut in by their own model), {lampGrid.Nx}x{lampGrid.Nz} cells of {lampGrid.Cell:0}, "
+                + $"{lampGrid.Overflow} cells missing over {LampGrid.OverflowShare:P0} (worst {lampGrid.WorstMissing:P1}), "
+                + $"{lampGrid.Visible} of them by a display step or more (worst {lampGrid.WorstSteps:0.0} at {lampGrid.WorstX:0},{lampGrid.WorstZ:0}), "
+                + $"{lampGrid.CycleLights} cycling ({lampGrid.LensesOpen} lenses open, {lampGrid.LensesClosed} closed, farthest {lampGrid.LensFar:0.0} from the head), "
+                + $"{gridMs:0.0} ms {gridKB:0} KB (all threads)");
+        }
+        ptLamps = traced ? Ms2.Formats.World.NightLamps.Traced(fb.Lights, fb.Lamps, FieldLights.TracedLampCap) : null;
+        if (traced)
+        {
+            fb.TraceLamps(ptLamps);
+            GD.Print($"MS2Godot path traced lamp lights: {ptLamps.Count} (cap {FieldLights.TracedLampCap})");
+        }
+    }
+
+    /// <summary>LoadField: the field's effects, weather and region skills, and the effects to preload.</summary>
+    World.RegionSkills AddFieldEffects(FieldBuilder fb, FieldMap map, FieldData fd, World.FieldContents contents, ModelBuilder builder, List<FieldEntity> taxis, int taxiField, bool dayNightHere, out Dictionary<FieldEntity, Node3D> particlesByEntity)
+    {
+        var rangedEffects = new Dictionary<FieldEntity, Node3D>();
+        AddChild(World.FieldEffects.Build(packs, builder, fb.EffectEntities, portalEffects, dayNightHere ? timeShown : null, rangedEffects));
+        if (timeShown.Count > 0) GD.Print($"MS2Godot time shown effects: {timeShown.Count(t => t.kind == TimeShowKind.Night)} night, {timeShown.Count(t => t.kind == TimeShowKind.Day)} day");
+        var attachedEffects = new Dictionary<FieldEntity, List<Node3D>>();
+        AddChild(World.FieldEffects.BuildAttached(packs, builder, fb.AttachedEffects, attachedEffects));
+        Triggers.BindAttached(attachedEffects);
+        if (fb.AttachedNotPlaced > 0) GD.Print($"MS2Godot attached nifs: {fb.AttachedNotPlaced} not placed");
+        if (fb.PortalsNotFollowing > 0) GD.Print($"MS2Godot portals: {fb.PortalsNotFollowing} without an effect model, drawn by their load IsVisible");
+        var particleCopies = new Dictionary<FieldEntity, (World.FieldInstancedParticles batch, int copy)>();
+        AddChild(World.FieldEffects.BuildInstancedParticles(builder, fb.InstancedParticleBatches(), particleCopies));
+        Triggers.BindInstancedParticles(particleCopies);
+        particlesByEntity = new Dictionary<FieldEntity, Node3D>();
+        AddChild(World.FieldEffects.BuildParticles(builder, fb.ParticleEntities, fb.StaticParticleModelsNotIn(particleCopies), particlesByEntity));
+        AddClip(fb, contents.Props, rangedEffects, attachedEffects, particlesByEntity);
+        Triggers.BindParticles(particlesByEntity);
+        weatherPacks = packs;
+        weatherBuilder = builder;
+        rainHeights = Ms2.Ui.RainCubeHeights.Build(map.Entities);
+        defaultMapEffectId = fd?.MapEffectId;
+        areaEffectId = defaultMapEffectId;
+        if (World.FieldWeather.Create(packs, builder, defaultMapEffectId, rainHeights, () => player?.GlobalPosition) is { } weather)
+        {
+            fieldWeather = weather;
+            AddChild(weather);
+        }
+        if (taxis.Count > 0) AddChild(World.TaxiStations.Start(packs, builder, taxis, taxiField, fb.TaxiEnabledDraws, fb.TaxiDisabledDraws, Fade));
+        var regionSkills = new World.RegionSkills(packs, builder) { Lease = models, Fog = new Ms2.Formats.World.FogEffects(() => FogNow, ShowEffectFog) };   // WorldService's region skill objects (OnRegionSkill 0x4C)
+        AddChild(regionSkills);
+        effectService = regionSkills;   // and the click mark of click to move
+        regionSkills.PlayAreaEffect(defaultMapEffectId);   // the map effect's screen parts (the sky object is fieldWeather's)
+        World.ScreenPassNode.Preload();
+        if (mouseMove != null && IsInstanceValid(mouseMove)) mouseMove.Effects = regionSkills;
+        Triggers.Bind(regionSkills);   // the effect trigger objects' effects go through the same effect service
+        Breakables.Bind(regionSkills); // and the broken breakables' dead effects
+        Vibrates.Bind(regionSkills);   // and the vibrate objects' XmlFilePath effects
+        Interacts.Bind(regionSkills);  // and the interact objects' state effects
+        Liftables.Bind(regionSkills, Ms2.Ui.GameTables.Shared(packs, GameOptions.StringLanguage).CommonResource("EFFECT_LIFTABLE_QUEST_EFFECT"));   // the lifts' quest effect
+        LiftMarkers = new World.LiftTargetMarkers(Net.LiveSession.Instance?.LiftTargets, regionSkills);   // and the lift target markers
+        // the skill effects of the npcs the field can spawn and of the own PC, built behind the loading screen (EffectPreload)
+        AddChild(EffectPreloader = new Net.EffectPreload(packs, builder, models));
+        EffectPreloader.AddFieldNpcs(map, World.FieldContents.Regions(packs), fd?.Id ?? 0);
+        EffectPreloader.AddBook(Net.LiveSession.Instance?.SkillBook);
+        if (Net.LiveSession.Instance != null)   // the level-up effects (a live session's packets play them)
+            EffectPreloader.AddOwnCommon(Ms2.Ui.GameTables.Shared(packs, GameOptions.StringLanguage).CommonResource);
+        return regionSkills;
+    }
+
+    /// <summary>LoadField: the log line of the static build.</summary>
+    void ReportBuild(FieldBuilder fb, FieldMap map, string fieldName, long tMap, long tBuild)
+    {
+        GD.Print($"MS2Godot field {fieldName}: {map.Entities.Count} entities, {fb.Instances} instances in {fb.MultiMeshes} multimeshes ({fb.DrawCells} opaque static groups, {fb.OwnShells} own-group shells, {fb.SplitObjects} split blended objects, {fb.FrozenGroups} static meshes held at the add time, grid {fb.InstancingGrid}, {fb.NotReceivingDraws} draws without the sun shadow, {fb.NotReceivingBlended} of them blended), " +
+                 $"colliders {fb.Boxes} boxes / {fb.Meshes} PhysX-mesh entities ({fb.SkippedNifMeshes} GeneratePhysX or breakable entities without their NIF meshes) / {fb.Whiteboxes} whiteboxes, {fb.Missing} unresolved models; " +
+                 $"entity set {tMap} ms, build {tBuild - tMap} ms");
+    }
+
+    /// <summary>LoadField: the own player, the placed cubes and the sale posts.</summary>
+    void AddPlayerAndCubes(FieldBuilder fb, FieldMap map, FlatLibrary flats, World.FieldContents contents, ModelBuilder builder, World.RegionSkills regionSkills, Dictionary<FieldEntity, Node3D> particlesByEntity, AlphaSort alphaSort)
+    {
+        Movement.MoveProof.Effects = (packs, builder);   // the scripted run's fx step
+        if (SpawnsLocalPlayer) SpawnPlayer(builder, map);
+        // the placed cubes and the house area (CubeMapInformationService f98 / f2b8): own nodes and bodies, beside the static build
+        if (player?.Cubes != null) AddChild(PlacedCubes = new World.FieldCubes(fb, player.Cubes.Cells, flats, Net.LiveSession.ItemDataOf) { Props = contents.Props, Particles = particlesByEntity, Fade = Fade, Sort = alphaSort, Lifts = Net.LiveSession.Instance?.Liftables, Dolls = Net.LiveSession.Instance?.FittingDolls, DollModel = item => Net.FittingDollLayer.BuildGuideDoll(builder, item), OwnAccount = () => Net.LiveSession.Instance?.OwnAccountId ?? 0 });
+        if (Interacts != null)
+        {
+            Interacts.PlacedNode = key => PlacedCubes?.NodeAt(key);   // the polled function cube's outline, and a lift cube's
+            Interacts.LiftCube = name => Net.LiveSession.Instance?.Liftables.Find(name)?.CubeKey;
+            if (PlacedCubes != null) PlacedCubes.NodeChanged = Interacts.RefreshPlaced;
+        }
+        BindRainColumns();
+        var commonFx = Ms2.Ui.GameTables.Shared(packs, GameOptions.StringLanguage);
+        PlacedCubes?.Bind(regionSkills, commonFx.CommonResource(Ms2.Ui.CubeCellMap.RegenerateEffectKey),   // a ground cube's return effect
+            commonFx.CommonResource(Ms2.Ui.CubeCellMap.RemoveEffectKey));   // a placed cube's removal effect
+        // the set items and the own house's TROPHY_BUFF (CubeSetEffects): the field's cubes are in, every set runs
+        PlacedCubes?.BindSets(commonFx.UgcMapSetItems, id => commonFx.Housing?.Get(id)?.SetItemId ?? 0u, commonFx.UgcMapSetItemEffectCountLimit,
+            commonFx.CommonResource(Ms2.Ui.CubeSetEffects.HouseEffectKey), Net.LiveSession.Instance is { } live ? live.CubeHouseFacts : null);
+        SaleEffects = new World.SalePostEffects(map, regionSkills, Ms2.Ui.GameTables.Shared(packs, GameOptions.StringLanguage).CommonResource(Ms2.Ui.SalePosts.EffectKey));   // a plot owner change's effect at its sale post
+        if (player != null) { Triggers.Bind(player.Climbs); player.ForceRegions = regionSkills.Objects; player.Platforms = Net.LiveSession.Instance?.Breakables ?? devBreakables; }   // FUN_141bc8420's zones
+        if (player?.Platforms != null) AddChild(new World.MarkerStep { Markers = player.Platforms, Live = Net.LiveSession.Instance != null });   // the markers move before the player steps
+    }
+
+    /// <summary>LoadField: what the props, actors and portals of the contents are bound to, once they stand.</summary>
+    void BindFieldObjects(FieldBuilder fb, FieldMap map, AssetIndex assets, FlatLibrary flats, World.FieldContents contents, ModelBuilder builder)
+    {
+        Fade.WarmProps();   // and the animated props' (built just now), not in the first test's frame
+        World.FieldContents.WarmInstanceForms("load");   // the instance forms of the characters built, not compiled in their first fade, chaos or portrait
+        Triggers.Bind(contents.TriggerActors);   // the actor trigger objects' drawn actors
+        BannerPictures.UseProps(contents.Props, fb.DrawnElsewhere);   // the animated banners' picture meshes (built just now)
+        PlacedCubes?.BindSpawner(contents.Actors, contents.ActorParent);   // the KFM function cubes' actors (Y-up parent)
+        // the portal entities' draws: live, the registered portals' shown flags (contents.Start attached them), then each change;
+        // offline, the sandbox's list (its quest masks for a fresh character)
+        portalDraws = new Ms2.Ui.PortalDraws((e, shown) => { if (portalEffects.TryGetValue(e, out var fx)) World.FieldEffects.Show(fx, shown); });
+        if (Net.LiveSession.Active)
+        {
+            portalDraws.Bind(Net.LiveSession.Instance?.Portals);
+            // the portals the server spawns have no xblock entity: their template entity's model, drawn on its own
+            spawnedPortals = new World.SpawnedPortalDraws(packs, builder, flats, assets, this);
+            spawnedPortals.Bind(Net.LiveSession.Instance?.Portals);
+            liveContents = contents;   // what a channel switch that keeps the field binds again (BindServerObjects)
+        }
+        else if (contents.Portals != null)
+            foreach (var p in contents.Portals.All)
+                if (portalEffects.TryGetValue(p.Entity, out var fx)) World.FieldEffects.Show(fx, p.Visible);
+        Breakables.BindActors(contents.BreakableActors);   // the breakable actors, at their markers' states
+        BindReactionDoors(map, contents.ReactionActors);   // the doors and curtains that open for a player in their box
+        if (Net.LiveSession.Instance is { } lsInteract)   // the objects contents.Start attached, then each state change
+        {
+            Interacts.SpawnWith(contents.Actors, contents.ActorParent, fb);   // mode 9 chests & billboard balloons
+            PlotMarks = new World.PlotBoundaryMarkDraws(fb, contents.Props, packs);   // the own plot boundary marks
+            AddChild(BuildGuides = new World.PlotBuildGuideDraws(fb));   // the build guide lines
+            BindInteractObjects(lsInteract, contents);
+        }
+        devBreakables?.AttachField(map.Entities);
+        DevBreakableStates();
+    }
+
+    /// <summary>LoadField: the field audio and the common sounds decoded ahead.</summary>
+    void StartFieldAudio(FieldMap map, string data, string fieldName)
+    {
+        Audio = FieldAudio.Start(this, data, packs, fieldName, map, player, player?.Anim);   // sound: game/audio
+        if (Audio != null) Triggers.Bind(Audio);   // the sound trigger objects' music and ambient sounds
+        // the own PC's common effects' sounds (level-up, job change), decoded ahead as their scenes are (EffectPreload.AddOwnCommon)
+        // the job code is 0 at the first field after login (the own user comes with this field's FieldAddUser): the plain event,
+        // which is every job's while these effects have no job sounds (EffectPart.JobEvents is null for all three)
+        if (Audio != null && Net.LiveSession.Instance is { } own && packs != null)
+        {
+            var common = Ms2.Ui.GameTables.Shared(packs, GameOptions.StringLanguage);
+            Audio.PredecodeEffectSounds(Ms2.Formats.World.EffectTable.For(packs),
+                System.Linq.Enumerable.Select(Net.EffectPreload.OwnCommonEffectKeys, common.CommonResource), own.Me.User?.JobCode ?? 0);
+            // the guide arrow's loop sound (GuideEventController.UpdateArrowSound), and the item drops' and picks' sounds
+            Audio.PredecodeEffectSounds(Ms2.Formats.World.EffectTable.For(packs),
+                new[] { common.CommonResource(Ms2.Ui.Hud.GuideEventController.ArrowSoundKey) }, 0);
+            Audio.PredecodeDropSounds(packs);
+        }
     }
 
     // ---- the field load across frames, behind the loading screen ----------------------------------------------------
@@ -1187,7 +1253,7 @@ public partial class Field : Node3D, World.ITargetCamera, World.ILocalCameraFoll
     /// <summary>The HDR switch of SetSoftParticlesOption @0x1409a4c60 (applyeffect.cpp:473-494), run after the field load by
     /// ApplyEffect::Initialize (applyeffect.cpp:727-735, from worldservice_1.cpp:6696): BloomRenderStep (step 3) on or off, and
     /// GlowRenderClick (click 8) on only with step 3 active. Off, the frame is only converted out (Ms2Bloom.ConvertOnly) and
-    /// the glow target is not drawn. STILL-OPEN: the soft-particle shader constants it also sets (soft depth is not drawn).</summary>
+    /// the glow target is not drawn. The soft particles have their own switch (EffectInstance.SoftParticles).</summary>
     void SwitchPostProcess(bool hdrOn)
     {
         if (bloom != null) bloom.ConvertOnly = !hdrOn;
@@ -1281,7 +1347,7 @@ public partial class Field : Node3D, World.ITargetCamera, World.ILocalCameraFoll
         Color amb = ambientColor, sun = sunColor, sunAmb = sunAmbient, spec = sunSpecular;
         if (dayNightOn)
         {
-            SetFxLight(Rgb(amb, ambient), Rgb(sun, sunDim), Rgb(sunAmb, sunDim));
+            SetFxLight(Rgb(amb, ambient), Rgb(sun, sunDim), Rgb(sunAmb, sunDim), Rgb(spec, sunDim));
             DayNightColours(ref amb, ref sun, ref sunAmb, ref spec);
             if (environment != null) environment.AmbientLightColor = amb;
             dayNightShownAmbient = amb; dayNightShownSun = sun;

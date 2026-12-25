@@ -26,7 +26,7 @@ public sealed record StoreButton(string Name, string Callback, string Label, dou
 /// scrolled, and what a click asks of <see cref="StoreDialogController"/>. It knows nothing of drawing: a canvas takes what
 /// changed (<see cref="TakeDirty"/>, <see cref="TakeSlots"/>).
 /// </summary>
-public sealed class StoreWindow : IStoreWindow, IDrawnWindow
+public sealed partial class StoreWindow : IStoreWindow, IDrawnWindow
 {
     public const double Width = 436, BarHeight = 55;
     public const int Columns = 6, MostRows = 6, MostShown = Columns * MostRows;

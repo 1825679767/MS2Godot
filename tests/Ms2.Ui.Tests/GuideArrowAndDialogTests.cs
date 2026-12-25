@@ -68,7 +68,6 @@ public class GuideArrowAndDialogTests
         public void SystemNotice(string text) { }
         public void UpdateBoxError(int commonId) { }
         public void ShowTextBox(string text) { }
-        public void StillOpen(string what) { }
         public void OpenDungeonRoomDialog(int portalId) { }
         public void OpenDungeonRoomDialogWithMode(int portalId, int mode) { }
         public void OpenDungeonRoomDialogRoom(int portalId) { }

@@ -11,7 +11,7 @@ namespace Ms2.Ui.Hud;
 /// question the stage becomes dark.
 /// The answers reach <see cref="MessageBoxController"/> as the movie's callbacks do.
 /// </summary>
-public sealed class MessageBoxWindowHost : NativeWindowHost
+public sealed partial class MessageBoxWindowHost : NativeWindowHost
 {
     /// <summary>
     /// The controller of the drawn boxes' own stage. The movie's controller drives the movie's; this one only brings the callbacks of

@@ -146,7 +146,8 @@ public sealed record GameEntry(ServerEnter Enter, SyncNumber Sync, RequestFieldE
     /// and RequestFieldEnter themselves. The client is in its game state from that MoveResult on (CNetworkService::OnMoveResult,
     /// networkservice.cpp:899-902, state 0x620000c after a LoginToGame) and handles each of them on arrival (DispatchPacket's
     /// managers, CSceneStateGame's handlers), so none is dropped: the server loads the adventure level, the item, quest,
-    /// trophy, title, key table and other states there (GameSession.EnterServer).
+    /// trophy, title, key table and other states there (GameSession.EnterServer). A message box notice
+    /// (<see cref="NoticeMessage.IsEntryBox"/>) from before that MoveResult is among them too.
     /// </summary>
     public IReadOnlyList<Ms2.Net.Wire.RawPacket> Early { get; init; } = Array.Empty<Ms2.Net.Wire.RawPacket>();
     /// <summary>How many of <see cref="Early"/> came before ServerEnter (all of them when none came).</summary>
@@ -226,7 +227,9 @@ public sealed class GameClient {
     /// <summary>Connects to the game endpoint (the packet's address, <paramref name="host"/> only when it carries 0.0.0.0: <see cref="HostOf"/>), answers RequestKey and reads up to RequestFieldEnter.
     /// The key is account id, then the token as the two i32 the client writes (WriteLoginEnter, classobject.cpp:260-266: token1 is the low half), the same 8 bytes as a little-endian u64.
     /// The connect waits <paramref name="connectWaitMs"/>: CSceneStateMulti starts the same 10 s timer before its ConnectTo
-    /// (vfunc_4 @0x14174e980, scenestatemulti.cpp:496-505); one not made by then throws a SocketException (TimedOut).</summary>
+    /// (vfunc_4 @0x14174e980, scenestatemulti.cpp:496-505); one not made by then throws a SocketException (TimedOut).
+    /// A notice that ends the entry, or an entry that fails after a message box notice, throws <see cref="EntryNoticeException"/>
+    /// with the server's text; with no notice the failure is as it was.</summary>
     public static Task<(GameEntry entry, TcpTransport game)> EnterAsync(LoginToGame go, long accountId, byte[] machineId, string host = null, int timeoutMs = 20000, CancellationToken ct = default, bool requestGlobalFactor = false, int connectWaitMs = MoveConnectWaitMs, long? banWordVersion = null) {
         if (!go.Ok) throw new InvalidOperationException("LoginToGame error " + go.Error + " " + go.Message);
         return EnterAsync(HostOf(go.Address, host), go.Port, go.Token, accountId, machineId, timeoutMs, ct, requestGlobalFactor, connectWaitMs, banWordVersion);
@@ -251,6 +254,7 @@ public sealed class GameClient {
 
     static async Task<(GameEntry entry, TcpTransport game)> EnterAsync(string address, ushort port, ulong token, long accountId, byte[] machineId, int timeoutMs, CancellationToken ct, bool requestGlobalFactor, int connectWaitMs, long? banWordVersion) {
         var game = new TcpTransport();
+        NoticeMessage said = null;   // the last message box notice: the reason to show when the entry fails
         try {
             using (var wait = CancellationTokenSource.CreateLinkedTokenSource(ct)) {
                 wait.CancelAfter(connectWaitMs);
@@ -274,6 +278,12 @@ public sealed class GameClient {
                         keyed = true;
                         break;
                     }
+                    case Inbound.Notice:
+                        if (Read(p, NoticeMessage.Read) is not { } notice) break;
+                        if (notice.EndsEntry(keyed)) throw new EntryNoticeException(notice, game.Profile.IsGms2);
+                        if (notice.IsEntryBox) said = notice;
+                        if (keyed || notice.IsEntryBox) early.Add(p);
+                        break;
                     case Inbound.ServerEnter:
                         if (Read(p, r => ServerEnter.Read(r, game.Profile)) is not { } se) break;
                         enter = se;
@@ -296,6 +306,10 @@ public sealed class GameClient {
                 }
                 else if (keyed) early.Add(p);
             }
+        } catch (Exception e) when (said != null && e is (IOException and not EntryNoticeException) or TimeoutException) {
+            bool gms2 = game.Profile.IsGms2;
+            game.Dispose();
+            throw new EntryNoticeException(said, gms2, e);
         } catch { game.Dispose(); throw; }
 
         // One packet's read on its own, as in the session (ClientSession.PacketFault): a packet that does not read is dropped and the
@@ -306,6 +320,17 @@ public sealed class GameClient {
         }
         string Dropped() => game.LastFault is { } fault ? ", a packet was dropped: " + fault : "";
     }
+}
+
+/// <summary>
+/// The server said why it does not let the client in, and the entry ended: <see cref="Notice"/> is its text for the player,
+/// <see cref="Gms2"/> tells whose string ids it uses. The inner exception, when there is one, is how the entry ended after a
+/// notice that does not end it itself.
+/// </summary>
+public sealed class EntryNoticeException(NoticeMessage notice, bool gms2, Exception inner = null)
+    : IOException($"the server ended the entry with a notice, kind {notice.Kind} flags 0x{notice.Flags:x}" + (inner == null ? "" : ": " + inner.Message), inner) {
+    public NoticeMessage Notice { get; } = notice;
+    public bool Gms2 { get; } = gms2;
 }
 
 /// <summary>The game server's MoveResult with an error after the key (OnMoveResult: the client shows GetFieldMoveErrorMessage's box).</summary>

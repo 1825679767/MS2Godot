@@ -106,6 +106,8 @@ public interface ITradeDialog
     void SetLatch(bool mine, bool on);
     /// <summary>FUN_141b297e0(result): a failed request's result.</summary>
     void RequestFailed(int result);
+    /// <summary>An item is about to be sent in; false while the same one is on its way already (our own windows).</summary>
+    bool AddBegins(long uid) => true;
 }
 
 /// <summary>
@@ -187,8 +189,13 @@ public sealed class TradeBook
     public void SendAnswer(long requester, bool accept) => Send(TradeRequest.Answer(requester, accept));
     /// <summary>SendTradeMode7: the dialog closed.</summary>
     public void SendClose() => Send(TradeRequest.Close());
-    /// <summary>SendTradeMode8: put an item in.</summary>
-    public void SendAddItem(long uid, int amount, int slot) => Send(TradeRequest.AddItem(uid, amount, slot));
+    /// <summary>SendTradeMode8: put an item in. A second click before the server's answer sends nothing: false.</summary>
+    public bool SendAddItem(long uid, int amount, int slot)
+    {
+        if (Dialog() is { } dlg && !dlg.AddBegins(uid)) return false;
+        Send(TradeRequest.AddItem(uid, amount, slot));
+        return true;
+    }
     /// <summary>SendTradeMode9: take an item out.</summary>
     public void SendRemoveItem(long uid, int slot) => Send(TradeRequest.RemoveItem(uid, slot));
     /// <summary>SendTradeMode11: lock.</summary>
@@ -203,6 +210,9 @@ public sealed class TradeBook
         Send(TradeRequest.SetMeso(meso));
         LastMesoSent = meso;
     }
+
+    /// <summary>The server refused the mesos sent last and keeps the ones before: those are the last it took.</summary>
+    public void MesoRefused(long before) => LastMesoSent = before;
 
     // ---- state ------------------------------------------------------------------------------------------------------
 
@@ -223,7 +233,11 @@ public sealed class TradeBook
         Partner = id;
         PartnerName = name ?? "";
         PartnerKey = key ?? "";
+        Number++;
     }
+
+    /// <summary>Goes up with each trade that starts: what was asked in one is not for the next.</summary>
+    public int Number { get; private set; }
 
     /// <summary>UIDialog::vfunc_73 of the trade dialog (uidialog.cpp:666, through CUIService::FUN_141adc7f0): the dialog may
     /// open (not limited on the map, no tutorial in the way, its own vfunc_75); false shows its own notice.</summary>

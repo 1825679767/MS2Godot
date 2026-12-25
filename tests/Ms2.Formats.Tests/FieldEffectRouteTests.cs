@@ -90,16 +90,16 @@ public class FieldEffectRouteTests
         Assert.That(e.PlaysAsEffect(archive, md), Is.False);
     }
 
-    /// <summary>The path tracer's lamps leave out a model the effect runtime plays (NightLamps.LightsTracer): the aurora
+    /// <summary>The night lamps leave out a model the effect runtime plays (NightLamps.IsCandidate): the aurora
     /// (Eff_co_Aurora_A01, an EffectMesh map-archive model) gave the tracer an emitter of e 288.9 over 32 m, by day too. A
     /// skinned EffectMesh map model, drawn as a prop, and a plain map model stay candidates.</summary>
     [Test]
-    public void TracerLampsLeaveOutModelsTheEffectRuntimePlays()
+    public void NightLampsLeaveOutModelsTheEffectRuntimePlays()
     {
         var fx = Entity("EffectMesh");
-        Assert.That(NightLamps.LightsTracer(fx, "Resource/Model/Map", Model(false)), Is.False);        // the aurora
-        Assert.That(NightLamps.LightsTracer(fx, FieldEntity.EffectArchive, Model(false)), Is.False);
-        Assert.That(NightLamps.LightsTracer(fx, "Resource/Model/Map", Model(true)), Is.True);          // drawn as a prop
-        Assert.That(NightLamps.LightsTracer(Entity("Mesh"), "Resource/Model/Map", Model(false)), Is.True);
+        Assert.That(NightLamps.IsCandidate(fx, "Resource/Model/Map", Model(false)), Is.False);        // the aurora
+        Assert.That(NightLamps.IsCandidate(fx, FieldEntity.EffectArchive, Model(false)), Is.False);
+        Assert.That(NightLamps.IsCandidate(fx, "Resource/Model/Map", Model(true)), Is.True);          // drawn as a prop
+        Assert.That(NightLamps.IsCandidate(Entity("Mesh"), "Resource/Model/Map", Model(false)), Is.True);
     }
 }

@@ -84,6 +84,7 @@ public partial class LiveSession
         await frames(2);
     }
 
+#if MS2_LIVEDRIVE   // not in an Android export (docs/stack-frames.md)
     public static async Task CombatRun(GameFlow flow, Func<int, Task> frames, Func<Func<bool>, int, Task> until, string stepsOverride = null)
     {
         try { await CombatRunSteps(flow, frames, until, stepsOverride); }
@@ -8228,20 +8229,23 @@ public partial class LiveSession
                         hud.CloseMyInfoScripted(); await frames(30);
                         break;
                     }
-                    case "enhlapen":      // enhlapen:<shard>: the open quest and level set, the shard given, the bag cell right clicked on the equip page
+                    case "enhlapen":      // enhlapen:<shard|red>: the open quest and level set, the shard given, the bag cell right clicked on the equip page; red: the data's first with a skill above level 1, whose skill must then be at that level
                     {
-                        int shard = int.Parse(a[1]);
+                        var red = a[1] == "red" ? hud.RedLapenshardScripted() : default;
+                        int shard = a[1] == "red" ? red.Id : int.Parse(a[1]);
                         hud.SubmitChatLine("/player level 60"); await frames(60);
                         foreach (var q in new[] { 20002390, 20002391 })      // the command starts a quest the player lacks, a second call completes it
                             for (int k = 0; k < 2; k++) { hud.SubmitChatLine($"/quest {q} --state Completed"); await frames(60); }
                         long u = await Give(shard, "");
                         Check("lapenshard: the window opened", hud.OpenLapenshardScripted());
                         await frames(90);
+                        int bare = red.Id != 0 ? hud.OwnSkillLevelScripted(red.Skill) : 0;
                         GD.Print($"live: combat lapenshard equip {u}: {(hud.EquipLapenshardScripted(u) ? "right clicked" : "not in the bag list")}");
                         int Worn() { for (int s = 1; s <= Ms2.Ui.Hud.LapenshardEquipTabPage.Slots; s++) if (hud.WornLapenshardScripted(s) == shard) return s; return 0; }
                         await until(() => Worn() != 0, 60 * 5); await frames(60);
                         GD.Print($"live: combat lapenshard result: worn in slot {Worn()}, bag has it {live.Items.Get(u) != null}");
                         Check($"lapenshard: {shard} worn (slot {Worn()})", Worn() != 0);
+                        if (red.Id != 0) Check($"lapenshard: skill {red.Skill} level {bare} -> {hud.OwnSkillLevelScripted(red.Skill)}, the item's {red.Level}", hud.OwnSkillLevelScripted(red.Skill) == red.Level && bare != red.Level);
                         Shot("enh_lapen_on.png");
                         break;
                     }
@@ -10230,6 +10234,7 @@ public partial class LiveSession
             live.MesoChanged -= onMesoChanged;
         }
     }
+#endif
 
     /// <summary>The survskin step's category order: the tail, the glide on foot, then the mount (a glide pick while riding
     /// shows nothing new).</summary>

@@ -48,9 +48,40 @@ public partial class HudScene
         c.NoticeText += SystemNoticeText;
         c.Unloaded += () => { if (enchantSelectMovie?.Host.Controller == c) enchantSelectMovie = null; };   // the close released it
         enchantSelect = c;
-        enchantSelectMovie = new MovieDialog(assets, c, hudModel, ScreenMode.PixelSize(GetWindow()));
+        enchantSelectMovie = NewEnchantSelectView(c);
         GD.Print($"enchant select: load={enchantSelectMovie.Loaded} recommend={c.RecommendShown}");
         uiRoot.AddChild(enchantSelectMovie);
+    }
+
+    /// <summary>The choice for fingers where the enchant window is one too, else the movie.</summary>
+    MovieDialog NewEnchantSelectView(EnchantSelectDialogController c)
+    {
+        c.Native = null;
+        var set = PhoneEnchantSet();
+        var host = set == null ? null : new PhoneEnchantSelectHost(c, new PhoneEnchantSelectWindow(set.Kit()));
+        var m = new MovieDialog(assets, c, hudModel, ScreenMode.PixelSize(GetWindow()), native: host);
+        if (host != null)
+            m.View?.ShowNative(new Native.PhoneEnchantSelectCanvas(host, assets, set, m.View.ResolveImage, what =>
+            {
+                RefusePhoneEnchant(what);
+                if (enchantSelectMovie == m && IsInsideTree()) ReplaceEnchantSelect();
+            }));
+        return m;
+    }
+
+    /// <summary>The choice for fingers while it is open.</summary>
+    PhoneEnchantSelectWindow PhoneEnchantSelect =>
+        EnchantSelectOpen && IsInstanceValid(enchantSelectMovie) && enchantSelectMovie.View?.Native is Native.PhoneEnchantSelectCanvas c ? c.Window : null;
+
+    /// <summary>The open choice once more, drawn the way that is chosen now and for the screen as it is now.</summary>
+    void ReplaceEnchantSelect() => enchantSelectMovie = enchantSelectMovie.ReplacedBy(() => NewEnchantSelectView(enchantSelect));
+
+    void RelayoutPhoneEnchantSelect() { if (PhoneEnchantSelect != null) ReplaceEnchantSelect(); }
+
+    /// <summary>"Original windows" was switched: an open choice changes at once.</summary>
+    void ShowEnchantSelectAsChosen()
+    {
+        if (EnchantSelectOpen && IsInstanceValid(enchantSelectMovie) && (enchantSelect.Native != null) != (PhoneEnchantSet() != null)) ReplaceEnchantSelect();
     }
 
     // ---- the scripted live run's hooks ----------------------------------------------------------------------------------

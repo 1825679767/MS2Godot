@@ -1043,6 +1043,16 @@ public sealed class KeyTable : IKeyTable
         return Ms2.Quest.ClientFormat.Format(common("s_gamepad_key_icon") ?? "", layout, icon);
     }
 
+    /// <summary>The name of the exported picture <see cref="GetKeyName"/> draws for a pad button, null for a key that is none or is a combo.</summary>
+    public string PadGlyph(int key)
+    {
+        if (!IsGamepadKey(key) || !byId.TryGetValue(key, out var k) || k.Name is not { Length: > 0 } name || name.Contains(',')) return null;
+        var model = PadModelOf?.Invoke() ?? PadModel.None;
+        var (layout, icon) = PadPrompts.Glyph(PadPrompts.Resolve(PadStyle?.Invoke() ?? Ms2.Formats.Options.PadPromptStyle.Original, model),
+            PadKind?.Invoke() ?? PadKinds.None, name.ToLowerInvariant(), model);
+        return $"export_icon_key_{layout}_{icon}";
+    }
+
     /// <summary>CKeyTable::GetKeyDisplayName @0x14142d580 (client/ms2/keytable.cpp:1372-1391): short display label for
     /// modifier keys (LCtrl/RCtrl/LWindow/RWindow/LAlt/RAlt/LShift/RShift), falling back to <see cref="GetKeyName"/>.</summary>
     public string GetKeyDisplayName(int key) => key switch

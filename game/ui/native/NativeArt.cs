@@ -86,7 +86,8 @@ public sealed class NativeArt
         return list;
     }
 
-    /// <summary>In a symbol's path: the first part without a name that is a clip with frames of its own.</summary>
+    /// <summary>In a symbol's path: the first part without a name that is a clip with frames of its own. With a label behind it
+    /// ("*blue") the one that stands in the frame of that label.</summary>
     public const string Running = "*";
     /// <summary>In a symbol's path: the first part without a name that is a clip.</summary>
     public const string Unnamed = "~";
@@ -101,10 +102,17 @@ public sealed class NativeArt
         var (scope, id) = head.Value;
         for (int i = 1; i < parts.Length; i++)
         {
-            int least = parts[i] == Running ? 2 : parts[i] == Unnamed ? 1 : 0;
+            var clipOf = scope.Read(id);
+            int least = parts[i].StartsWith(Running, StringComparison.Ordinal) ? 2 : parts[i] == Unnamed ? 1 : 0, at = -1;
+            if (least == 2 && parts[i].Length > Running.Length)
+            {
+                int label = Array.FindIndex(clipOf?.Labels ?? [], l => l.Name == parts[i][Running.Length..]);
+                if (label < 0) return null;
+                at = clipOf.Labels[label].Frame;
+            }
             LayoutSymbol.Child child = null;
-            foreach (var c in scope.Read(id)?.Children ?? [])
-                if ((child == null || c.Order < child.Order)
+            foreach (var c in clipOf?.Children ?? [])
+                if ((at < 0 || c.First <= at && c.Last >= at) && (child == null || c.Order < child.Order)
                     && (least > 0 ? c.Name == null && c.Id >= 0 && scope.Read(c.Id) is { Kind: LayoutSymbol.Kinds.Sprite } clip && clip.Frames >= least : c.Name == parts[i])) child = c;
             if (child == null) return null;
             if (child.Id >= 0) id = child.Id;
@@ -128,12 +136,32 @@ public sealed class NativeArt
                 if (n.Class?.StartsWith(prefix, StringComparison.Ordinal) == true) yield return n.Class;
     }
 
+    /// <summary>The class of the movie's own that has the name with another number at its end. The number of a clip that was exported without
+    /// a class of its own ("Movie_fla.clip_34") is its place in the movie's library, so another version of the client can have "clip_35" for
+    /// the same clip. Null when there is none, or more than one.</summary>
+    (UiScope, int)? Renumbered(string movie, string cls)
+    {
+        int end = cls.LastIndexOf('_') + 1;
+        if (!cls.Contains("_fla.", StringComparison.Ordinal) || end == cls.Length || cls.AsSpan(end).IndexOfAnyExceptInRange('0', '9') >= 0) return null;
+        (UiScope, int)? only = null;
+        foreach (var sc in ScopesOf(movie))
+            foreach (var n in sc.Symbols.Named)
+            {
+                if (n.Class == null || n.Class.Length <= end || !n.Class.AsSpan().StartsWith(cls.AsSpan(0, end), StringComparison.Ordinal)
+                    || n.Class.AsSpan(end).IndexOfAnyExceptInRange('0', '9') >= 0) continue;
+                if (only != null) return null;
+                only = (sc, sc.Symbols.IdOf(n.Class));
+            }
+        return only;
+    }
+
     internal (UiScope, int)? FindClass(string movie, string cls)
     {
         if (cls == null) return null;
         foreach (var m in new[] { movie }.Concat(SharedMovies))
             foreach (var sc in ScopesOf(m))
                 if (sc.Symbols.IdOf(cls) is >= 0 and var id) return (sc, id);
+        if (Renumbered(movie, cls) is { } same) return same;
         // a movie's library holds only the classes its own frames place; an insignia mark is chosen by name
         if (cls.StartsWith("nametag_", StringComparison.Ordinal))
             foreach (var sc in ScopesOf("commonNameTag"))
