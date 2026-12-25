@@ -37,12 +37,14 @@ public class NativeWindowSoundTests
         typeof(INativeWindow).Assembly.GetTypes().Where(t => typeof(INativeWindow).IsAssignableFrom(t) && t is { IsAbstract: false, IsInterface: false }
             && t.Namespace != typeof(Phone.PhoneWindow).Namespace && !typeof(Phone.PhoneWindow).IsAssignableFrom(t) && !t.IsNested);
 
+    /// <summary>A window made for its data needs none of it to name its sounds.</summary>
+    internal static PressSounds SoundsOf(Type type) => ((INativeWindow)(type.GetConstructor(Type.EmptyTypes) != null ? Activator.CreateInstance(type)
+        : System.Runtime.CompilerServices.RuntimeHelpers.GetUninitializedObject(type))).Sounds;
+
     [Test]
     public void EveryPartOfANativeWindowHasASoundOrAReason([ValueSource(nameof(Windows))] Type type)
     {
-        // a window made for its data needs none of it to name its sounds
-        var window = type.GetConstructor(Type.EmptyTypes) != null ? Activator.CreateInstance(type) : System.Runtime.CompilerServices.RuntimeHelpers.GetUninitializedObject(type);
-        var sounds = ((INativeWindow)window).Sounds;
+        var sounds = SoundsOf(type);
         Assert.That(sounds, Is.Not.Null);
         Assert.That(sounds.Silent.Keys, Is.EquivalentTo(Silent.GetValueOrDefault(type.Name, Array.Empty<string>())),
             "a part a player can press is silent: give it its sound, or list it here when the movie's is silent too");
@@ -105,7 +107,7 @@ public class NativeWindowSoundRowTests
         var packs = TestData.Packs(d);
         var bank = new SoundLibrary(soundDir, Ms2.Formats.Pack.TablePath.Region(e => packs.Exists("Xml", e)) == "kr" ? 0 : 2);
         var table = SystemSoundTable.Parse(System.Text.Encoding.UTF8.GetString(packs.Read("Xml", "table/systemsound.xml")));
-        var names = NativeWindowSoundTests.Windows().Select(t => ((INativeWindow)Activator.CreateInstance(t)).Sounds)
+        var names = NativeWindowSoundTests.Windows().Select(NativeWindowSoundTests.SoundsOf)
             .Where(s => s != null).SelectMany(s => s.Names).Distinct().ToList();
         Assert.That(names, Does.Contain(UiSound.ButtonClick));
         var missing = from n in names from gender in new[] { 0, 1 }

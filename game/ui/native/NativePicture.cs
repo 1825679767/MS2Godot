@@ -450,7 +450,14 @@ public sealed partial class NativePictures
     /// <summary>The parts asked of a symbol that has children, where no picture made so far took one of them: a name the symbol does not
     /// have (for the scene test).</summary>
     internal IEnumerable<string> Unknown => cache.Where(p => p.Key.Part != null && Read(p.Key.Symbol) is { Children.Length: > 0 })
-        .GroupBy(p => (p.Key.Symbol, p.Key.Part, p.Key.Within)).Where(g => !g.Any(p => p.Value.Took)).Select(g => $"{g.Key.Symbol} {g.Key.Part} {g.Key.Within}".TrimEnd());
+        .GroupBy(p => (p.Key.Symbol, p.Key.Part, p.Key.Within)).Where(g => !g.Any(p => p.Value.Took)).Select(g => $"{g.Key.Symbol} {g.Key.Part} {g.Key.Within}".TrimEnd())
+        .Concat(stretched.Where(p => Read(p.Key) is { Children.Length: > 0 }).SelectMany(p => Fits(p.Value).GroupBy(s => s.Part).Where(g => !g.Any(s => s.Picture.Took)).Select(g => p.Key + " " + g.Key)));
+
+    // the pictures of one child alone
+    static IEnumerable<Stretched> Fits(Stretched last)
+    {
+        for (var s = last; s != null; s = s.Next) if (s.Frame >= 0) yield return s;
+    }
 
     /// <summary>The frames of a part's state: the label's, and the one its animation rests at.</summary>
     public sealed record StateSpan(int First, int End);

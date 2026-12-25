@@ -3,6 +3,7 @@ using System.Diagnostics;
 using System.Linq;
 using System.Threading.Tasks;
 using Godot;
+using Ms2.Avm2.Flash;
 using Ms2.Ui.Hud;
 using Ms2Godot.Ui;
 
@@ -50,6 +51,7 @@ public partial class OptionNativeDriver
     /// </summary>
     async Task Switching()
     {
+        Settings.OriginalInventory = false;     // a run before this one may have saved it
         await Open();
         if (await Reach("m_originalInventory") is not { } original) return;
         int page = PageNow;
@@ -61,6 +63,7 @@ public partial class OptionNativeDriver
         Check(!Native && View.Movie != null && Window == null && Host is { IsClosed: false }, "Apply brings the original window at once");
         Check(PageNow == page, $"the original window shows page {PageNow}, not {page}");
         await Shot("original");
+        await HoldOriginal("m_sliderUI");
         await Reopened("original");
         Host.ShowTab(page);
         await Frames(5);
@@ -96,6 +99,7 @@ public partial class OptionNativeDriver
         Input.ParseInputEvent(new InputEventMouseMotion { Position = to, GlobalPosition = to, ButtonMask = MouseButtonMask.Left });
         await Frames(3);
         Check(Window.Held == slider && slider.Value != before, "a held slider follows the mouse");
+        await Frames(30);
         await Shot("held");
         await Mouse(to, false);
         Check(Window.Held == null, "and is let go");
@@ -116,6 +120,46 @@ public partial class OptionNativeDriver
         Check(await Until(() => View.Movie == null, 200), "the dialog closes");
         foreach (bool movie in new[] { false, true, false, true }) await Cost(movie);
         Settings.OriginalInventory = false;
+    }
+
+    static AsDisplayObject Clip(AsDisplayObject of, string name)
+    {
+        if (of is not AsContainer c) return null;
+        for (int i = 0; i < c.numChildren; i++)
+        {
+            var k = c.getChildAt(i);
+            if (k == null || !k.visible) continue;
+            if (k.name == name || (k = Clip(k, name)) != null) return k;
+        }
+        return null;
+    }
+
+    /// <summary>A picture of the original's slider while it is held and drawn along, to lay beside the new window's.</summary>
+    async Task HoldOriginal(string name)
+    {
+        AsDisplayObject slider = null;
+        string seen = "";
+        foreach (int n in Numbers())
+        {
+            if (!Host.ShowTab(n)) continue;
+            seen += n + " ";
+            if (await Until(() => (slider = Clip(View.Movie?.Host.Entity as AsDisplayObject, name)) != null, 10)) break;
+        }
+        var thumb = Clip(slider, "thumb");
+        if (thumb == null) { Check(false, $"the original shows no {name} (pages {seen}, slider {slider?.name})"); return; }
+        Vector2 At(double along)
+        {
+            var (x, y) = thumb.LocalToGlobal(11 + along, 10);
+            return View.Movie.View.GetGlobalTransformWithCanvas() * new Vector2((float)x, (float)y);
+        }
+        Vector2 from = At(0), to = At(60);
+        await Mouse(from, true);
+        await Frames(10);
+        Input.ParseInputEvent(new InputEventMouseMotion { Position = to, GlobalPosition = to, ButtonMask = MouseButtonMask.Left });
+        await Frames(30);
+        GD.Print($"option native: the original's bubble while held: {(Clip(slider, "m_tooltip") != null ? "shows" : "hidden")}");
+        await Shot("original-held");
+        await Mouse(to, false);
     }
 
     int Views() => hud.FindChildren("*", "", true, false).OfType<MovieDialog>().Count(m => !m.IsQueuedForDeletion() && m.Host?.Controller is GameOptionController);
