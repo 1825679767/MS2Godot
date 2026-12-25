@@ -46,10 +46,10 @@ public static class SettingsWaits
     public static string Text(SettingsWait wait)
     {
         var lines = new List<string>();
-        if ((wait & SettingsWait.NextMap) != 0) lines.Add("Some display settings apply on the next map.");
-        if ((wait & SettingsWait.NextScene) != 0) lines.Add("The language changes at the next login or character select.");
-        if ((wait & SettingsWait.NextEntry) != 0) lines.Add("The keys apply when the character enters the game.");
-        if ((wait & SettingsWait.Restart) != 0) lines.Add("Restart the game to use all imported settings.");
+        if ((wait & SettingsWait.NextMap) != 0) lines.Add(OptionText.Text("Some display settings apply on the next map."));
+        if ((wait & SettingsWait.NextScene) != 0) lines.Add(OptionText.Text("The language changes at the next login or character select."));
+        if ((wait & SettingsWait.NextEntry) != 0) lines.Add(OptionText.Text("The keys apply when the character enters the game."));
+        if ((wait & SettingsWait.Restart) != 0) lines.Add(OptionText.Text("Restart the game to use all imported settings."));
         return string.Join("\n", lines);
     }
 }

@@ -100,18 +100,18 @@ public sealed partial class FirstRunScaleBanner : CanvasLayer
 
         textLabel = new Label
         {
-            Text = $"UI scale set to {suggestedPercent}% for your display (Options -> Interface).",
+            Text = GameOptions.ChineseUi ? $"界面已缩放至 {suggestedPercent}%，可在设置的界面选项中调整。" : $"UI scale set to {suggestedPercent}% for your display (Options -> Interface).",
         };
         textLabel.AddThemeFontSizeOverride("font_size", textFontSize);
         textLabel.AddThemeColorOverride("font_color", new Color(0.92f, 0.95f, 1.0f));
         row.AddChild(textLabel);
 
-        var keep = new Button { Text = "Keep" };
+        var keep = new Button { Text = GameOptions.UiText("Keep") };
         keep.AddThemeFontSizeOverride("font_size", btnFontSize);
         keep.Pressed += Dismiss;
         row.AddChild(keep);
 
-        var classic = new Button { Text = "Use 100%" };
+        var classic = new Button { Text = GameOptions.UiText("Use 100%") };
         classic.AddThemeFontSizeOverride("font_size", btnFontSize);
         classic.Pressed += UseClassic;
         row.AddChild(classic);

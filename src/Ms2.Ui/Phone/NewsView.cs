@@ -1,3 +1,4 @@
+using Ms2.Formats.Options;
 using Ms2.Ui.Launch;
 
 namespace Ms2.Ui.Phone;
@@ -21,7 +22,7 @@ public sealed class NewsView : SmallWindow
 
     public override int ReferenceWidth => 1700;
     public override int ReferenceHeight => TitleBar + Gap + Notes + Gap + Cell + Gap + Edge;
-    protected override string Title => korean ? KoreanHeading : Heading;
+    protected override string Title => korean ? KoreanHeading : OptionText.Text(Heading);
     protected override string FirstFocus => "ok";
     protected override int CellRows => 1;
     public override PhonePart Default => Find("ok");
@@ -44,7 +45,7 @@ public sealed class NewsView : SmallWindow
                 var mark = new PhonePart { Name = "mark " + n, Kind = PhoneKind.Text, Look = PhoneLook.None, Box = new PhoneRect(0, y + half - dot / 2, dot, dot) };
                 mark.Icons.Add(new PhoneIcon(PhoneIcon.Fill, mark.Box, PhoneKit.Gold));
                 List.Parts.Add(mark);
-                var lines = Kit.Wrap(new[] { new PhoneRun(korean ? note.Korean : note.English, PhoneKit.White) }, size, List.View.W - indent);
+                var lines = Kit.Wrap(new[] { new PhoneRun(korean ? note.Korean : OptionText.Chinese ? note.Chinese ?? note.English : note.English, PhoneKit.White) }, size, List.View.W - indent);
                 for (int i = 0; i < lines.Count; i++, y += pitch)
                     List.Parts.Add(Kit.Text($"note {n} {i}", lines[i][0].Text, size, PhoneKit.White, indent, y + half));
                 y += M.Gap / 2;
@@ -56,6 +57,6 @@ public sealed class NewsView : SmallWindow
         List.Sized();
         var foot = Below(panel, CellHeight);
         int wide = M.S(OkWidth);
-        Parts.Add(Kit.Button("ok", new PhoneRect(foot.X + (foot.W - wide) / 2, foot.Y, wide, foot.H), korean ? KoreanOk : Ok, Close, size: M.Text(LabelSize), look: PhoneLook.Yellow));
+        Parts.Add(Kit.Button("ok", new PhoneRect(foot.X + (foot.W - wide) / 2, foot.Y, wide, foot.H), korean ? KoreanOk : OptionText.Text(Ok), Close, size: M.Text(LabelSize), look: PhoneLook.Yellow));
     }
 }

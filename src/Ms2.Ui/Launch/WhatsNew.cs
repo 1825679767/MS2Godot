@@ -13,7 +13,10 @@ public static class WhatsNew
     public const string ActionKey = "whats_new";
     const string File = "whats-new.txt";
 
-    public readonly record struct Note(string English, string Korean);
+    public readonly record struct Note(string English, string Korean)
+    {
+        public string Chinese { get; init; }
+    }
 
     /// <summary>The notes of one version: its date, with a number behind it when the day had more than one.</summary>
     public sealed record Version(string Id, IReadOnlyList<Note> Notes)
@@ -77,6 +80,11 @@ public static class WhatsNew
                 continue;
             }
             if (english != null) throw new FormatException($"line {n}: the note before it has no Korean line");
+            if (line.StartsWith("zh: ", StringComparison.Ordinal) && notes is { Count: > 0 } && notes[^1].Chinese == null)
+            {
+                notes[^1] = notes[^1] with { Chinese = line[4..] };
+                continue;
+            }
             if (line.StartsWith("en: ", StringComparison.Ordinal) && notes != null) english = line[4..];
             else if (line[0] == '[' && line[^1] == ']' && IsId(line[1..^1])) versions.Add(new Version(line[1..^1], notes = new List<Note>()));
             else throw new FormatException($"line {n}: '{line}'");

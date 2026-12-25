@@ -87,7 +87,7 @@ public sealed partial class SettingsBackupDialog : CanvasLayer
 
         var title = new Label
         {
-            Text = mode == Mode.Export ? "Export Settings" : "Import Settings",
+            Text = mode == Mode.Export ? GameOptions.UiText("Export Settings") : GameOptions.UiText("Import Settings"),
         };
         title.AddThemeFontSizeOverride("font_size", 18);
         root.AddChild(title);
@@ -95,8 +95,8 @@ public sealed partial class SettingsBackupDialog : CanvasLayer
         var desc = new Label
         {
             Text = mode == Mode.Export
-                ? "Includes keybinds (keyboard and pad), UI layout (dialog positions, chat tabs), GameOption.xml and settings.cfg."
-                : "Restores settings, keybinds, and per-character UI layout. Current settings are backed up automatically first.",
+                ? GameOptions.UiText("Includes keybinds (keyboard and pad), UI layout (dialog positions, chat tabs), GameOption.xml and settings.cfg.")
+                : GameOptions.UiText("Restores settings, keybinds, and per-character UI layout. Current settings are backed up automatically first."),
             AutowrapMode = TextServer.AutowrapMode.WordSmart,
         };
         desc.AddThemeColorOverride("font_color", new Color(0.82f, 0.86f, 0.92f));
@@ -107,8 +107,8 @@ public sealed partial class SettingsBackupDialog : CanvasLayer
         fmtRow.AddThemeConstantOverride("separation", 10);
         fmtRow.AddChild(new Label { Text = "Format:", CustomMinimumSize = new Vector2(140, 0) });
         formatOption = new OptionButton { SizeFlagsHorizontal = Control.SizeFlags.ExpandFill };
-        formatOption.AddItem("Single .zip archive (recommended)", 0);
-        formatOption.AddItem("Folder", 1);
+        formatOption.AddItem(GameOptions.UiText("Single .zip archive (recommended)"), 0);
+        formatOption.AddItem(GameOptions.UiText("Folder"), 1);
         fmtRow.AddChild(formatOption);
         root.AddChild(fmtRow);
 
@@ -117,7 +117,7 @@ public sealed partial class SettingsBackupDialog : CanvasLayer
         charRow.AddThemeConstantOverride("separation", 10);
         charRow.AddChild(new Label
         {
-            Text = mode == Mode.Export ? "Character files:" : "Restore character to:",
+            Text = mode == Mode.Export ? GameOptions.UiText("Character files:") : GameOptions.UiText("Restore character to:"),
             CustomMinimumSize = new Vector2(140, 0),
         });
         characterOption = new OptionButton { SizeFlagsHorizontal = Control.SizeFlags.ExpandFill };
@@ -130,7 +130,7 @@ public sealed partial class SettingsBackupDialog : CanvasLayer
         {
             customCharacterEdit = new LineEdit
             {
-                PlaceholderText = "Target accountId/characterId (e.g. 1001/2002)",
+                PlaceholderText = GameOptions.UiText("Target accountId/characterId (e.g. 1001/2002)"),
                 Visible = false,
             };
             root.AddChild(customCharacterEdit);
@@ -148,12 +148,12 @@ public sealed partial class SettingsBackupDialog : CanvasLayer
         buttons.AddThemeConstantOverride("separation", 8);
         actionButton = new Button
         {
-            Text = mode == Mode.Export ? "Choose destination..." : "Choose archive...",
+            Text = mode == Mode.Export ? GameOptions.UiText("Choose destination...") : GameOptions.UiText("Choose archive..."),
         };
         actionButton.Pressed += OpenNativePicker;
         buttons.AddChild(actionButton);
 
-        var closeBtn = new Button { Text = "Close" };
+        var closeBtn = new Button { Text = GameOptions.UiText("Close") };
         closeBtn.Pressed += Leave;
         buttons.AddChild(closeBtn);
         root.AddChild(buttons);
@@ -164,10 +164,10 @@ public sealed partial class SettingsBackupDialog : CanvasLayer
         keepRow.AddThemeConstantOverride("separation", 8);
         keepLabel = new Label { SizeFlagsHorizontal = Control.SizeFlags.ExpandFill };
         keepRow.AddChild(keepLabel);
-        keepButton = new Button { Text = "Keep" };
+        keepButton = new Button { Text = GameOptions.UiText("Keep") };
         keepButton.Pressed += KeepDisplay;
         keepRow.AddChild(keepButton);
-        var revertButton = new Button { Text = "Revert" };
+        var revertButton = new Button { Text = GameOptions.UiText("Revert") };
         revertButton.Pressed += RevertDisplay;
         keepRow.AddChild(revertButton);
         root.AddChild(keepRow);
@@ -184,8 +184,9 @@ public sealed partial class SettingsBackupDialog : CanvasLayer
 
         confirmDialog = new ConfirmationDialog
         {
-            Title = "Confirm Settings Import",
-            OkButtonText = "Backup & Import",
+            Title = GameOptions.UiText("Confirm Settings Import"),
+            OkButtonText = GameOptions.UiText("Backup & Import"),
+            CancelButtonText = GameOptions.UiText("Cancel"),
         };
         confirmDialog.Confirmed += RunConfirmedImport;
         AddChild(confirmDialog);
@@ -201,27 +202,27 @@ public sealed partial class SettingsBackupDialog : CanvasLayer
         if (active is { } a)
         {
             charChoices.Add(a);
-            characterOption.AddItem($"Current character ({a.AccountId}/{a.CharacterId})");
+            characterOption.AddItem(GameOptions.ChineseUi ? $"当前角色（{a.AccountId}/{a.CharacterId}）" : $"Current character ({a.AccountId}/{a.CharacterId})");
         }
 
         foreach (var slot in discovered)
         {
             if (active is { } act && act.AccountId == slot.AccountId && act.CharacterId == slot.CharacterId) continue;
             charChoices.Add((slot.AccountId, slot.CharacterId));
-            characterOption.AddItem($"Character {slot.AccountId}/{slot.CharacterId} ({slot.FileCount} files)");
+            characterOption.AddItem(GameOptions.ChineseUi ? $"角色 {slot.AccountId}/{slot.CharacterId}（{slot.FileCount} 个文件）" : $"Character {slot.AccountId}/{slot.CharacterId} ({slot.FileCount} files)");
         }
 
         if (mode == Mode.Import)
         {
             charChoices.Add(null);
-            characterOption.AddItem("Keep archive's original character");
+            characterOption.AddItem(GameOptions.UiText("Keep archive's original character"));
             charChoices.Add(null);
-            characterOption.AddItem("Other character (enter accountId/characterId)...");
+            characterOption.AddItem(GameOptions.UiText("Other character (enter accountId/characterId)..."));
         }
         else
         {
             charChoices.Add(null);
-            characterOption.AddItem("None (global settings and keybinds only)");
+            characterOption.AddItem(GameOptions.UiText("None (global settings and keybinds only)"));
         }
 
         characterOption.Selected = 0;
@@ -249,7 +250,7 @@ public sealed partial class SettingsBackupDialog : CanvasLayer
                 || !ulong.TryParse(parts[0], NumberStyles.None, CultureInfo.InvariantCulture, out ulong a)
                 || !ulong.TryParse(parts[1], NumberStyles.None, CultureInfo.InvariantCulture, out ulong c))
             {
-                error = "Enter target character as accountId/characterId (numbers only).";
+                error = GameOptions.UiText("Enter target character as accountId/characterId (numbers only).");
                 return false;
             }
             accountId = a;
@@ -279,14 +280,14 @@ public sealed partial class SettingsBackupDialog : CanvasLayer
         {
             if (isZip)
             {
-                fileDialog.Title = "Export Settings Archive";
+                fileDialog.Title = GameOptions.UiText("Export Settings Archive");
                 fileDialog.FileMode = FileDialog.FileModeEnum.SaveFile;
-                fileDialog.AddFilter("*.zip ; MS2Godot Settings Archive");
+                fileDialog.AddFilter(GameOptions.ChineseUi ? "*.zip ; MS2Godot 设置压缩包" : "*.zip ; MS2Godot Settings Archive");
                 fileDialog.CurrentFile = "ms2godot-settings.zip";
             }
             else
             {
-                fileDialog.Title = "Export Settings to Folder";
+                fileDialog.Title = GameOptions.UiText("Export Settings to Folder");
                 fileDialog.FileMode = FileDialog.FileModeEnum.OpenDir;
             }
         }
@@ -294,13 +295,13 @@ public sealed partial class SettingsBackupDialog : CanvasLayer
         {
             if (isZip)
             {
-                fileDialog.Title = "Choose Settings Archive (.zip)";
+                fileDialog.Title = GameOptions.UiText("Choose Settings Archive (.zip)");
                 fileDialog.FileMode = FileDialog.FileModeEnum.OpenFile;
-                fileDialog.AddFilter("*.zip ; MS2Godot Settings Archive");
+                fileDialog.AddFilter(GameOptions.ChineseUi ? "*.zip ; MS2Godot 设置压缩包" : "*.zip ; MS2Godot Settings Archive");
             }
             else
             {
-                fileDialog.Title = "Choose Settings Backup Folder";
+                fileDialog.Title = GameOptions.UiText("Choose Settings Backup Folder");
                 fileDialog.FileMode = FileDialog.FileModeEnum.OpenDir;
             }
         }
@@ -323,12 +324,15 @@ public sealed partial class SettingsBackupDialog : CanvasLayer
                 string dest = formatOption.Selected == 0 && !path.EndsWith(".zip", StringComparison.OrdinalIgnoreCase)
                     ? path + ".zip" : path;
                 var res = SettingsBackupHost.ExportNow(dest, acct, chr);
-                SetStatus($"Exported {res.FileCount} items ({res.KeybindCount} keybinds, {res.CharacterFileCount} character files) to:\n{res.DestinationPath}"
+                SetStatus(GameOptions.ChineseUi
+                    ? $"已导出 {res.FileCount} 项，其中包括 {res.KeybindCount} 个按键设置和 {res.CharacterFileCount} 个角色文件。\n{res.DestinationPath}"
+                        + (res.Skipped.Count > 0 ? $"\n已跳过损坏的文件：{string.Join("、", res.Skipped)}" : "")
+                    : $"Exported {res.FileCount} items ({res.KeybindCount} keybinds, {res.CharacterFileCount} character files) to:\n{res.DestinationPath}"
                     + (res.Skipped.Count > 0 ? $"\nLeft out, damaged: {string.Join(", ", res.Skipped)}" : ""), res.Skipped.Count > 0);
             }
             catch (Exception ex)
             {
-                SetStatus("Export failed: " + ex.Message, isError: true);
+                SetStatus((GameOptions.ChineseUi ? "导出失败：" : "Export failed: ") + ex.Message, isError: true);
             }
             return;
         }
@@ -338,7 +342,7 @@ public sealed partial class SettingsBackupDialog : CanvasLayer
         if (!summary.Valid)
         {
             SetStatus(summary.ErrorKey is { } key ? new UiAssets(Ms2.Formats.Pack.PackSet.Shared(Settings.DataDir)).Str(key)
-                : "Cannot import: " + summary.Error, isError: true);
+                : (GameOptions.ChineseUi ? "无法导入：" : "Cannot import: ") + summary.Error, isError: true);
             return;
         }
 
@@ -347,13 +351,19 @@ public sealed partial class SettingsBackupDialog : CanvasLayer
         ulong? targetChr = chr ?? summary.SourceCharacterId;
         string targetText = targetAcct.HasValue && targetChr.HasValue
             ? $"{targetAcct.Value}/{targetChr.Value}"
-            : "none (global only)";
+            : GameOptions.UiText("none (global only)");
         string sourceText = summary.SourceAccountId.HasValue && summary.SourceCharacterId.HasValue
             ? $"{summary.SourceAccountId.Value}/{summary.SourceCharacterId.Value}"
-            : "global only";
+            : GameOptions.UiText("global only");
 
-        confirmDialog.DialogText =
-            $"Import settings from:\n{path}\n\n"
+        confirmDialog.DialogText = GameOptions.ChineseUi
+            ? $"从以下位置导入设置？\n{path}\n\n"
+                + $"• settings.cfg：{(summary.HasSettingsCfg ? "有" : "无")}\n"
+                + $"• GameOption.xml：{(summary.HasGameOptionXml ? "有" : "无")}\n"
+                + $"• 键盘和手柄按键设置：{summary.KeybindCount} 项\n"
+                + $"• 角色界面及聊天文件：{summary.CharacterFiles.Count} 个（{sourceText} → {targetText}）\n\n"
+                + "恢复前会将当前设置备份到 user://backups/。"
+            : $"Import settings from:\n{path}\n\n"
             + $"• settings.cfg: {(summary.HasSettingsCfg ? "yes" : "no")}\n"
             + $"• GameOption.xml: {(summary.HasGameOptionXml ? "yes" : "no")}\n"
             + $"• Keybinds (keyboard + pad): {summary.KeybindCount}\n"
@@ -375,15 +385,17 @@ public sealed partial class SettingsBackupDialog : CanvasLayer
             var res = SettingsBackupHost.ImportNow(pendingImportPath, acct, chr);
             string waits = Ms2.Formats.Options.SettingsWaits.Text(res.Waits);
             SetStatus(
-                $"Imported settings ({res.ImportedKeybinds.Count} keybinds, {res.RestoredCharacterFiles.Count} character files).\n"
-                + $"Backup saved to:\n{res.BackupPath}"
+                (GameOptions.ChineseUi
+                    ? $"设置已导入，共 {res.ImportedKeybinds.Count} 个按键设置、{res.RestoredCharacterFiles.Count} 个角色文件。\n备份位置：\n{res.BackupPath}"
+                    : $"Imported settings ({res.ImportedKeybinds.Count} keybinds, {res.RestoredCharacterFiles.Count} character files).\n"
+                + $"Backup saved to:\n{res.BackupPath}")
                 + (waits.Length > 0 ? "\n" + waits : ""),
                 isError: false);
             if (res.DisplayBefore is { } before) AskKeepDisplay(before);
         }
         catch (Exception ex)
         {
-            SetStatus("Import failed: " + ex.Message, isError: true);
+            SetStatus((GameOptions.ChineseUi ? "导入失败：" : "Import failed: ") + ex.Message, isError: true);
         }
     }
 
@@ -416,7 +428,7 @@ public sealed partial class SettingsBackupDialog : CanvasLayer
         int s = (int)Math.Ceiling(keepLeft);
         if (s == keepShown) return;   // the text only when the second changes
         keepShown = s;
-        keepLabel.Text = GraphicOptionPage.KeepDisplayQuestion + " Back in " + s.ToString(CultureInfo.InvariantCulture) + " s.";
+        keepLabel.Text = GameOptions.ChineseUi ? $"保留当前显示设置吗？{s} 秒后将还原。" : GraphicOptionPage.KeepDisplayQuestion + " Back in " + s.ToString(CultureInfo.InvariantCulture) + " s.";
     }
 
     /// <summary>The question's yes.</summary>
@@ -433,7 +445,7 @@ public sealed partial class SettingsBackupDialog : CanvasLayer
         revertTo = null;
         EndKeep();
         SettingsBackupHost.RevertDisplay(before);
-        SetStatus("Settings imported. The display was put back.", isError: false);
+        SetStatus(GameOptions.UiText("Settings imported. The display was put back."), isError: false);
     }
 
     void EndKeep()

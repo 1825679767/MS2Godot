@@ -111,14 +111,14 @@ public sealed partial class QuickSetup : CanvasLayer
 
     static Label Hint(string text)
     {
-        var l = new Label { Text = text, AutowrapMode = TextServer.AutowrapMode.WordSmart, Modulate = new Color(1, 1, 1, 0.75f) };
+        var l = new Label { Text = GameOptions.UiText(text), AutowrapMode = TextServer.AutowrapMode.WordSmart, Modulate = new Color(1, 1, 1, 0.75f) };
         return l;
     }
 
     // a game pad's A is not bound to ui_accept (the front end's pad layer does that for its own screens): confirm it here, as LanguagePick does
     static Button MakeButton(string name, string text, System.Action pressed)
     {
-        var b = new Button { Name = name, Text = text, CustomMinimumSize = new Vector2(96, 34) };
+        var b = new Button { Name = name, Text = GameOptions.UiText(text), CustomMinimumSize = new Vector2(96, 34) };
         b.Pressed += () => pressed();
         b.GuiInput += e =>
         {
@@ -132,9 +132,9 @@ public sealed partial class QuickSetup : CanvasLayer
     {
         var row = new HBoxContainer();
         row.AddThemeConstantOverride("separation", 10);
-        row.AddChild(new Label { Text = label, CustomMinimumSize = new Vector2(150, 0) });
+        row.AddChild(new Label { Text = GameOptions.UiText(label), CustomMinimumSize = new Vector2(150, 0) });
         var o = new OptionButton { Name = name, SizeFlagsHorizontal = Control.SizeFlags.ExpandFill, FitToLongestItem = false };
-        foreach (var it in items) o.AddItem(it);
+        foreach (var it in items) o.AddItem(GameOptions.UiText(it));
         o.GuiInput += e =>
         {
             int step = e.IsActionPressed(UiLeft) ? -1 : e.IsActionPressed(UiRight) ? 1
@@ -168,7 +168,7 @@ public sealed partial class QuickSetup : CanvasLayer
         var scales = new string[QuickSetupPlan.ScaleSteps.Length];
         for (int i = 0; i < scales.Length; i++)
             scales[i] = QuickSetupPlan.ScaleSteps[i].ToString(CultureInfo.InvariantCulture) + "%"
-                + (QuickSetupPlan.ScaleSteps[i] == GameOption.Interface.DefaultExperimentalScale ? " (Default)" : "");
+                + (QuickSetupPlan.ScaleSteps[i] == GameOption.Interface.DefaultExperimentalScale ? GameOptions.ChineseUi ? "（默认）" : " (Default)" : "");
         scaleOption = Choice(p, "Scale", "UI scale", scales);
         scaleOption.Select(QuickSetupPlan.NearestScaleStep(Settings.UiScale));
         p.AddChild(Hint("A larger UI scale helps on 1440p and 4K screens."));
@@ -204,7 +204,7 @@ public sealed partial class QuickSetup : CanvasLayer
         }
         textOption = Choice(p, "TextSize", "Text size", labels);
         textOption.Select(at);
-        preview = new Label { Name = "Preview", Text = "The quick brown fox jumps over the lazy dog.", AutowrapMode = TextServer.AutowrapMode.WordSmart };
+        preview = new Label { Name = "Preview", Text = GameOptions.UiText("The quick brown fox jumps over the lazy dog."), AutowrapMode = TextServer.AutowrapMode.WordSmart };
         p.AddChild(preview);
         textOption.ItemSelected += _ => ShowPreview();
         ShowPreview();
@@ -224,9 +224,9 @@ public sealed partial class QuickSetup : CanvasLayer
     {
         page = System.Math.Clamp(to, 0, pages.Length - 1);
         for (int i = 0; i < pages.Length; i++) pages[i].Visible = i == page;
-        title.Text = Titles[page] + "  (" + (page + 1).ToString(CultureInfo.InvariantCulture) + "/" + pages.Length.ToString(CultureInfo.InvariantCulture) + ")";
+        title.Text = GameOptions.UiText(Titles[page]) + "  (" + (page + 1).ToString(CultureInfo.InvariantCulture) + "/" + pages.Length.ToString(CultureInfo.InvariantCulture) + ")";
         back.Visible = page > 0;
-        next.Text = page == pages.Length - 1 ? "Done" : "Next";
+        next.Text = GameOptions.UiText(page == pages.Length - 1 ? "Done" : "Next");
         status.Text = "";
         // the first choice of the page takes the focus, so a pad or the keys work at once
         var first = page == 0 ? modeOption : page == 1 ? inputOption : textOption;
@@ -266,7 +266,7 @@ public sealed partial class QuickSetup : CanvasLayer
         if (!ScreenMode.Switch(mode, row))
         {
             (g.ScreenMode, g.ResolutionIndex, g.Width, g.Height) = before;
-            status.Text = "This display mode cannot be used here.";
+            status.Text = GameOptions.UiText("This display mode cannot be used here.");
             return;
         }
         GameOptions.Save();
@@ -294,7 +294,7 @@ public sealed partial class QuickSetup : CanvasLayer
         int s = (int)System.Math.Ceiling(keepLeft);
         if (s == keepShown) return;   // the text only when the second changes
         keepShown = s;
-        keepLabel.Text = "Keep this display? It goes back in " + s.ToString(CultureInfo.InvariantCulture) + " s.";
+        keepLabel.Text = GameOptions.ChineseUi ? $"保留当前显示设置吗？{s} 秒后将还原。" : "Keep this display? It goes back in " + s.ToString(CultureInfo.InvariantCulture) + " s.";
     }
 
     void KeepDisplay()
@@ -321,7 +321,7 @@ public sealed partial class QuickSetup : CanvasLayer
         int si = QuickSetupPlan.IndexOfSize(sizes, r.Width, r.Height, r.Row);
         if (si >= 0) sizeOption.Select(si);   // perf-ok: OptionButton.Select, not LINQ
         EndKeep();
-        status.Text = "The display was put back.";
+        status.Text = GameOptions.UiText("The display was put back.");
         modeOption.GrabFocus();
     }
 

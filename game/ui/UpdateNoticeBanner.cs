@@ -69,12 +69,12 @@ public sealed partial class UpdateNoticeBanner : CanvasLayer
         textLabel.AddThemeColorOverride("font_color", new Color(0.92f, 0.95f, 1.0f));
         row.AddChild(textLabel);
 
-        openButton = new Button { Text = "Open release" };
+        openButton = new Button { Text = GameOptions.UiText("Open release") };
         openButton.AddThemeFontSizeOverride("font_size", 13);
         openButton.Pressed += OnOpenPressed;
         row.AddChild(openButton);
 
-        var dismiss = new Button { Text = "Dismiss" };
+        var dismiss = new Button { Text = GameOptions.UiText("Dismiss") };
         dismiss.AddThemeFontSizeOverride("font_size", 13);
         dismiss.Pressed += OnDismissPressed;
         row.AddChild(dismiss);
@@ -106,7 +106,7 @@ public sealed partial class UpdateNoticeBanner : CanvasLayer
     {
         if (!IsInstanceValid(panel) || !IsInstanceValid(textLabel)) return;
         shown = notice;
-        textLabel.Text = $"Update available: {notice.Tag}";
+        textLabel.Text = GameOptions.ChineseUi ? $"发现新版本 {notice.Tag}" : $"Update available: {notice.Tag}";
         openButton.TooltipText = notice.Url;
         panel.Visible = true;
     }

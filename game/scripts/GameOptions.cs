@@ -374,6 +374,7 @@ public static class GameOptions
         SetPendingLanguage(-1);
         if (language == index) return true;
         language = index;
+        OptionTooltips.Folder = GameOptionLocale.StringDirectory(index);
         if (Settings.DataDir is { } data && PackSet.ResolveFile(data, "Xml.m2d") != null)
         {
             var packs = PackSet.Shared(data);
@@ -415,6 +416,13 @@ public static class GameOptions
     /// GameOptionLocale.StringDirectory). Every string table reads from it.</summary>
     public static string StringLanguage => GameOptionLocale.StringDirectory(Language);
 
+    // The data picker must not trigger a load with an invalid or missing Data directory.
+    internal static bool ChineseUi => IsLoaded ? StringLanguage == "cn" :
+        System.Globalization.CultureInfo.CurrentUICulture.TwoLetterISOLanguageName == "zh" ||
+        System.IO.File.Exists(System.IO.Path.Combine(System.AppContext.BaseDirectory, "Localization", "KR", "cn", "ms2godot.xml"));
+
+    internal static string UiText(string source) => OptionText.Localize(source, ChineseUi);
+
     // the language choice of the data in use (LanguageChoice): what it offers, what the pick starts on, whether it must ask
     static int[] offered = { 0 };
     static int preselected;
@@ -442,6 +450,7 @@ public static class GameOptions
         o.LanguageOption.VoiceIndex = voice;
         Voice = voice;
         language = index;
+        OptionTooltips.Folder = GameOptionLocale.StringDirectory(index);
         askLanguage = false;
         // no Save(): the setup screen runs before the game's first-run display setup, which keys on "no options file yet"
         // (FromDefault); the pick file is what GameOptions.Load reads back, the options file gets the index at its first save
@@ -574,6 +583,7 @@ public static class GameOptions
         languageFromArgument = argument != null;
         Voice = voice;
         language = lang;
+        OptionTooltips.Folder = GameOptionLocale.StringDirectory(lang);
         region = regionIndex;
         FromDefault = fromDefault;
         GameOptions.doc = doc;

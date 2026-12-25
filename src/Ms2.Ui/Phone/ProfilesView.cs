@@ -40,7 +40,7 @@ public sealed class ProfilesView : SmallWindow
     public override int ReferenceWidth => 1700;
     public override int ReferenceHeight => TitleBar + Gap + GridHeight + 3 * Gap + 2 * Cell + NoteHeight + Gap + Edge;
     const int NoteHeight = 140;
-    protected override string Title => Heading;
+    protected override string Title => OptionText.Text(Heading);
     protected override int CellRows => Rows + 2;
     protected override int Spare => NoteHeight - 80;
     public override int FieldLength => SettingsProfiles.MaxNameLength;
@@ -65,7 +65,7 @@ public sealed class ProfilesView : SmallWindow
         var grid = Grid(Rows, cell);
         Parts.Add(new PhonePart { Name = "list", Kind = PhoneKind.Panel, Look = PhoneLook.Panel, Box = grid });
         if (profiles.Count == 0)
-            Parts.Add(Kit.Text("empty", Empty, M.Text(NoteSize), PhoneKit.Quiet, grid.X + grid.W / 2, grid.Y + grid.H / 2, PhoneAlign.Middle, grid.W - 2 * M.TextMargin));
+            Parts.Add(Kit.Text("empty", OptionText.Text(Empty), M.Text(NoteSize), PhoneKit.Quiet, grid.X + grid.W / 2, grid.Y + grid.H / 2, PhoneAlign.Middle, grid.W - 2 * M.TextMargin));
         int wide = (grid.W - (Columns + 1) * gap) / Columns;
         for (int i = 0; i < profiles.Count && i < SettingsProfiles.MaxProfiles; i++)
         {
@@ -76,7 +76,7 @@ public sealed class ProfilesView : SmallWindow
         PhoneRect row = Below(grid, cell), buttons = Below(row, cell);
         if (question is { } q) BuildQuestion(q, row, buttons); else BuildActions(row, buttons);
         var foot = Rest(buttons);
-        var (text, color) = Note.Length > 0 ? note : (Hint, PhoneKit.Quiet);
+        var (text, color) = Note.Length > 0 ? note : (OptionText.Text(Hint), PhoneKit.Quiet);
         if (text.Length == 0) return;
         var line = new PhonePart { Name = "note", Kind = PhoneKind.Text, Look = PhoneLook.None, Box = foot };
         Parts.Add(Kit.Face(line, text, M.Text(NoteSize), color));
@@ -92,7 +92,7 @@ public sealed class ProfilesView : SmallWindow
     {
         for (int i = 1; ; i++)
         {
-            string name = "Profile " + i.ToString(CultureInfo.InvariantCulture);
+            string name = (OptionText.Chinese ? "方案 " : "Profile ") + i.ToString(CultureInfo.InvariantCulture);
             if (!profiles.Exists(p => p.Name.Equals(name, StringComparison.OrdinalIgnoreCase))) return name;
         }
     }
@@ -108,7 +108,7 @@ public sealed class ProfilesView : SmallWindow
         int middle = box.Y + box.H / 2, size = M.Text(LabelSize), left = box.X + 2 * M.TextMargin, right = box.Right - 2 * M.TextMargin;
         if (p.Keys)
         {
-            var with = Kit.Text("", "with keys", M.Text(NoteSize), on ? PhoneKit.Ink : PhoneKit.Quiet, right, middle, PhoneAlign.Right, box.W * 0.4);
+            var with = Kit.Text("", OptionText.Text("with keys"), M.Text(NoteSize), on ? PhoneKit.Ink : PhoneKit.Quiet, right, middle, PhoneAlign.Right, box.W * 0.4);
             part.Texts.AddRange(with.Texts);
             right = with.Box.X - M.Gap;
         }
@@ -124,11 +124,11 @@ public sealed class ProfilesView : SmallWindow
         Field = new PhoneRect(row.X, row.Y, row.W - save - check - 2 * M.Gap, row.H);
         Parts.Add(new PhonePart { Name = "name", Kind = PhoneKind.Field, Look = PhoneLook.Field, Box = Field, Row = "name", Tap = () => WantsField?.Invoke() });
         Parts.Add(Tick(new PhoneRect(Field.Right + M.Gap, row.Y, check, row.H), size));
-        Parts.Add(Kit.Button("save", new PhoneRect(row.Right - save, row.Y, save, row.H), "Save", Save, size: size, row: "name"));
-        string why = Chosen == null ? NoChoice : null;
+        Parts.Add(Kit.Button("save", new PhoneRect(row.Right - save, row.Y, save, row.H), OptionText.Text("Save"), Save, size: size, row: "name"));
+        string why = Chosen == null ? OptionText.Text(NoChoice) : null;
         Kit.ButtonRow(Parts, "buttons", buttons, new PhoneKit.Cell[]
         {
-            new("load", "Load", Load, why, Look: PhoneLook.Yellow), new("remove", "Remove", AskRemove, why),
+            new("load", OptionText.Text("Load"), Load, why, Look: PhoneLook.Yellow), new("remove", OptionText.Text("Remove"), AskRemove, why),
         }, size);
     }
 
@@ -137,9 +137,9 @@ public sealed class ProfilesView : SmallWindow
         bool can = host.HasKeys;
         var p = new PhonePart
         {
-            Name = "keys", Kind = PhoneKind.Button, Look = PhoneLook.None, Box = box, Row = "name", Tap = () => { keys = !keys; Say(""); }, Why = can ? null : NoKeys,
+            Name = "keys", Kind = PhoneKind.Button, Look = PhoneLook.None, Box = box, Row = "name", Tap = () => { keys = !keys; Say(""); }, Why = can ? null : OptionText.Text(NoKeys),
         };
-        Kit.Face(p, "With keys", size, can ? PhoneKit.White : PhoneKit.OffInk, can && keys ? TickOn : TickOff, M.S(72));
+        Kit.Face(p, OptionText.Text("With keys"), size, can ? PhoneKit.White : PhoneKit.OffInk, can && keys ? TickOn : TickOff, M.S(72));
         return p;
     }
 
@@ -156,7 +156,7 @@ public sealed class ProfilesView : SmallWindow
     // ---- what the buttons do
 
     void Say(string text, uint color = PhoneKit.Good) { note = (text.Replace('\n', ' '), color); Mark(); }
-    protected override void Refused(string why) => Say(why, PhoneKit.Gold);
+    protected override void Refused(string why) => Say(OptionText.Text(why), PhoneKit.Gold);
 
     void Ask(string text, string yes, string no, Action onYes, Action onNo = null) { question = (text, yes, no, onYes, onNo); Say(""); }
 
@@ -176,42 +176,42 @@ public sealed class ProfilesView : SmallWindow
         if (Asking) return;
         string name = SettingsProfiles.CleanName(FieldText);
         if (host.Refusal(name) is { } why) { Refused(why); return; }
-        if (profiles.Find(p => p.Name.Equals(name, StringComparison.OrdinalIgnoreCase)) is { } old) Ask($"Replace \"{old.Name}\"?", "Replace", "Cancel", () => Store(name));
+        if (profiles.Find(p => p.Name.Equals(name, StringComparison.OrdinalIgnoreCase)) is { } old) Ask(OptionText.Chinese ? $"要替换“{old.Name}”吗？" : $"Replace \"{old.Name}\"?", OptionText.Text("Replace"), OptionText.Text("Cancel"), () => Store(name));
         else Store(name);
     }
 
-    void Store(string name) => Try("Not saved: ", () =>
+    void Store(string name) => Try(OptionText.Chinese ? "保存失败：" : "Not saved: ", () =>
     {
         host.Save(name, keys && host.HasKeys);
         profiles = host.List();
         chosen = FieldText = name;
-        Say("Saved.");
+        Say(OptionText.Text("Saved."));
     });
 
     void AskRemove()
     {
         if (Chosen is not { } p) return;
-        Ask($"Remove \"{p.Name}\"?", "Remove", "Cancel", () => Try("Not removed: ", () =>
+        Ask(OptionText.Chinese ? $"要删除“{p.Name}”吗？" : $"Remove \"{p.Name}\"?", OptionText.Text("Remove"), OptionText.Text("Cancel"), () => Try(OptionText.Chinese ? "删除失败：" : "Not removed: ", () =>
         {
             host.Remove(p.Name);
             profiles = host.List();
             chosen = null;
             FieldText = FreeName();
-            Say("Removed.");
+            Say(OptionText.Text("Removed."));
         }));
     }
 
     void Load()
     {
         if (Chosen is not { } p) return;
-        Try("Not loaded: ", () =>
+        Try(OptionText.Chinese ? "加载失败：" : "Not loaded: ", () =>
         {
             var (waits, display) = host.Load(p);
-            string loaded = string.IsNullOrEmpty(waits) ? "Loaded." : "Loaded. " + waits;
+            string loaded = OptionText.Text("Loaded.") + (string.IsNullOrEmpty(waits) ? "" : " " + waits);
             if (display)
             {
                 (keepLeft, keepShown) = (GraphicOptionPage.KeepDisplaySeconds, GraphicOptionPage.KeepDisplaySeconds);
-                Ask(KeepText, "Keep", "Revert", () => { host.EndDisplay(true); Say(loaded); }, () => { host.EndDisplay(false); Say(loaded + " " + PutBack); });
+                Ask(KeepText, OptionText.Text("Keep"), OptionText.Text("Revert"), () => { host.EndDisplay(true); Say(loaded); }, () => { host.EndDisplay(false); Say(loaded + " " + OptionText.Text(PutBack)); });
             }
             else Say(loaded);
         });
@@ -229,7 +229,7 @@ public sealed class ProfilesView : SmallWindow
 
     // ---- the display question's countdown
 
-    string KeepText => GraphicOptionPage.KeepDisplayQuestion + " Back in " + keepShown.ToString(CultureInfo.InvariantCulture) + " s.";
+    string KeepText => OptionText.Chinese ? $"保留当前显示设置吗？{keepShown} 秒后将还原。" : GraphicOptionPage.KeepDisplayQuestion + " Back in " + keepShown.ToString(CultureInfo.InvariantCulture) + " s.";
     public override bool Ticks => keepLeft > 0;
 
     public override void Tick(double seconds)

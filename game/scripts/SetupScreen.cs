@@ -88,28 +88,28 @@ public partial class SetupScreen : Control
         box.AddThemeConstantOverride("separation", 10);
         panel.AddChild(box);
 
-        box.AddChild(new Label { Text = "MS2Godot setup" });
-        box.AddChild(new Label { Text = "MS2Godot contains no game data. Point it at your own MapleStory 2 client.", AutowrapMode = TextServer.AutowrapMode.WordSmart });
+        box.AddChild(new Label { Text = GameOptions.UiText("MS2Godot setup") });
+        box.AddChild(new Label { Text = GameOptions.UiText("MS2Godot contains no game data. Point it at your own MapleStory 2 client."), AutowrapMode = TextServer.AutowrapMode.WordSmart });
 
         box.AddChild(new Label { Text = showNifRow
-            ? "1. The client's Data folder (the one holding Xml.m2d and Resource/Model):"
-            : "The client's Data folder (the one holding Xml.m2d and Resource/Model):" });
+            ? GameOptions.UiText("1. The client's Data folder (the one holding Xml.m2d and Resource/Model):")
+            : GameOptions.UiText("The client's Data folder (the one holding Xml.m2d and Resource/Model):") });
         var row1 = new HBoxContainer();
         dataLabel = new Label { SizeFlagsHorizontal = SizeFlags.ExpandFill, ClipText = true };
-        var b1 = new Button { Text = "Choose folder..." };
+        var b1 = new Button { Text = GameOptions.UiText("Choose folder...") };
         b1.Pressed += () => dirDialog.PopupCenteredRatio(0.7f);
         row1.AddChild(dataLabel); row1.AddChild(b1);
         box.AddChild(row1);
 
         if (showNifRow)
         {
-            box.AddChild(new Label { Text = "2. nif.xml (the NIF format description the model reader uses):" });
-            box.AddChild(new Label { Text = NifNotice, AutowrapMode = TextServer.AutowrapMode.WordSmart, Modulate = new Color(1, 1, 1, 0.75f) });
+            box.AddChild(new Label { Text = GameOptions.UiText("2. nif.xml (the NIF format description the model reader uses):") });
+            box.AddChild(new Label { Text = GameOptions.ChineseUi ? $"nif.xml 由 niftools 提供（https://github.com/niftools/nifxml）。下载将把版本 {NifXmlTag} 及其 LICENSE 文件保存到游戏用户目录，使用时请遵守对应许可。" : NifNotice, AutowrapMode = TextServer.AutowrapMode.WordSmart, Modulate = new Color(1, 1, 1, 0.75f) });
             var row2 = new HBoxContainer();
             nifLabel = new Label { SizeFlagsHorizontal = SizeFlags.ExpandFill, ClipText = true };
-            download = new Button { Text = "Download " + NifXmlTag };
+            download = new Button { Text = (GameOptions.ChineseUi ? "下载 " : "Download ") + NifXmlTag };
             download.Pressed += StartDownload;
-            var b2 = new Button { Text = "Choose local file..." };
+            var b2 = new Button { Text = GameOptions.UiText("Choose local file...") };
             b2.Pressed += () => fileDialog.PopupCenteredRatio(0.7f);
             row2.AddChild(nifLabel); row2.AddChild(download); row2.AddChild(b2);
             box.AddChild(row2);
@@ -117,7 +117,7 @@ public partial class SetupScreen : Control
 
         status = new Label { AutowrapMode = TextServer.AutowrapMode.WordSmart };
         box.AddChild(status);
-        start = new Button { Text = "Start", Disabled = true };
+        start = new Button { Text = GameOptions.UiText("Start"), Disabled = true };
         start.Pressed += OnStart;
         box.AddChild(start);
 
@@ -139,11 +139,11 @@ public partial class SetupScreen : Control
 
     void Refresh()
     {
-        var dp = Settings.DataProblem(dataDir);
-        var np = Settings.NifProblem(nifPath);
-        dataLabel.Text = string.IsNullOrEmpty(dataDir) ? "(not set)" : dataDir;
-        if (nifLabel != null) nifLabel.Text = string.IsNullOrEmpty(nifPath) ? "(not set)" : nifPath;
-        if (pending == null) status.Text = dp != null ? "Data folder: " + dp : np != null ? "nif.xml: " + np : "Ready.";
+        var dp = Ms2.Ui.Launch.GameFolder.Problem(dataDir) is { } key ? Ms2.Ui.Launch.LaunchText.Of(key, chinese: GameOptions.ChineseUi) : null;
+        var np = GameOptions.UiText(Settings.NifProblem(nifPath));
+        dataLabel.Text = string.IsNullOrEmpty(dataDir) ? GameOptions.UiText("(not set)") : dataDir;
+        if (nifLabel != null) nifLabel.Text = string.IsNullOrEmpty(nifPath) ? GameOptions.UiText("(not set)") : nifPath;
+        if (pending == null) status.Text = dp != null ? (GameOptions.ChineseUi ? "数据目录：" : "Data folder: ") + dp : np != null ? "nif.xml: " + np : GameOptions.UiText("Ready.");
         start.Disabled = dp != null || np != null;
         if (download != null) download.Disabled = pending != null;
     }
@@ -152,17 +152,17 @@ public partial class SetupScreen : Control
     {
         DirAccess.MakeDirRecursiveAbsolute(ProjectSettings.GlobalizePath("user://nifxml"));
         pending = "nif";
-        status.Text = "Downloading nif.xml...";
+        status.Text = GameOptions.UiText("Downloading nif.xml...");
         Refresh();
         var err = http.Request(NifXmlUrl);
-        if (err != Error.Ok) { pending = null; status.Text = "Download failed to start: " + err; Refresh(); }
+        if (err != Error.Ok) { pending = null; status.Text = (GameOptions.ChineseUi ? "无法开始下载：" : "Download failed to start: ") + err; Refresh(); }
     }
 
     void OnHttp(long result, long code, string[] headers, byte[] body)
     {
         if (result != (long)HttpRequest.Result.Success || code != 200)
         {
-            status.Text = $"Download failed (result {result}, HTTP {code}). Use \"Choose local file\" instead.";
+            status.Text = GameOptions.ChineseUi ? $"下载失败（错误 {result}，HTTP {code}），请改用“选择本地文件”。" : $"Download failed (result {result}, HTTP {code}). Use \"Choose local file\" instead.";
             pending = null; Refresh(); return;
         }
         if (pending == "nif")
@@ -184,7 +184,7 @@ public partial class SetupScreen : Control
         bool hadSettings = Godot.FileAccess.FileExists(Settings.UserConfig);
         bool hadGameOption = System.IO.File.Exists(GameOptions.FilePath);
         var err = Settings.Save(dataDir, showNifRow ? nifPath : null);
-        if (err != Error.Ok) { status.Text = "Could not save the settings: " + err; return; }
+        if (err != Error.Ok) { status.Text = (GameOptions.ChineseUi ? "无法保存设置：" : "Could not save the settings: ") + err; return; }
         if (!hadSettings)
         {
             Settings.SaveQuickSetupState(Ms2.Ui.QuickSetupPlan.StateAfterStart(hadSettings, Settings.QuickSetupState));
@@ -249,7 +249,7 @@ public partial class SetupScreen : Control
             backdrop = new StartupBackdrop(showProgress: true);
             AddChild(backdrop);
         }
-        backdrop.ShowProgress("Building the UI from your client's movies (first launch with this client)...", indeterminate: false);
+        backdrop.ShowProgress(GameOptions.UiText("Building the UI from your client's movies (first launch with this client)..."), indeterminate: false);
         shownPhase = null;
         Ms2.Formats.Pack.PackSet packs = null;
         DataCache.QuestConfig quests = null;
@@ -383,7 +383,7 @@ public partial class SetupScreen : Control
             if (!ReferenceEquals(phase, shownPhase))
             {
                 shownPhase = phase;
-                backdrop.SetPhase(phase + "...");
+                backdrop.SetPhase(GameOptions.UiText(phase) + (GameOptions.ChineseUi ? "…" : "..."));
             }
             return;
         }

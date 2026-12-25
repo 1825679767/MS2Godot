@@ -39,10 +39,10 @@ public static class LanguagePick
         var box = new VBoxContainer { CustomMinimumSize = new Vector2(420, 0) };
         box.AddThemeConstantOverride("separation", 10);
         panel.AddChild(box);
-        box.AddChild(new Label { Name = "Title", Text = "Language", HorizontalAlignment = HorizontalAlignment.Center });
+        box.AddChild(new Label { Name = "Title", Text = GameOptions.UiText("Language"), HorizontalAlignment = HorizontalAlignment.Center });
         box.AddChild(new Label
         {
-            Name = "Hint", Text = "Choose the language of the game. You can change it later in the options.",
+            Name = "Hint", Text = GameOptions.UiText("Choose the language of the game. You can change it later in the options."),
             AutowrapMode = TextServer.AutowrapMode.WordSmart, HorizontalAlignment = HorizontalAlignment.Center, Modulate = new Color(1, 1, 1, 0.75f),
         });
         var font = ReadableFont();

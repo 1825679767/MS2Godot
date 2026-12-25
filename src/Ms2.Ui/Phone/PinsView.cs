@@ -1,4 +1,5 @@
 using Ms2.Formats.Model;
+using Ms2.Formats.Options;
 using Ms2.Ui.Hud;
 
 namespace Ms2.Ui.Phone;
@@ -45,7 +46,7 @@ public sealed class PinsView : SmallWindow
 
     public override int ReferenceWidth => 1700;
     public override int ReferenceHeight => TitleBar + Gap + GridHeight + 3 * Gap + 2 * Cell + NoteHeight + Gap + Edge;
-    protected override string Title => Heading;
+    protected override string Title => OptionText.Text(Heading);
     protected override int CellRows => Rows + 2;
     protected override int Spare => NoteHeight - 80;
     public override int FieldLength => MapPins.MaxNameLength;
@@ -64,7 +65,7 @@ public sealed class PinsView : SmallWindow
         var grid = Grid(Rows, cell);
         Parts.Add(new PhonePart { Name = "list", Kind = PhoneKind.Panel, Look = PhoneLook.Panel, Box = grid });
         if (pins.Count == 0)
-            Parts.Add(Kit.Text("empty", host.Refusal ?? Empty, M.Text(NoteSize), PhoneKit.Quiet, grid.X + grid.W / 2, grid.Y + grid.H / 2, PhoneAlign.Middle, grid.W - 2 * M.TextMargin));
+            Parts.Add(Kit.Text("empty", OptionText.Text(host.Refusal ?? Empty), M.Text(NoteSize), PhoneKit.Quiet, grid.X + grid.W / 2, grid.Y + grid.H / 2, PhoneAlign.Middle, grid.W - 2 * M.TextMargin));
         int wide = (grid.W - (Columns + 1) * gap) / Columns;
         // one text size for all names: the longest name's
         int size = M.Text(LabelSize);
@@ -79,7 +80,7 @@ public sealed class PinsView : SmallWindow
         PhoneRect row = Below(grid, cell), buttons = Below(row, cell);
         if (Asking) BuildQuestion(row, buttons); else BuildActions(row, buttons);
         var foot = Rest(buttons);
-        var (text, color) = Note.Length > 0 ? note : (Asking || host.Refusal != null ? "" : host.HasMouse ? HintMouse : pins.Count > 0 && chosen == null ? HintTouch : HintPlace, PhoneKit.Quiet);
+        var (text, color) = Note.Length > 0 ? note : (OptionText.Text(Asking || host.Refusal != null ? "" : host.HasMouse ? HintMouse : pins.Count > 0 && chosen == null ? HintTouch : HintPlace), PhoneKit.Quiet);
         if (text.Length == 0) return;
         Parts.Add(Kit.Face(new PhonePart { Name = "note", Kind = PhoneKind.Text, Look = PhoneLook.None, Box = foot }, text, M.Text(NoteSize), color));
     }
@@ -104,29 +105,29 @@ public sealed class PinsView : SmallWindow
     void BuildActions(PhoneRect row, PhoneRect buttons)
     {
         int size = M.Text(LabelSize), rename = M.S(400);
-        string none = host.Refusal ?? (chosen == null ? NoChoice : null);
+        string none = OptionText.Text(host.Refusal ?? (chosen == null ? NoChoice : null));
         Field = new PhoneRect(row.X, row.Y, row.W - rename - M.Gap, row.H);
         Parts.Add(new PhonePart { Name = "name", Kind = PhoneKind.Field, Look = PhoneLook.Field, Box = Field, Row = "name", Tap = () => WantsField?.Invoke() });
-        Kit.ButtonRow(Parts, "name", new PhoneRect(row.Right - rename, row.Y, rename, row.H), new PhoneKit.Cell[] { new("rename", "Rename", Rename, none) }, size);
+        Kit.ButtonRow(Parts, "name", new PhoneRect(row.Right - rename, row.Y, rename, row.H), new PhoneKit.Cell[] { new("rename", OptionText.Text("Rename"), Rename, none) }, size);
         Kit.ButtonRow(Parts, "buttons", buttons, new PhoneKit.Cell[]
         {
-            new("add", "Pin my place", Add, host.Refusal, Look: PhoneLook.Yellow), new("remove", "Remove", () => { Asking = true; Say(""); }, none),
+            new("add", OptionText.Text("Pin my place"), Add, OptionText.Text(host.Refusal), Look: PhoneLook.Yellow), new("remove", OptionText.Text("Remove"), () => { Asking = true; Say(""); }, none),
         }, size);
     }
 
     void BuildQuestion(PhoneRect row, PhoneRect buttons)
     {
         var p = new PhonePart { Name = "question", Kind = PhoneKind.Text, Look = PhoneLook.None, Box = row };
-        Parts.Add(Kit.Face(p, $"Remove \"{chosen.Name}\"?", M.Text(LabelSize), PhoneKit.White));
+        Parts.Add(Kit.Face(p, OptionText.Chinese ? $"要删除“{chosen.Name}”吗？" : $"Remove \"{chosen.Name}\"?", M.Text(LabelSize), PhoneKit.White));
         Kit.ButtonRow(Parts, "buttons", buttons, new PhoneKit.Cell[]
         {
-            new("yes", "Remove", () => Answer(true), Look: PhoneLook.Yellow), new("no", "Cancel", () => Answer(false)),
+            new("yes", OptionText.Text("Remove"), () => Answer(true), Look: PhoneLook.Yellow), new("no", OptionText.Text("Cancel"), () => Answer(false)),
         }, M.Text(LabelSize));
     }
 
     // ---- what the buttons do
 
-    void Say(string text, uint color = PhoneKit.Good) { note = (text, color); Mark(); }
+    void Say(string text, uint color = PhoneKit.Good) { note = (OptionText.Text(text), color); Mark(); }
     protected override void Refused(string why) => Say(why, PhoneKit.Gold);
 
     void Answer(bool yes)
