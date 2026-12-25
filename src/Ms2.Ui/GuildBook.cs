@@ -858,8 +858,8 @@ public sealed class GuildBook
     public bool UseSkill(int id)
     {
         if (!InGuild) return false;
-        // the global client: the master (0x429), or in the older guilds whoever has the right to it (0x428)
-        if (PlayerName() is not { } me || !(OldLevels ? HasMemberPermission(me, 0x200) : IsMaster(me))) { Notice?.Invoke(Common(OldLevels ? 0x428 : Global ? 0x429 : 0x416), 1, true); return false; }
+        // in the global client's older guilds whoever has the right to it (no right: its 0x428, the text that is 0x415 here), else the master
+        if (PlayerName() is not { } me || !(OldLevels ? HasMemberPermission(me, 0x200) : IsMaster(me))) { Notice?.Invoke(Common(OldLevels ? 0x415 : 0x416), 1, true); return false; }
         int level = SkillLevel(id);
         if (SkillTable?.Get(id, level) is not { } s) return false;
         if (GuildLevel < s.RequireLevel) return NoticeKey("s_guild_err_not_enough_guild_level");

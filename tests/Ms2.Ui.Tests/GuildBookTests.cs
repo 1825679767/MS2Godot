@@ -577,7 +577,7 @@ public class GuildBookTests {
         Assert.That(b.SkillCostWithEventDiscount(2000, 1), Is.EqualTo(b.SkillCost(2000, 1) / 2), "the sale is for every skill");
         Assert.That(b.UpgradeSkill(2000), Is.True, "paid from the guild's fund");
         b.PlayerName = () => "bo";
-        Assert.That((b.UseSkill(1), notices.Last()), Is.EqualTo((false, "c429")));
+        Assert.That((b.UseSkill(1), notices.Last()), Is.EqualTo((false, "c416")));
     }
 
     /// <summary>The older guilds of the global client: whoever has the right uses the skills, for a price that grows with the members; the fund's
@@ -588,7 +588,7 @@ public class GuildBookTests {
         var b = SkillBook(sent, notices, 3, 9999, 0);
         (b.Global, b.OldLevels) = (true, true);
         b.PlayerName = () => "bo";
-        Assert.That((b.UseSkill(1), notices.Last()), Is.EqualTo((false, "c428")));
+        Assert.That((b.UseSkill(1), notices.Last()), Is.EqualTo((false, "c415")));
         b.Info.Grades[1] = new GuildGrade(1, "Member", 0x200);
         Assert.That(b.UseSkill(1), Is.True);
         Assert.That(sent.Single(), Is.EqualTo(new GuildSkillUseRequest(1)));
