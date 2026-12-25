@@ -165,7 +165,7 @@ public partial class Player : IHitBody, IPushBody
         if (key == null) { hit.Played(gameTime, -1, 0, false, 0); return; }
         // the same sequence asked again without restart plays on (Damg_C over itself): its end key stays where it was
         bool playsOn = !restart && key == CurrentAnim && Anim.IsPlaying();
-        PlaySequence(key, speed, restart);
+        PlaySequence(key, speed, restart, forced: restart);   // bForce (statehit.cpp:106, :171): no blend; Damg_C has none and blends
         if (playsOn) return;
         // the end key runs from the clip's start, after a blend's held start frame (PlaySequence's blendHold)
         var cycle = KeyCycle(key);

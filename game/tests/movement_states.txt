@@ -2604,6 +2604,63 @@ expect 168 -151.7 0 1
 expect 192 -210 0 1
 expect 216 -268.3 0 1
 expect 240 -303.3 0 1
+course push_in_jump@30 -300.0 0.0 1.0 30
+within 26
+speed 350 1 1 1
+land .05
+key 0.2 1.6 1 0 0
+key 0.3 0.35 0 0 1
+at 0.6 hit -1 0 300 0.4 1 0 0 0.1 0
+end 2.0
+expect 5 -300 0 1
+expect 10 -253.3 0 40.9
+expect 15 -195 0 174
+expect 20 -165.8 0 195.9
+expect 25 -165.8 0 106.7
+expect 30 -165.8 0 1
+expect 35 -148.3 0 1
+expect 40 -90 0 1
+expect 45 -31.7 0 1
+expect 50 3.3 0 1
+expect 55 3.3 0 1
+course push_in_jump@60 -300.0 0.0 1.0 60
+within 14
+speed 350 1 1 1
+land .05
+key 0.2 1.6 1 0 0
+key 0.3 0.35 0 0 1
+at 0.6 hit -1 0 300 0.4 1 0 0 0.1 0
+end 2.0
+expect 10 -300 0 1
+expect 20 -253.3 0 40.9
+expect 30 -195 0 174
+expect 40 -165.8 0 195.9
+expect 50 -165.8 0 106.7
+expect 60 -165.8 0 1
+expect 70 -148.3 0 1
+expect 80 -90 0 1
+expect 90 -31.7 0 1
+expect 100 3.3 0 1
+expect 110 3.3 0 1
+course push_in_jump@144 -300.0 0.0 1.0 144
+within 15
+speed 350 1 1 1
+land .05
+key 0.2 1.6 1 0 0
+key 0.3 0.35 0 0 1
+at 0.6 hit -1 0 300 0.4 1 0 0 0.1 0
+end 2.0
+expect 24 -300 0 1
+expect 48 -253.3 0 40.9
+expect 72 -195 0 174
+expect 96 -165.8 0 195.9
+expect 120 -165.8 0 106.7
+expect 144 -165.8 0 1
+expect 168 -148.3 0 1
+expect 192 -90 0 1
+expect 216 -31.7 0 1
+expect 240 3.3 0 1
+expect 264 3.3 0 1
 course lift_150@30 -300.0 0.0 1.0 30
 within 34
 speed 350 1 1 1

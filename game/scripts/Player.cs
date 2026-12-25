@@ -1034,7 +1034,10 @@ public partial class Player : CharacterBody3D
         if ((old == MoveState.Jump && s is not (MoveState.Fall or MoveState.Land)) || (old == MoveState.Fall && s != MoveState.Land))
             fallStartY = float.NaN;
         // StateJump::vfunc_5 (statejump.cpp:157: SendStateChange(1, 6)); the load's entry sends nothing (LoadEnter)
-        if (old == MoveState.Jump) { jumping = false; baseSpeed = jumpSavedSpeed; if (!loadEntry) StateChangeOut?.Invoke(1, 6, new Vector3(GlobalPosition.X, -GlobalPosition.Z, GlobalPosition.Y)); }
+        // It does not stop the jump (:148-160), and neither do StateHit::vfunc_4 (statehit.cpp:62-110; a lift that starts does), StateDead
+        // and StateIdle: a body hit, killed or put to idle in the air goes on along its jump's arc, straight up or down. Cut here,
+        // the fall would start with the time since the take-off and throw the body down
+        if (old == MoveState.Jump) { if (s is not (MoveState.Hit or MoveState.Idle or MoveState.Dead)) jumping = false; baseSpeed = jumpSavedSpeed; if (!loadEntry) StateChangeOut?.Invoke(1, 6, new Vector3(GlobalPosition.X, -GlobalPosition.Z, GlobalPosition.Y)); }
         if (old == MoveState.Ladder) { ladder = null; ClearHitReport(); }   // StateLadder::vfunc_5 clears the hit report
         if (old == MoveState.Rope) rope = null;
         if (old == MoveState.Dash && s != MoveState.Dash) DashExit();
@@ -1484,7 +1487,11 @@ public partial class Player : CharacterBody3D
             fallTimerRunning = false;
             if (lift.Falling) EndLift();                                            // :245-246, 269-270, 281-282
             // (the climb's moves leave the jump and the state to the climb states)
-            if (dt > 0 && jumping && jumpTime > dt) { jumping = false; Enter(MoveState.Land); }   // StateJump::vfunc_3: vfunc_59(4)
+            if (dt > 0 && jumping && jumpTime > dt)
+            {
+                jumping = false;
+                if (State == MoveState.Jump) Enter(MoveState.Land);                 // StateJump::vfunc_3: vfunc_59(4); a hit in the air stays the hit
+            }
         }
         else if (fallTimerRunning) airTime += dt;
     }
