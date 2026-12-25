@@ -1,3 +1,4 @@
+using System.Buffers.Binary;
 using Ms2.Formats.Nif;
 
 namespace Ms2.Formats.Model;
@@ -82,18 +83,11 @@ public static class BlendForms
         : BlendForm.Mix;
 }
 
-public sealed class ModelMesh
+public sealed partial class ModelMesh
 {
     public int Block = -1;                // the NiMesh block this came from
     public string Name;                   // unique in the model (NifFile.NodeName): the target of a controller or kf channel
     public string FileName;               // the mesh's name in the file (body cuts, replace and self-node lookups)
-    public float[] Positions;             // xyz per vertex, skin space (scene root) for skinned meshes
-    public float[] Normals;               // xyz per vertex, or null
-    public float[] Tangents, Binormals;   // xyz per vertex (normal-map tangent frame), or null
-    public float[] Uvs;                   // uv per vertex, or null
-    public int[] Joints;                  // 4 bone indices per vertex (into ModelData.Bones), skinned only
-    public float[] Weights;               // 4 weights per vertex, sum 1, skinned only
-    public int[] Indices;                 // triangle list, file winding; a line mesh (Lines): one pair per line
     /// <summary>A line list (NiPrimitiveType::PRIMITIVE_LINES): <see cref="Indices"/> holds two per line. Such a mesh is in
     /// <see cref="ModelData.Lines"/>, never in <see cref="ModelData.Meshes"/>, whose users all read triangles.</summary>
     public bool Lines;
@@ -101,7 +95,7 @@ public sealed class ModelMesh
     public Dictionary<int, Xform> SkinBinds;  // skinned only: bone index -> scene root -> bone at this skin's bind
     /// <summary>Skinned meshes: the bones its vertices are weighted to and its joints renumbered into them (<see cref="SkinJointMap"/>),
     /// made on first use from <see cref="Joints"/> and <see cref="Weights"/> (set once at load); null without them.</summary>
-    public SkinJointMap SkinJoints => skinJoints ??= SkinJointMap.Of(Joints, Weights);
+    public SkinJointMap SkinJoints => skinJoints ??= Geometry is { } g ? SkinJointMap.Of(g) : SkinJointMap.Of(Joints, Weights);
     SkinJointMap skinJoints;
     public int ParentBone = -1;           // rigid meshes: the NiNode they hang from (-1 = scene root)
     /// <summary>The block of the node the mesh hangs from in the file, skinned or not (a node's children, GetObjectByName then
@@ -185,9 +179,6 @@ public sealed class ModelMesh
     /// which its glow's mask is relative to (World.NightGlow.Param); 0 when not read.</summary>
     public float NightGlowTop;
     public bool SpecularOn;              // an NiSpecularProperty with its enable flag set
-    public float[] Colors;                // rgba 0..1 per vertex, or null
-    public float[] Uvs1;                  // second uv set (TEXCOORD1), or null
-    public float[] Uvs2, Uvs3;            // third and fourth uv sets (TEXCOORD2, TEXCOORD3), or null
     public int AlphaFlags = -1;           // NiAlphaProperty flags, -1 without one
     public int AlphaThreshold;            // NiAlphaProperty test threshold (0..255)
     public int VertexColorFlags = -1;     // NiVertexColorProperty flags, -1 without one (inherited from the scene root)
@@ -263,7 +254,7 @@ public sealed class ModelMesh
     {
         get
         {
-            if (Colors == null || VertexColorFlags < 0) return default;
+            if (!HasColors || VertexColorFlags < 0) return default;
             int src = (VertexColorFlags >> 4) & 3;
             bool ead = !LightingE;
             return src switch
@@ -296,13 +287,13 @@ public sealed class ModelMesh
         => baseAlpha * (vertexOpacity ? vertexAlpha : materialAlpha);
 
     /// <summary>Vertex colours replace the material's ambient and diffuse (NiVertexColorProperty source AMB_DIFF).</summary>
-    public bool VertexColorsAmbDiff => Colors != null && VertexColorFlags >= 0 && ((VertexColorFlags >> 4) & 3) == 2;
+    public bool VertexColorsAmbDiff => HasColors && VertexColorFlags >= 0 && ((VertexColorFlags >> 4) & 3) == 2;
     public Dictionary<string, string> Textures = new();   // base, normal, gloss, glow, dark, detail, decal0, shaderN
     public Dictionary<string, TexMap> Maps = new();       // the same keys: each map's uv set, clamp and filter modes and static transform
     /// <summary>A normal or parallax map with a tangent frame (the descriptor's NORMAL_NBT, NiStandardMaterialDescriptor.cpp:695-728):
     /// the client lights the mesh per pixel even without a shadow map (NiStandardMaterial.cpp:657-659, NORMALMAPCOUNT /
     /// PARALLAXMAPCOUNT turn PERVERTEXFORLIGHTS off); other field meshes light per vertex.</summary>
-    public bool PixelLit => Tangents != null && (Textures.ContainsKey("normal") || Textures.ContainsKey("parallax"));
+    public bool PixelLit => HasTangents && (Textures.ContainsKey("normal") || Textures.ContainsKey("parallax"));
     public string FlipSlot;               // texture slot an NiFlipController cycles (base, dark, ...), or null
     public string[] FlipFrames;           // its source file names, played evenly over FlipPeriod seconds, looping
     public float FlipPeriod;
@@ -807,6 +798,7 @@ public sealed class ModelData
     /// <summary>Takes the triangles (or lines) with a vertex marked in <paramref name="bad"/> out of the mesh; false when none is left.</summary>
     internal static bool DropFacesOf(ModelMesh mesh, bool[] bad)
     {
+        mesh.Own();
         int n = mesh.Lines ? 2 : 3, kept = 0;
         var ix = mesh.Indices;
         var keep = new List<int>(ix.Length);
@@ -849,16 +841,16 @@ public sealed class ModelData
         _ => throw new NotSupportedException($"component format 0x{code:x}"),
     };
 
-    static double ReadElem(byte[] d, int o, int code) => code switch
+    static double ReadElem(ReadOnlySpan<byte> d, int o, int code) => code switch
     {
         >= 0x01 and <= 0x04 => (sbyte)d[o],
         (>= 0x05 and <= 0x08) or (>= 0x0D and <= 0x10) => d[o],
-        >= 0x11 and <= 0x14 => BitConverter.ToInt16(d, o),
-        (>= 0x15 and <= 0x18) or (>= 0x1D and <= 0x20) => BitConverter.ToUInt16(d, o),
-        >= 0x21 and <= 0x24 => BitConverter.ToInt32(d, o),
-        >= 0x25 and <= 0x28 => BitConverter.ToUInt32(d, o),
-        >= 0x31 and <= 0x34 => (double)BitConverter.ToHalf(d, o),
-        >= 0x35 and <= 0x38 => BitConverter.ToSingle(d, o),
+        >= 0x11 and <= 0x14 => BinaryPrimitives.ReadInt16LittleEndian(d[o..]),
+        (>= 0x15 and <= 0x18) or (>= 0x1D and <= 0x20) => BinaryPrimitives.ReadUInt16LittleEndian(d[o..]),
+        >= 0x21 and <= 0x24 => BinaryPrimitives.ReadInt32LittleEndian(d[o..]),
+        >= 0x25 and <= 0x28 => BinaryPrimitives.ReadUInt32LittleEndian(d[o..]),
+        >= 0x31 and <= 0x34 => (double)BinaryPrimitives.ReadHalfLittleEndian(d[o..]),
+        >= 0x35 and <= 0x38 => BinaryPrimitives.ReadSingleLittleEndian(d[o..]),
         _ => throw new NotSupportedException($"component format 0x{code:x}"),
     };
 
@@ -870,7 +862,7 @@ public sealed class ModelData
         foreach (var r in B[mi].Structs("Datastreams"))
         {
             var ds = B[(int)r.Int("Stream")];
-            var data = ds.Struct("Data").Bytes("Data");
+            var data = ds.Struct("Data").ByteSpan("Data");
             var fmts = ds.Ints("Component Formats").Select(x => (uint)x).ToArray();
             var sems = r.Structs("Component Semantics");
             int rec = 0;
@@ -965,7 +957,7 @@ public sealed class ModelData
             if (names.Contains("INDEX") || names.Contains("BONE_PALETTE")) continue;
             var stream = nif.Blocks[(int)r.Int("Stream")];
             long record = stream.Ints("Component Formats").Sum(f => (long)ElemSize(Code((uint)f)) * ((f >> 16) & 0xff));   // as MeshStreams
-            if (record <= 0 || stream.Struct("Data").Bytes("Data").Length / record != vertexCount) continue;
+            if (record <= 0 || stream.Struct("Data").ByteSpan("Data").Length / record != vertexCount) continue;
             var map = r.Ints("Submesh To Region Map");
             var regions = stream.Structs("Regions");
             for (int sm = 0; sm < vertexRegions.Length; sm++)
@@ -1833,6 +1825,7 @@ public sealed class ModelData
                 && nif.NodeName((int)at) is { Length: > 0 } moving)
                 md.Controlled.Add(moving);
 
+        using var native = nif.Raw != null ? MeshReader?.Open(nif.Raw) : null;
         var masters = keepMasterParticles || onlyBlock >= 0 ? new HashSet<int>() : MasterParticleBlocks(nif);
         for (int i = onlyBlock >= 0 ? onlyBlock : 0; i < (onlyBlock >= 0 ? Math.Min(onlyBlock + 1, B.Count) : B.Count); i++)
         {
@@ -1850,58 +1843,85 @@ public sealed class ModelData
             long primitive = b.Int("Primitive Type");
             bool lines = primitive == 2;
             if (primitive != 0 && primitive != 1 && !lines) throw new NotSupportedException($"primitive type {primitive} (only triangle lists, strips and lines)");
-            var s = MeshStreams(nif, i);
             int si = -1;
+            bool morphs = false;
             foreach (var m in b.Ints("Modifiers"))
-                if (m >= 0 && B[(int)m].Type == "NiSkinningMeshModifier") { si = (int)m; break; }
-            bool skinned = si >= 0 && s.ContainsKey("BLENDINDICES");
+            {
+                if (m < 0) continue;
+                if (si < 0 && B[(int)m].Type == "NiSkinningMeshModifier") si = (int)m;
+                morphs |= B[(int)m].Type == "NiMorphMeshModifier";
+            }
+            // a morph's targets are read here only
+            MeshGeometry geometry = null;
+            Xform? skinToRoot = null;
+            bool noFace = false, sharedVertices = false;
+            HashSet<string> semantics = null;
+            if (native != null && !morphs)
+            {
+                semantics = Semantics(nif, i);
+                bool bound = si >= 0 && semantics.Contains("BLENDINDICES");
+                int[] joints = null;
+                if (bound)
+                {
+                    joints = Array.ConvertAll(B[si].Ints("Bones"), x => boneOf.TryGetValue((int)x, out int at) ? at : -1);
+                    if (SkinToRoot(md, boneOf, B[si]) is var to && !IsIdentity(to)) skinToRoot = to;
+                }
+                geometry = native.Read(i, bound, joints, skinToRoot, out noFace, out sharedVertices);
+            }
+            var s = geometry == null ? MeshStreams(nif, i) : null;
+            bool Has(string key) => s?.ContainsKey(key) ?? semantics.Contains(key);
+            bool skinned = si >= 0 && Has("BLENDINDICES");
             (double[] v, int n) Pick(params string[] keys)
             {
                 foreach (var k in keys) if (s.TryGetValue(k, out var x)) return x;
                 return (null, 0);
             }
-            string positionKey = skinned ? (s.ContainsKey("POSITION_BP") ? "POSITION_BP" : "POSITION") : (s.ContainsKey("POSITION") ? "POSITION" : "POSITION_BP");
-            var pos = Pick(positionKey);
-            var nrm = skinned ? Pick("NORMAL_BP", "NORMAL") : Pick("NORMAL", "NORMAL_BP");
-            int nv = pos.v.Length / 3;
+            string positionKey = skinned ? (Has("POSITION_BP") ? "POSITION_BP" : "POSITION") : (Has("POSITION") ? "POSITION" : "POSITION_BP");
+            var pos = geometry == null ? Pick(positionKey) : default;
+            var nrm = geometry != null ? default : skinned ? Pick("NORMAL_BP", "NORMAL") : Pick("NORMAL", "NORMAL_BP");
+            int nv = geometry?.Vertices ?? pos.v.Length / 3;
             var mesh = new ModelMesh
             {
                 Name = nif.NodeName(i), FileName = nif.Name(i), Block = i, Skinned = skinned,
                 NodeParent = parent.TryGetValue(i, out var np) ? np : -1,
-                Positions = pos.v.Select(x => (float)x).ToArray(),
                 Textures = TexturesOf(nif, i),
                 Maps = MapsOf(nif, i),
                 Bound = BoundOf(B[i]),
                 PositionReadable = PositionReadable(nif, i),
             };
             (mesh.NoShadow, mesh.NoFog, mesh.Shimmer, mesh.NoOutline) = SubtreeTags(nif, parent, root, i);
-            mesh.Normals = Unit(nrm.v, nv);
-            mesh.Tangents = Unit((skinned ? Pick("TANGENT_BP", "TANGENT") : Pick("TANGENT", "TANGENT_BP")).v, nv);
-            mesh.Binormals = Unit((skinned ? Pick("BINORMAL_BP", "BINORMAL") : Pick("BINORMAL", "BINORMAL_BP")).v, nv);
-            if (s.TryGetValue("TEXCOORD", out var uv)) mesh.Uvs = uv.v.Select(x => (float)x).ToArray();
-            if (s.TryGetValue("TEXCOORD1", out var uv1)) mesh.Uvs1 = uv1.v.Select(x => (float)x).ToArray();
-            if (s.TryGetValue("TEXCOORD2", out var uv2)) mesh.Uvs2 = uv2.v.Select(x => (float)x).ToArray();
-            if (s.TryGetValue("TEXCOORD3", out var uv3)) mesh.Uvs3 = uv3.v.Select(x => (float)x).ToArray();
-            if (s.TryGetValue("COLOR", out var col) && col.n >= 3)
+            if (geometry != null) mesh.Geometry = geometry;
+            else
             {
-                // byte colours come as 0..255; float colours as 0..1
-                double k = col.v.Length > 0 && col.v.Max() > 1.0 ? 1.0 / 255 : 1.0;
-                mesh.Colors = new float[nv * 4];
-                for (int c = 0; c < nv; c++)
-                    for (int j = 0; j < 4; j++)
-                        mesh.Colors[c * 4 + j] = j < col.n ? (float)(col.v[c * col.n + j] * k) : 1f;
+                mesh.Positions = pos.v.Select(x => (float)x).ToArray();
+                mesh.Normals = Unit(nrm.v, nv);
+                mesh.Tangents = Unit((skinned ? Pick("TANGENT_BP", "TANGENT") : Pick("TANGENT", "TANGENT_BP")).v, nv);
+                mesh.Binormals = Unit((skinned ? Pick("BINORMAL_BP", "BINORMAL") : Pick("BINORMAL", "BINORMAL_BP")).v, nv);
+                if (s.TryGetValue("TEXCOORD", out var uv)) mesh.Uvs = uv.v.Select(x => (float)x).ToArray();
+                if (s.TryGetValue("TEXCOORD1", out var uv1)) mesh.Uvs1 = uv1.v.Select(x => (float)x).ToArray();
+                if (s.TryGetValue("TEXCOORD2", out var uv2)) mesh.Uvs2 = uv2.v.Select(x => (float)x).ToArray();
+                if (s.TryGetValue("TEXCOORD3", out var uv3)) mesh.Uvs3 = uv3.v.Select(x => (float)x).ToArray();
+                if (s.TryGetValue("COLOR", out var col) && col.n >= 3)
+                {
+                    // byte colours come as 0..255; float colours as 0..1
+                    double k = col.v.Length > 0 && col.v.Max() > 1.0 ? 1.0 / 255 : 1.0;
+                    mesh.Colors = new float[nv * 4];
+                    for (int c = 0; c < nv; c++)
+                        for (int j = 0; j < 4; j++)
+                            mesh.Colors[c * 4 + j] = j < col.n ? (float)(col.v[c * col.n + j] * k) : 1f;
+                }
             }
             mesh.Flags = (int)b.IntOr("Flags", 0);
             ReadMaterial(nif, b, mesh);
             mesh.AlphaBoost = AlphaBoost(nif, i);
             ReadTextureControllers(nif, b, mesh, started);
-            ReadMorph(nif, b, s, skinned, mesh, started);
+            if (geometry == null) ReadMorph(nif, b, s, skinned, mesh, started);
             // the submeshes (skin partitions): each draws its own INDEX region over its own vertex region
             int submeshes = (int)b.IntOr("Num Submeshes", 1);
             var vertexRegions = SubmeshRegions(nif, i, positionKey, submeshes, nv);
             if (vertexRegions != null && OtherVertexRegions(nif, i, vertexRegions, nv) is { } other)
                 md.Warnings.Add($"{mesh.Name}: stream {other} has other submesh regions than {positionKey}");
-            mesh.Indices = SubmeshIndices(s["INDEX"].v, SubmeshRegions(nif, i, "INDEX", submeshes, s["INDEX"].v.Length), vertexRegions, primitive == 1);
+            if (geometry == null) mesh.Indices = SubmeshIndices(s["INDEX"].v, SubmeshRegions(nif, i, "INDEX", submeshes, s["INDEX"].v.Length), vertexRegions, primitive == 1);
             foreach (var p in b.Ints("Properties"))
             {
                 if (p < 0) continue;
@@ -1960,17 +1980,18 @@ public sealed class ModelData
                 }
                 if (bts.Length > 0 && boneOf.TryGetValue((int)skBones[0], out int b0))
                 {
-                    var toRoot = md.Bones[b0].World.Compose(XformOf(bts[0]));
-                    // a bone hidden by a zero scale in the file's pose (an effect creature before it flies in) has no
-                    // usable bind there: the skin's Skeleton Transform places the skin in the scene root instead (identity in
-                    // the select-pose effect nifs, so its direction is not checked)
-                    if (toRoot.S == 0) toRoot = XformOf(sk.Struct("Skeleton Transform"));
-                    if (!IsIdentity(toRoot)) { ToRootSpace(mesh, toRoot); mesh.PickToRoot = meshToRoot.Compose(toRoot.Inverse()); }
+                    var toRoot = SkinToRoot(md, boneOf, sk);
+                    if (!IsIdentity(toRoot)) { if (geometry == null) ToRootSpace(mesh, toRoot); mesh.PickToRoot = meshToRoot.Compose(toRoot.Inverse()); }
                     // each skin bone's bind (scene root -> bone) from its bone transform, the mesh now being in root space
                     var rootToSkin = toRoot.Inverse();
                     mesh.SkinBinds = new Dictionary<int, Xform>();
                     for (int p = 0; p < skBones.Length && p < bts.Length; p++)
                         if (boneOf.TryGetValue((int)skBones[p], out int bp)) mesh.SkinBinds.TryAdd(bp, XformOf(bts[p]).Compose(rootToSkin));
+                }
+                if (geometry != null)
+                {
+                    if (sharedVertices) md.Warnings.Add($"{mesh.Name}: submeshes share vertices under different bone palettes");
+                    goto skinRead;
                 }
                 var pal = s.TryGetValue("BONE_PALETTE", out var pp) ? pp.v.Select(x => (int)x).ToArray()
                                                                      : Enumerable.Range(0, skBones.Length).ToArray();
@@ -2015,6 +2036,7 @@ public sealed class ModelData
                     if (sum <= 0) { w[0] = 1; sum = 1; }
                     for (int j = 0; j < 4; j++) { mesh.Joints[k * 4 + j] = J[j]; mesh.Weights[k * 4 + j] = (float)(w[j] / sum); }
                 }
+                skinRead:;
             }
             else
             {
@@ -2034,10 +2056,37 @@ public sealed class ModelData
             }
             ReadEnvMap(nif, parent, root, i, md, boneOf, mesh);
             mesh.Lines = lines;
-            if (!DropInvalidVertices(mesh)) continue;
+            if (geometry != null ? noFace : !DropInvalidVertices(mesh)) continue;
             (lines ? md.Lines : md.Meshes).Add(mesh);
         }
         return md;
+    }
+
+    /// <summary>What reads the meshes' vertex, skin and index arrays in place of this class, or null (none). Set once at the start,
+    /// before a model is read. It gives the same values; a mesh it refuses, and one with a morph, is read here.</summary>
+    public static IMeshReader MeshReader;
+
+    /// <summary>The names of an NiMesh's data stream components, as <see cref="MeshStreams"/> keys them.</summary>
+    static HashSet<string> Semantics(NifFile nif, int mi)
+    {
+        var o = new HashSet<string>();
+        foreach (var r in nif.Blocks[mi].Structs("Datastreams"))
+            foreach (var c in r.Structs("Component Semantics"))
+                o.Add(c.Int("Index") is var at && at == 0 ? nif.StrField(c, "Name") : nif.StrField(c, "Name") + at);
+        return o;
+    }
+
+    /// <summary>What takes a skin's vertices to the scene root: its first bone's world transform times its bone transform.</summary>
+    static Xform SkinToRoot(ModelData md, Dictionary<int, int> boneOf, NifStruct sk)
+    {
+        var bts = sk.Structs("Bone Transforms");
+        var bones = sk.Ints("Bones");
+        if (bts.Length == 0 || bones.Length == 0 || !boneOf.TryGetValue((int)bones[0], out int b0)) return Xform.Identity;
+        var toRoot = md.Bones[b0].World.Compose(XformOf(bts[0]));
+        // a bone hidden by a zero scale in the file's pose (an effect creature before it flies in) has no
+        // usable bind there: the skin's Skeleton Transform places the skin in the scene root instead (identity in
+        // the select-pose effect nifs, so its direction is not checked)
+        return toRoot.S == 0 ? XformOf(sk.Struct("Skeleton Transform")) : toRoot;
     }
 
     /// <summary>The blocks of the file's NiPSMeshParticleSystem master particles: each master and everything under it. The

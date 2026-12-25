@@ -5,7 +5,7 @@ namespace Ms2.Formats.Nif;
 /// <summary>
 /// A decoded struct or block: field name -> value, in file order.
 /// Values: long (integer basics), float (float/hfloat), NifStruct, long[]/float[] (basic arrays),
-/// byte[] (binary arrays), object[] (arrays of structs or of rows).
+/// <see cref="RawBytes"/> (binary arrays), object[] (arrays of structs or of rows).
 /// </summary>
 public sealed class NifStruct : Dictionary<string, object>
 {
@@ -20,9 +20,21 @@ public sealed class NifStruct : Dictionary<string, object>
     public long[] Ints(string k) => this[k] as long[] ?? Array.Empty<long>();
     public float[] Floats(string k) => this[k] as float[] ?? Array.Empty<float>();
     public NifStruct[] Structs(string k) => this[k] is object[] a ? a.Cast<NifStruct>().ToArray() : Array.Empty<NifStruct>();
-    public byte[] Bytes(string k) => this[k] switch { byte[] b => b, long[] l => l.Select(x => (byte)x).ToArray(), _ => throw new InvalidCastException(k) };
+    public byte[] Bytes(string k) => this[k] switch { byte[] b => b, RawBytes r => r.Span.ToArray(), long[] l => l.Select(x => (byte)x).ToArray(), _ => throw new InvalidCastException(k) };
+    /// <summary><see cref="Bytes"/> without a copy where the value is still in the file's bytes.</summary>
+    public ReadOnlySpan<byte> ByteSpan(string k) => this[k] is RawBytes r ? r.Span : Bytes(k);
     public bool Has(string k) => ContainsKey(k);
     public long IntOr(string k, long def) => TryGetValue(k, out var v) && v is long l ? l : def;
+}
+
+/// <summary>A binary array where it lies in the file's bytes (which the file holds anyway, <see cref="NifFile.Raw"/>).</summary>
+public sealed class RawBytes
+{
+    readonly byte[] file;
+    readonly int start;
+    public int Length { get; }
+    public ReadOnlySpan<byte> Span => file.AsSpan(start, Length);
+    public RawBytes(byte[] file, int start, int length) { _ = file.AsSpan(start, length); this.file = file; this.start = start; Length = length; }
 }
 
 /// <summary>Reads nif.xml-described structs from a byte buffer (little endian).</summary>
@@ -94,7 +106,7 @@ public sealed class NifReader
         int cnt = n.Value;
         if (binary)
         {
-            var bytes = b.AsSpan(Pos, cnt).ToArray();
+            var bytes = new RawBytes(b, Pos, cnt);
             Pos += cnt;
             return bytes;
         }
@@ -143,6 +155,7 @@ public sealed class NifReader
     {
         long l => l, float f => f, null => 0,
         Array a => a.Length != 0 ? 1 : 0,
+        RawBytes r => r.Length != 0 ? 1 : 0,
         NifStruct s => s.Count != 0 ? 1 : 0,
         _ => 0,
     };
