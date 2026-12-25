@@ -67,6 +67,8 @@ these keys (the KMS data has the Limit Break rows, for example) keeps its own te
 | `$s_ms2godot_guide_tap_menu` | The arrow of a guide at the folded menu's icon, on a phone: tap the menu (the client's own says click) |
 | `$s_ms2godot_touch_main` | The menu after a finger was held on an item in a window: does what a double click does |
 | `$s_ms2godot_touch_other` | The same menu: does what the right mouse button does |
+| `$s_ms2godot_community_more` | Friends page for touch: the button that opens the chosen player's menu |
+| `$s_ms2godot_community_choose` | Friends page for touch: in the place of the player's buttons while nobody is chosen |
 | `$s_ms2godot_quest_track` | The button beside a quest in the quest journal for touch: track the quest |
 | `$s_ms2godot_quest_tracked` | The same button of a quest that is tracked |
 | `$s_ms2godot_quest_always_tracked` | Why that button cannot be pressed for a quest of a kind the tracker always shows |
