@@ -33,6 +33,13 @@ public sealed class TokenPocketController : UiController
         (0x10, Ui.Feature.MesoMarketToken, "$s_token_pocket_meso_market_token_tooltip"),
     };
 
+    /// <summary>The text that says which currency it is, "" for one the window has no row of.</summary>
+    public static string NameKey(int currency)
+    {
+        foreach (var row in Rows) if (row.Currency == currency) return row.Tooltip;
+        return "";
+    }
+
     readonly List<(int Currency, object Slot)> slots = new();
     int nextY;                                                    // m_178
     readonly HashSet<object> registered = new(ReferenceEqualityComparer.Instance);

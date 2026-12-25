@@ -131,7 +131,7 @@ public sealed class PhoneArt
     readonly Dictionary<string, NativePictures> movies = new();
     readonly Dictionary<string, Pixels> pages = new();
     readonly Dictionary<PhoneLook, Stretched> frames = new();
-    readonly Dictionary<string, Pixels> icons = new();
+    readonly Dictionary<string, Pixels> icons = new();       // by the name that a window gives; null = there is none
     readonly Dictionary<(string, int, int), Texture2D> drawn = new();
     /// <summary>The pictures inside the slots, as the bag's window draws them.</summary>
     public NativeWindowArt Slots { get; private set; }
@@ -155,9 +155,20 @@ public sealed class PhoneArt
         frames[PhoneLook.CardHead] = new Stretched { Line = m.S(3), LineColor = Rgb(0x4a525e), Ground = Rgb(0x343a43) };
         frames[PhoneLook.CardOn] = new Stretched { Line = m.S(3), LineColor = Rgb(PhoneKit.Gold), Ground = Rgb(0x4a3d12) };
         icons[PhoneIcon.Fill] = new Pixels(1, 1, new byte[] { 255, 255, 255, 255 });
-        foreach (var n in Names.Keys.Concat(names)) Master(n);
+        foreach (var n in Names.Keys.Concat(names).SelectMany(Whole)) Master(n);
         pages.Clear();
         movies.Clear();
+    }
+
+    readonly List<string> groups = new();
+
+    /// <summary>"movie#name*": every sprite of the movie that begins so, for a picture whose name the game's data gives.</summary>
+    IEnumerable<string> Whole(string name)
+    {
+        if (!name.EndsWith('*')) return new[] { name };
+        string all = name[..^1], movie = all[..(all.IndexOf('#') + 1)];
+        groups.Add(all);
+        return layouts.ClassesOf(movie[..^1], all[movie.Length..]).Distinct().Select(c => movie + c).ToList();
     }
 
     public PhoneMetrics Metrics => m;
@@ -189,6 +200,8 @@ public sealed class PhoneArt
 
     // ---- the client's sprites
 
+    static bool Signs(string symbol) => symbol.StartsWith("export_common_icon_", StringComparison.Ordinal) || symbol == "export_icon_guild_fund";
+
     /// <summary>A sprite of the client: "movie#symbol", "movie#symbol@frame" or "movie#symbol@state" (a button's state at rest), the symbol by its class, or a
     /// child of it as "class/child"
     /// (the classes are the same in every data set, the sprites' numbers are not).</summary>
@@ -199,6 +212,12 @@ public sealed class PhoneArt
         string when = end < 0 ? "" : name[(end + 1)..];
         bool state = when.Length > 0 && !char.IsAsciiDigit(when[0]);
         int frame = when.Length == 0 || state ? 0 : int.Parse(when, System.Globalization.CultureInfo.InvariantCulture);
+        if (Signs(symbol))
+        {
+            // one of the client's signs for its currencies is a picture by itself; a text can do without the sign
+            if (assets.ExportedImageRegion(movie, null, symbol) is not (var sheet, var place) || Page(sheet) is not { } whole) return null;
+            return whole.Crop((int)Math.Round(place.Position.X), (int)Math.Round(place.Position.Y), (int)Math.Round(place.Size.X), (int)Math.Round(place.Size.Y));
+        }
         if (!movies.TryGetValue(movie, out var pics)) movies[movie] = pics = new NativePictures(layouts, movie);
         NativePicture pic = null;
         pics.Prepare(p => pic = p.Get(symbol, state ? p.State(symbol, when).End : frame));
@@ -412,6 +431,8 @@ public sealed class PhoneArt
     {
         if (string.IsNullOrEmpty(name)) return null;
         if (icons.TryGetValue(name, out var p)) return p;
+        // all of a group are there already: the data names one that the movie has not
+        foreach (string g in groups) if (name.StartsWith(g, StringComparison.Ordinal)) return icons[name] = null;
         Late.Add(name);
         p = Master(name);
         pages.Clear();

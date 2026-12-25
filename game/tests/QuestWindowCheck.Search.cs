@@ -43,10 +43,10 @@ public partial class QuestWindowDriver
             Settings.TextSize = size;
             await OpenFresh(false);
             var canvas = Canvases(Movie).OfType<QuestCanvas>().Single();
-            async Task Look(string at, IEnumerable<Mark> marks)
+            async Task Look(string at, IEnumerable<DrawnMark> marks)
             {
                 await Away(); await Seconds(0.4);
-                foreach (string part in Cut(canvas).Where(p => p is "search" or "nothing" or "filterText")) Check(false, $"text {size} {at}: a text of {part} is cut");
+                foreach (string part in CutTexts.Of(canvas).Where(p => p is "search" or "nothing" or "filterText")) Check(false, $"text {size} {at}: a text of {part} is cut");
                 await Measure($"search-{size}-{at}", marks.Concat(FilterMarks()).ToList(), size == 100 && at != "empty");     // the magnifier has not three pixels of ground around it
             }
             int all = Win.RowCount;
@@ -82,7 +82,7 @@ public partial class QuestWindowDriver
     }
 
     /// <summary>The button is looked for on the field's plain ground: with the keys the field shines around it.</summary>
-    IEnumerable<Mark> SearchMarks(string text, bool plain)
+    IEnumerable<DrawnMark> SearchMarks(string text, bool plain)
     {
         double middle = QuestWindow.FilterY + QuestWindow.FilterSize / 2;
         yield return new(text, Unit(QuestWindow.SearchX + 6, QuestWindow.SearchY + 5, QuestWindow.SearchButtonX - QuestWindow.SearchX - 7, QuestWindow.SearchHeight - 10), MiddleY: middle);
@@ -90,7 +90,7 @@ public partial class QuestWindowDriver
             Middle: QuestWindow.SearchButtonX + QuestWindow.SearchButtonWidth / 2, MiddleY: middle, Text: false);
     }
 
-    IEnumerable<Mark> FilterMarks()
+    IEnumerable<DrawnMark> FilterMarks()
     {
         yield return new("filter text", Unit(QuestWindow.FilterTextX, QuestWindow.FilterY + 1, QuestWindow.FilterTextEnd - QuestWindow.FilterTextX, 20), MiddleY: QuestWindow.FilterY + QuestWindow.FilterSize / 2);
     }

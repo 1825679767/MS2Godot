@@ -53,6 +53,10 @@ public interface IShopWindow
     /// <summary>The panel's lower edge and the window's right edge, from the clip's origin.</summary>
     double Bottom { get; }
     double Right { get; }
+    /// <summary>The window is a phone's page over the whole stage.</summary>
+    bool CoversStage => false;
+    /// <summary>The Escape key: true when the window closed something of its own and stays open.</summary>
+    bool StepBack() => false;
 
     void Start(ShopStart start);
     /// <summary>Takes input or ignores it while an answer of the server is awaited.</summary>
