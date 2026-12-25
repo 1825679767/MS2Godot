@@ -524,7 +524,8 @@ public sealed class PhoneMeasure
         foreach (var (from, to) in new[] { (view.Y - m.Gap + air, view.Y - 1), (view.Bottom + 1, view.Bottom + m.Gap - air) })
             for (int y = from; y < to; y += air)
             {
-                var ground = At(view.X - m.Rim / 2, y);        // the frame of a wide area is wider
+                // the ground beside the list: near it, the frame of a wide area is wider; further out where a slot's own frame is there
+                var ground = At(view.X - (framed.Any(b => b.Has(view.X - m.Rim / 2, y)) ? m.Rim + 2 : m.Rim / 2), y);
                 for (int x = view.X; x < view.Right; x += 2)
                 {
                     if (Differ(At(x, y), ground) <= Far || framed.Any(b => b.Has(x, y)) || a.Parts.Any(p => p.Box.Has(x, y))) continue;
