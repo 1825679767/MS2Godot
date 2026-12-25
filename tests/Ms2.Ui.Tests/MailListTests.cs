@@ -133,6 +133,36 @@ public class MailListTests
         Assert.That(first, Is.Not.EqualTo(second.Replace("40", "12,345")), "each pay type has its own icon");
     }
 
+    /// <summary>A system mail's page says what a finger does while a finger was the last input. The mail itself keeps the
+    /// template's text: a reply quotes it and goes to the server, and the page follows the next input.</summary>
+    [Test]
+    [GameData]
+    public void AMailsPageIsWordedForAFingerAndTheMailIsNot()
+    {
+        const string text = "Double-click the box to open it.";
+        var m = M(101, 7, 5);
+        m.Content = "12";
+        var texts = MailTexts.Empty();
+        texts.Updated = id => id == 12 ? new MailTexts.SystemMail(12, "s", "t", text) : null;
+        var player = M(1, 8, 5);
+        player.Content = text;
+        try
+        {
+            Ms2.Formats.World.TouchWords.On = true;
+            var (_, c, _) = Load(Book(m, player));
+            texts.Resolve(m);       // the book's own texts have no such template
+            Assert.That(m.Content, Is.EqualTo(text), "the mail");
+            string Page(long id) => (string)c.MailInfoMembers(id).Single(x => x.Item1 == "content").Item2;
+            string page = Page(7);
+            Assert.That(page, Is.EqualTo(Ms2.Formats.World.TouchWords.Swapped(text)).And.Not.EqualTo(text));
+            Assert.That(m.Content, Is.EqualTo(text), "still the mail's own");
+            Assert.That(Page(8), Is.EqualTo(text), "a player's words are theirs");
+            Ms2.Formats.World.TouchWords.On = false;
+            Assert.That(Page(7), Is.EqualTo(text), "the mouse again");
+        }
+        finally { Ms2.Formats.World.TouchWords.On = false; }
+    }
+
     /// <summary>A phone draws the sign of each currency a letter can bring, and has it made before the window opens.</summary>
     [Test]
     [GameData]

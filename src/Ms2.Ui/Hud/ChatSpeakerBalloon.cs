@@ -30,6 +30,10 @@ public sealed class ChatSpeakerBalloon
     public Func<ChatBalloonController.Actor> LocalPlayer = () => null;
     /// <summary>WorldService::FUN_141bd1420: the first PC of that name (the own one included), null when none.</summary>
     public Func<string, ChatBalloonController.Actor> FindPc = _ => null;
+    /// <summary>A PC of that name is in the field and its body is still being read (ours; the client has every PC of the
+    /// field at hand): its line waits for the body (<see cref="ShowWaiting"/>).</summary>
+    public Func<string, bool> Awaited = _ => false;
+    readonly List<(string Name, string Text, int Type)> waiting = new();
     /// <summary>UITalkManager::GetTalking: a talk is up.</summary>
     public Func<bool> Talking = () => false;
     /// <summary>CGameOption::GetStatus.</summary>
@@ -66,7 +70,13 @@ public sealed class ChatSpeakerBalloon
         var me = LocalPlayer();
         if (me == null) return 0;
         var speaker = FindPc(name ?? "");
-        if (speaker == null) return 0;
+        if (speaker == null)
+        {
+            if (!Awaited(name ?? "")) return 0;
+            waiting.RemoveAll(w => w.Name == name);      // the balloon shows the speaker's last line only
+            waiting.Add((name ?? "", text, type));
+            return 1;
+        }
         if (speaker == me && Talking()) return 1;
         var status = Status();
         bool show = status != null && TypeShows(status, type);
@@ -78,6 +88,21 @@ public sealed class ChatSpeakerBalloon
         if (!show) return 0;
         if (speaker == me || distance < Distance) ShowChatBalloon(speaker, balloon);
         return 1;
+    }
+
+    /// <summary>Each frame: the lines of speakers who have their body now are shown, those of speakers who left are dropped.</summary>
+    public void ShowWaiting()
+    {
+        if (waiting.Count == 0) return;
+        LocalPlayer();      // reads the field's PCs again: a speaker dressed since the last read is found, not taken for gone
+        for (int i = 0; i < waiting.Count; i++)
+        {
+            var w = waiting[i];
+            bool here = FindPc(w.Name) != null;
+            if (!here && Awaited(w.Name)) continue;
+            waiting.RemoveAt(i--);
+            if (here) Show(w.Name, w.Text, w.Type);
+        }
     }
 
     /// <summary>PCBase::ShowChatBalloon: vfunc_94(0), the value words, then the PC balloon's text and start (vfunc_2).</summary>
