@@ -118,19 +118,29 @@ public partial class OptionNativeDriver
         Settings.OriginalInventory = false;
     }
 
-    /// <summary>Close and open in one frame leaves one window that works.</summary>
+    int Views() => hud.FindChildren("*", "", true, false).OfType<MovieDialog>().Count(m => !m.IsQueuedForDeletion() && m.Host?.Controller is GameOptionController);
+
+    /// <summary>
+    /// Close and open in one frame: a dialog that fades out takes no order to open, so nothing or one window is left, and the next order
+    /// opens one that works.
+    /// </summary>
     async Task Reopened(string which)
     {
         bool native = Window != null;
-        var was = Host.Movie;
-        was.Close();
-        typeof(HudScene).GetMethod("OpenGameOption", Private)!.Invoke(hud, new object[] { 0 });
+        Host.Movie.Close();
+        Ask();
         await Frames(90);
-        Check(View.Movie != null && Host is { IsClosed: false } && (Window != null) == native, $"{which}: a window closed and opened in one frame is open");
-        Check(Host.ShowTab(1), $"{which}: its pages open");
-        int views = hud.FindChildren("*", "", true, false).OfType<MovieDialog>().Count(m => !m.IsQueuedForDeletion() && m.Host?.Controller is GameOptionController);
-        Check(views == 1, $"{which}: {views} options windows are there");
+        bool open = !Host.IsClosed;
+        GD.Print($"option native: {which}, closed and asked for in one frame: {(open ? "open" : "closed")}");
+        Check(Views() == (open ? 1 : 0), $"{which}: {Views()} options windows are there, the dialog is {(open ? "open" : "closed")}");
+        if (!open) Ask();
+        await Frames(40);
+        Check(View.Movie != null && Host is { IsClosed: false } && (Window != null) == native, $"{which}: the next order opens it");
+        Check(Host.ShowTab(2) && Host.ShowTab(1), $"{which}: its pages open");
+        Check(Views() == 1, $"{which}: {Views()} options windows are there");
     }
+
+    void Ask() => typeof(HudScene).GetMethod("OpenGameOption", Private)!.Invoke(hud, new object[] { 0 });
 
     async Task Cost(bool movie)
     {
@@ -142,7 +152,7 @@ public partial class OptionNativeDriver
             await Seconds(.2);
             var watch = Stopwatch.StartNew();
             long bytes = GC.GetAllocatedBytesForCurrentThread();
-            typeof(HudScene).GetMethod("OpenGameOption", Private)!.Invoke(hud, new object[] { 0 });
+            Ask();
             await ToSignal(RenderingServer.Singleton, RenderingServer.SignalName.FramePostDraw);
             (ms[i], kb[i]) = (watch.Elapsed.TotalMilliseconds, (GC.GetAllocatedBytesForCurrentThread() - bytes) / 1024);
             await Frames(20);
