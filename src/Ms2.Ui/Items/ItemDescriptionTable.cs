@@ -108,13 +108,13 @@ public sealed class ItemDescriptionTable
                 string entry = $"string/{lang}/koritemdescription.xml";
                 if (!packs.Exists("Xml", entry)) continue;
                 var file = new Dictionary<int, string[]>();
-                foreach (var r in XmlRows.Elements(packs.Read("Xml", entry), "key", rootChildren: true))    // Root.Elements("key"), streamed
+                foreach (var r in XmlRows.Elements(packs, "Xml", entry, "key", rootChildren: true))    // Root.Elements("key"), streamed
                 {
-                    if (!FeatureElements.IsAvailable(packs, r.GetAttribute("locale") ?? "", r.GetAttribute("feature") ?? "")) continue;
+                    if (!FeatureElements.IsAvailable(packs, r["locale"] ?? "", r["feature"] ?? "")) continue;
                     var desc = new string[Tags.Length];
                     for (int t = 0; t < Tags.Length; t++)
-                        if (r.GetAttribute(Tags[t]) is { Length: > 0 } v) desc[t] = v.Replace("\\n", "\n");
-                    file[ReservedWords.Atoi(r.GetAttribute("id") ?? "")] = desc;
+                        if (r[Tags[t]] is { Length: > 0 } v) desc[t] = v.Replace("\\n", "\n");
+                    file[ReservedWords.Atoi(r["id"] ?? "")] = desc;
                 }
                 foreach (var (k, v) in file) built.TryAdd(k, v);
             }

@@ -26,7 +26,7 @@ public class MinimapForceMinimizeSweepTests
         using var packs = new PackSet(d);
         var rows = new SortedDictionary<int, XElement>();
         foreach (var fd in FieldData.Document(packs).Root!.Elements("fieldData"))
-            if (FieldData.SelectedEnvironment(packs, fd)?.Element("xblock")?.Attribute("name") != null && (int?)fd.Attribute("id") is int id)
+            if (Ms2.Ui.FeatureElements.SelectEnvironment(packs, fd)?.Element("xblock")?.Attribute("name") != null && (int?)fd.Attribute("id") is int id)
                 rows[id] = fd;
         Assert.That(rows, Is.Not.Empty);
 
@@ -35,8 +35,8 @@ public class MinimapForceMinimizeSweepTests
         var problems = new List<string>();
         foreach (var (id, row) in rows)
         {
-            var xblock = (string)FieldData.SelectedEnvironment(packs, row).Element("xblock").Attribute("name");
-            var prop = FieldData.SelectedEnvironment(packs, row).Element("property") ?? row.Element("property");
+            var xblock = (string)Ms2.Ui.FeatureElements.SelectEnvironment(packs, row).Element("xblock").Attribute("name");
+            var prop = Ms2.Ui.FeatureElements.SelectEnvironment(packs, row).Element("property") ?? row.Element("property");
             bool inv = int.TryParse(((string)prop?.Attribute("minimapInvisible"))?.Trim(), out var v) && v != 0;
             XDocument doc = packs.Exists(MapXBlock.Archive, MapXBlock.Entry(xblock)) ? MapXBlock.Load(packs, xblock) : null;
             var block = doc?.Root?.Element("minimap");

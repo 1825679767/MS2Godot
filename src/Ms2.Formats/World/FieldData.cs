@@ -176,23 +176,39 @@ public sealed class FieldData
     /// <summary>CFieldData::HasLimitContent @0x140375660 (fielddata.cpp:836): any bit of the mask in limitContent.</summary>
     public bool HasLimitContent(uint mask) => (LimitContent & mask) != 0;
 
-    static readonly PackCache<XDocument> docs = new();
+    /// <summary>One row of the field table: its id, the element (a &lt;fieldData&gt; of table/fielddata.xml, or the root of the
+    /// field's own file) and the environment the client loads of it (<see cref="SelectedEnvironment"/>; not there where none is available).</summary>
+    public readonly record struct Row(int Id, TableXml.Node Element, TableXml.Node Environment);
 
-    /// <summary>The parsed table, once per pack set: a pack entry never changes, the callers only read the tree, and FieldData results are built fresh from it.</summary>
-    static XDocument Doc(PackSet packs) => docs.GetValue(packs, p => Table(p) ?? new XDocument(new XElement("ms2")));
+    static readonly PackCache<IReadOnlyList<Row>> rows = new();
 
     /// <summary>
-    /// The field table of the data: table/fielddata.xml, or where the pack has none (GMS2) one row per map/&lt;id&gt;.xml
-    /// (<see cref="PerFileTable"/>); null when the data has neither. Read the file once through <see cref="Document"/>.
+    /// The field table of the data, read once per pack set: table/fielddata.xml, or where the pack has none (GMS2) one row per
+    /// map/&lt;id&gt;.xml (<see cref="PerFileTable"/>, whose files are read side by side). Empty when the data has neither.
     /// </summary>
-    static XDocument Table(PackSet packs) => PerFileTable.Choose(packs.Exists(Archive, Entry),
-        () => PackXml.Parse(packs.Read(Archive, Entry)), () => PerFileTable.Rows(packs, "map/", "fieldData"));
+    public static IReadOnlyList<Row> Rows(PackSet packs) => rows.GetValue(packs, ReadRows);
+
+    static IReadOnlyList<Row> ReadRows(PackSet packs)
+    {
+        if (packs.Exists(Archive, Entry))
+        {
+            var list = new List<Row>();
+            foreach (var fd in TableXml.Read(packs, Archive, Entry).Root.Elements("fieldData"))
+                list.Add(new Row(QueryInt(fd, "id", 0), fd, SelectedEnvironment(packs, fd)));
+            return list;
+        }
+        var files = PerFileTable.Read(packs, "map/");
+        return files.Where(f => f.Environment.Exists).Select(f => new Row((int)f.Id, f.File, f.Environment)).ToList();
+    }
 
     /// <summary>Whether the data has a field table, of either layout.</summary>
-    public static bool Exists(PackSet packs) => Doc(packs).Root!.HasElements;
+    public static bool Exists(PackSet packs) => Rows(packs).Count > 0;
 
-    /// <summary>The parsed table shared per pack set (read once; callers must not change it).</summary>
-    public static XDocument Document(PackSet packs) => Doc(packs);
+    /// <summary>The table as one tree, for a reader that takes a document (the lobby movies' tables, the tests); made on each
+    /// call. A field's own file is its row with the environment the client loads alone, as the table has it.</summary>
+    public static XDocument Document(PackSet packs) => packs.Exists(Archive, Entry)
+        ? PackXml.Parse(packs.Read(Archive, Entry))
+        : PerFileTable.Rows(packs, "map/", "fieldData") ?? new XDocument(new XElement("ms2"));
 
     /// <summary>
     /// The table's entries by id and by the selected environment's xblock, built once per pack set. The client keeps the loaded
@@ -207,8 +223,8 @@ public sealed class FieldData
     /// </summary>
     sealed class Index
     {
-        public readonly Dictionary<int, XElement> ById = new();
-        public readonly Dictionary<string, XElement> ByXBlock = new(StringComparer.OrdinalIgnoreCase);
+        public readonly Dictionary<int, Row> ById = new();
+        public readonly Dictionary<string, Row> ByXBlock = new(StringComparer.OrdinalIgnoreCase);
     }
 
     static readonly PackCache<Index> indexes = new();
@@ -216,19 +232,19 @@ public sealed class FieldData
     static Index IndexOf(PackSet packs) => indexes.GetValue(packs, p =>
     {
         var ix = new Index();
-        foreach (var fd in Doc(p).Root.Elements("fieldData"))
+        foreach (var row in Rows(p))
         {
-            var xb = (string)SelectedEnvironment(p, fd)?.Element("xblock")?.Attribute("name");
-            if (xb == null) continue;
-            if ((int?)fd.Attribute("id") is int id) ix.ById[id] = fd;
-            ix.ByXBlock.TryAdd(xb, fd);
+            if (row.Environment.Element("xblock")["name"] is not { } xb) continue;
+            if (row.Element.Has("id") || row.Id != 0) ix.ById[row.Id] = row;
+            ix.ByXBlock.TryAdd(xb, row);
         }
         // the Design Lab's room has no usable row in any data set (its feature is closed): our own named row, only where the data has none
         if (!ix.ById.ContainsKey(DesignLabField.MapId))
         {
-            var own = DesignLabField.Row();
-            ix.ById[DesignLabField.MapId] = own;
-            ix.ByXBlock.TryAdd(DesignLabField.XBlock, own);
+            var own = TableXml.Of(DesignLabField.Row()).Root;
+            var row = new Row(DesignLabField.MapId, own, SelectedEnvironment(p, own));
+            ix.ById[DesignLabField.MapId] = row;
+            ix.ByXBlock.TryAdd(DesignLabField.XBlock, row);
         }
         return ix;
     });
@@ -238,32 +254,33 @@ public sealed class FieldData
     /// FUN_14028f8d0, ported as <see cref="Ms2.Ui.FeatureElements.SelectEnvironment"/>): among the available ones (the
     /// data's locale or none, an enabled feature or none) the higher feature level wins, so a field whose data has a
     /// later feature's environment (the KMS frontier fields: Season3 then BattleField51to55) is built from that one's xblock.
-    /// Null for a null element or one with no available environment (the client skips that entry).
+    /// No node for an element that is not there or one with no available environment (the client skips that entry).
     /// </summary>
-    public static XElement SelectedEnvironment(PackSet packs, XElement fd) =>
-        fd == null ? null : Ms2.Ui.FeatureElements.SelectEnvironment(packs, fd);
+    public static TableXml.Node SelectedEnvironment(PackSet packs, TableXml.Node fd) =>
+        !fd.Exists ? default : Ms2.Ui.FeatureElements.SelectEnvironment(packs, fd);
 
-    /// <summary>The shared fieldData element whose selected environment uses the given xblock (case-insensitive), or null.
-    /// Read only, as <see cref="Document"/>.</summary>
-    public static XElement EntryByXBlock(PackSet packs, string xblockName) =>
-        xblockName != null && IndexOf(packs).ByXBlock.TryGetValue(xblockName, out var fd) ? fd : null;
+    /// <summary>The row whose selected environment uses the given xblock (case-insensitive), or null.</summary>
+    public static Row? EntryByXBlock(PackSet packs, string xblockName) =>
+        xblockName != null && IndexOf(packs).ByXBlock.TryGetValue(xblockName, out var row) ? row : null;
 
     /// <summary>The entry whose selected environment uses the given xblock (case-insensitive), or null.</summary>
     public static FieldData FindByXBlock(PackSet packs, string xblockName) =>
-        EntryByXBlock(packs, xblockName) is { } fd ? FromEntry(packs, fd) : null;
+        EntryByXBlock(packs, xblockName) is { } row ? FromEntry(packs, row) : null;
 
     /// <summary>The entry of a field (map) id, or null when the table lacks it or the entry has no selected xblock.</summary>
     public static FieldData FindById(PackSet packs, int fieldId) =>
-        IndexOf(packs).ById.TryGetValue(fieldId, out var fd) ? FromEntry(packs, fd) : null;
+        IndexOf(packs).ById.TryGetValue(fieldId, out var row) ? FromEntry(packs, row) : null;
 
     /// <summary>One fieldData row of the table, read as CFieldData / CFieldDataCli load it from its selected environment
     /// (<see cref="SelectedEnvironment"/>); null without an xblock there.</summary>
-    public static FieldData FromEntry(PackSet packs, XElement fd)
+    public static FieldData FromEntry(PackSet packs, TableXml.Node fd) => FromEntry(packs, new Row(QueryInt(fd, "id", 0), fd, SelectedEnvironment(packs, fd)));
+
+    /// <summary>The field of a row of <see cref="Rows"/>; null without an xblock in its environment.</summary>
+    public static FieldData FromEntry(PackSet packs, Row row)
     {
-        var env = SelectedEnvironment(packs, fd);
-        var xb = (string)env?.Element("xblock")?.Attribute("name");
-        if (xb == null) return null;
-        var o = new FieldData { Id = (int?)fd.Attribute("id") ?? 0, XBlock = xb };
+        TableXml.Node fd = row.Element, env = row.Environment;
+        if (env.Element("xblock")["name"] is not { } xb) return null;
+        var o = new FieldData { Id = row.Id, XBlock = xb };
         // the global client's one ctor (fielddata.h, fielddatacli.cpp:67-82) has its own defaults for what a row leaves out:
         // map level and drop rank 1, both shadow scales 1, hdr off with its values 0 (<hdr> turns it on), fastshimmer 0
         bool gms2 = packs != null && Ms2.Ui.LobbyFeatures.RegionOf(packs) == 2;
@@ -274,7 +291,7 @@ public sealed class FieldData
             o.Hdr.Threshold = o.Hdr.Offset = o.Hdr.BloomScale = 0f;
         }
         var cam = env.Element("camera");
-        if (cam != null)
+        if (cam.Exists)
         {
             Read(cam, "distance", ref o.Camera.Distance);
             Read(cam, "hangle", ref o.Camera.HAngleDeg);
@@ -283,14 +300,14 @@ public sealed class FieldData
             Read(cam, "zoomInHeightOffset", ref o.Camera.ZoomInHeightOffset);
             o.Camera.UseFileSetting = BoolAttr(cam, "useFileSetting", false);
         }
-        var prop = env.Element("property") ?? fd.Element("property");
+        var prop = env.Element("property") is { Exists: true } own ? own : fd.Element("property");
         // every int property: XmlGetAttr of an int is QueryIntAttribute (tinyxmlhelper.cpp:151, sscanf "%d"), so a value with no
         // leading number keeps the ctor's default (CFieldData fielddata.cpp:543-556, CFieldDataCli fielddatacli.cpp:67-79)
         var ui = env.Element("ui");
         o.CheckClimb = QueryInt(prop, "checkClimb", 1) != 0;
         o.CheckFly = QueryInt(prop, "checkFly", 0) != 0;
         o.HomeReturnable = QueryInt(prop, "homeReturnable", 1) != 0;
-        if ((string)prop?.Attribute("skillUseDisable") is { } sud)
+        if (prop["skillUseDisable"] is { } sud)
             foreach (var t in sud.Split(',', StringSplitOptions.RemoveEmptyEntries))
                 if (int.TryParse(t, NumberStyles.Integer, CultureInfo.InvariantCulture, out var bit)) o.SkillUseDisableMask |= 1u << bit;
         o.UseEPSkill = QueryInt(ui, "useEPSkill", 1) != 0;
@@ -301,10 +318,10 @@ public sealed class FieldData
         o.FieldNameId = QueryInt(ui, "fieldName", 1);
         o.AutoFindTaxiStation = QueryInt(ui, "autoFindTaxiStation", 1) != 0;
         o.ApplyCameraOption = QueryInt(ui, "applyCameraOption", 1) != 0;
-        if (ui != null) Read(ui, "cameraExtraDistance", ref o.CameraExtraDistance);
+        if (ui.Exists) Read(ui, "cameraExtraDistance", ref o.CameraExtraDistance);
         o.NoSkipFrame = BoolAttr(ui, "isNoSkipFrame", false);
         o.MapType = QueryInt(prop, "mapType", 0);
-        if (env.Element("indoor") is { } indoor) o.IndoorMask = 1 << QueryInt(indoor, "type", 0);
+        if (env.Element("indoor") is { Exists: true } indoor) o.IndoorMask = 1 << QueryInt(indoor, "type", 0);
         o.Capacity = QueryInt(prop, "capacity", 0);
         o.PkMode = QueryInt(prop, "pkMode", 0); o.ContinentCode = QueryInt(prop, "continentCode", 0);
         o.RequireQuest = QueryInt(prop, "requireQuest", 0); o.TutorialType = QueryInt(prop, "tutorialType", 0);   // XmlGetTutorialType: XmlQuery int (fielddata.cpp:918)
@@ -330,29 +347,29 @@ public sealed class FieldData
         o.LimitContent = QueryUnsigned(prop, "limitContent", 0);
         o.ExploreType = QueryInt(prop, "exploreType", 0);
         o.DropRank = QueryUnsigned(env.Element("drop"), "dropRank", gms2 ? 1u : 0u);
-        if ((string)env.Element("drop")?.Attribute("globalDropBoxID") is { } gd)
+        if (env.Element("drop")["globalDropBoxID"] is { } gd)
             o.GlobalDropBoxIds = gd.Split(',', StringSplitOptions.RemoveEmptyEntries).Select(t => (uint)ReservedWords.Atoi(t)).ToArray();
         var cash = env.Element("cashCall");
         o.CashTaxiNotDeparture = QueryInt(cash, "cashTaxiNotDeparture", 0) != 0;
         o.CashTaxiNotDestination = QueryInt(cash, "cashTaxiNotDestination", 0) != 0;
         o.CashCallMedicProhibit = QueryInt(cash, "cashCallMedicProhibit", 0) != 0;
         o.CashCallMarketProhibit = QueryInt(cash, "cashCallMarketProhibit", 0) != 0;
-        if ((string)env.Element("ui")?.Attribute("bgMask") is { } bm) o.BgMask = bm;
+        if (env.Element("ui")["bgMask"] is { } bm) o.BgMask = bm;
         o.VScroll = QueryInt(ui, "vscroll", 1);
         o.HScroll = QueryInt(ui, "hscroll", 1);
-        if ((string)env.Element("ui")?.Attribute("mapEffectId") is { } me) o.MapEffectId = me;
+        if (env.Element("ui")["mapEffectId"] is { } me) o.MapEffectId = me;
         o.InstancingGrid = QueryInt(ui, "instancingGrid", 0);
         var fov = env.Element("fov");
-        if (fov != null) Read(fov, "value", ref o.Camera.FovDeg);
+        if (fov.Exists) Read(fov, "value", ref o.Camera.FovDeg);
         var sh = env.Element("shadow");
-        if (sh != null)
+        if (sh.Exists)
         {
             Read(sh, "simpleshadow", ref o.SimpleShadow);
             o.ShadowOptionHighLevel = QueryInt(sh, "optionHighLevel", 0);      // FUN_140a56ad0: XmlQuery int, kept on a failure
         }
         o.FastShimmer = QueryInt(env.Element("optimize"), "fastshimmer", gms2 ? 0 : 1);
         var hdr = env.Element("hdr");
-        if (hdr != null)
+        if (hdr.Exists)
         {
             Read(hdr, "threshold", ref o.Hdr.Threshold);
             Read(hdr, "offset", ref o.Hdr.Offset);
@@ -365,13 +382,13 @@ public sealed class FieldData
 
     /// <summary>The xblock name of a field id (its selected environment), or null.</summary>
     public static string XBlockOf(PackSet packs, int fieldId) =>
-        IndexOf(packs).ById.TryGetValue(fieldId, out var fd) ? (string)SelectedEnvironment(packs, fd)?.Element("xblock")?.Attribute("name") : null;
+        IndexOf(packs).ById.TryGetValue(fieldId, out var row) ? row.Environment.Element("xblock")["name"] : null;
 
     /// <summary>TiXmlElement::QueryIntAttribute (sscanf "%d", tinyxml.cpp:1160): the leading signed digits after white space; no
     /// attribute, or a value with no leading number, keeps <paramref name="fallback"/>.</summary>
-    static int QueryInt(XElement e, string name, int fallback)
+    static int QueryInt(TableXml.Node e, string name, int fallback)
     {
-        if ((string)e?.Attribute(name) is not { } s) return fallback;
+        if (e[name] is not { } s) return fallback;
         int i = 0;
         while (i < s.Length && char.IsWhiteSpace(s[i])) i++;
         int start = i;
@@ -384,22 +401,22 @@ public sealed class FieldData
 
     /// <summary>XmlGetAttr of an unsigned: TiXmlElement::QueryUnsignedAttribute (tinyxml.cpp:607) stores the int reading cast
     /// to unsigned even when it fails (0 for a value with no leading number); no attribute keeps <paramref name="fallback"/>.</summary>
-    static uint QueryUnsigned(XElement e, string name, uint fallback) =>
-        e?.Attribute(name) == null ? fallback : unchecked((uint)QueryInt(e, name, 0));
+    static uint QueryUnsigned(TableXml.Node e, string name, uint fallback) =>
+        !e.Has(name) ? fallback : unchecked((uint)QueryInt(e, name, 0));
 
     /// <summary>XmlGetAttr of a bool (tinyxmlhelper.cpp:141, TiXmlElement::QueryBoolAttribute, tinyxml.cpp:618): "true",
     /// "yes" or "1" in any case is true, "false", "no" or "0" false; any other value or none keeps
     /// <paramref name="fallback"/>.</summary>
-    static bool BoolAttr(XElement e, string name, bool fallback) => ((string)e?.Attribute(name))?.ToLowerInvariant() switch
+    static bool BoolAttr(TableXml.Node e, string name, bool fallback) => e[name]?.ToLowerInvariant() switch
     {
         "true" or "yes" or "1" => true,
         "false" or "no" or "0" => false,
         _ => fallback,
     };
 
-    static void Read(XElement e, string name, ref float v)
+    static void Read(TableXml.Node e, string name, ref float v)
     {
-        var a = (string)e.Attribute(name);
+        var a = e[name];
         if (a != null && float.TryParse(a, NumberStyles.Float, CultureInfo.InvariantCulture, out var f)) v = f;
     }
 }

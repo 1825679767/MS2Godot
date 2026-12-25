@@ -112,7 +112,7 @@ public class FieldDataIntPropertiesSweepTests
         var rows = new Dictionary<int, XElement>();
         foreach (var fd in FieldData.Document(packs).Root!.Elements("fieldData"))
         {
-            var env = FieldData.SelectedEnvironment(packs, fd);
+            var env = Ms2.Ui.FeatureElements.SelectEnvironment(packs, fd);
             if (env?.Element("xblock")?.Attribute("name") == null) continue;
             if ((int?)fd.Attribute("id") is int id) rows[id] = fd;
         }
@@ -125,7 +125,7 @@ public class FieldDataIntPropertiesSweepTests
         int present = 0;
         foreach (var (id, fd) in rows.OrderBy(r => r.Key))
         {
-            var env = FieldData.SelectedEnvironment(packs, fd);
+            var env = Ms2.Ui.FeatureElements.SelectEnvironment(packs, fd);
             var ours = FieldData.FindById(packs, id);
             if (table.FindField((uint)id) is { } onMap && onMap.MapLevel != ours.MapLevel)
                 problems.Add($"field {id}: the world map has level {onMap.MapLevel}, the field {ours.MapLevel}");

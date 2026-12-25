@@ -1,5 +1,4 @@
 using System.Text;
-using System.Xml.Linq;
 using Ms2.Formats.Pack;
 using Ms2.Formats.Text;
 using Ms2.Formats.World;
@@ -46,9 +45,8 @@ public sealed class QuestRewards
         for (int i = 0; i < 99; i++) nextExp[i] = long.MaxValue;
     }
 
-    /// <summary>The connected server's numbers these tables give when it sent some: set by the constructor, and again on
-    /// tables read from a cache.</summary>
-    internal void Follow(BalanceOverlay balance)
+    /// <summary>The connected server's numbers these tables give when it sent some.</summary>
+    void Follow(BalanceOverlay balance)
     {
         this.balance = balance;
         nextExpInUse = new(balance, set =>
@@ -64,15 +62,15 @@ public sealed class QuestRewards
 
     /// <summary>The client tables from the packs: Table/nextExp, ExpBaseTable, RewardContentExpStaticTable, commonExpTable,
     /// RewardContentMesoTable, RewardContentMesoStaticTable, RewardContent, GuildQuestRewardFactor and multicontrol.</summary>
-    public static QuestRewards Load(PackSet packs, string locale, Func<XElement, bool> available, bool withItems = false)
+    public static QuestRewards Load(PackSet packs, string locale, Func<TableXml.Node, bool> available, bool withItems = false)
     {
         var r = new QuestRewards(locale, BalanceOverlay.Of(packs));
-        XDocument Doc(string file)
+        TableXml Doc(string file)
         {
             // the locale's table folder first (as the field metadata table), then the shared one
             foreach (var entry in new[] { $"table/{locale.ToLowerInvariant()}/{file}", $"table/{file}" })
                 if (packs.Exists("Xml", entry))
-                    return PackXml.Parse(packs.Read("Xml", entry));
+                    return TableXml.Read(packs, "Xml", entry);
             return null;
         }
         r.LoadNextExp(Doc("nextexp.xml"), available);
@@ -122,9 +120,9 @@ public sealed class QuestRewards
     }
 
     /// <summary>CExpTable::LoadNextExp: each available exp row's value at its level (1 .. 99).</summary>
-    public void LoadNextExp(XDocument doc, Func<XElement, bool> available)
+    public void LoadNextExp(TableXml doc, Func<TableXml.Node, bool> available)
     {
-        foreach (var e in doc?.Root?.Elements("exp") ?? Enumerable.Empty<XElement>())
+        foreach (var e in (doc?.Root ?? default).Elements("exp"))
         {
             if (!available(e)) continue;
             int level = 0;
@@ -135,9 +133,9 @@ public sealed class QuestRewards
     }
 
     /// <summary>CExpTable::ReadExpTable: each table by expTableID (a table already read is kept), its available base rows.</summary>
-    public void ReadExpTable(XDocument doc, Func<XElement, bool> available)
+    public void ReadExpTable(TableXml doc, Func<TableXml.Node, bool> available)
     {
-        foreach (var t in doc?.Root?.Elements("table") ?? Enumerable.Empty<XElement>())
+        foreach (var t in (doc?.Root ?? default).Elements("table"))
         {
             int id = 0;
             QuestTable.QueryUInt(t, "expTableID", ref id);
@@ -155,13 +153,13 @@ public sealed class QuestRewards
     }
 
     /// <summary>CExpTable::LoadCommonExp: each available row's exp type gets its table scaled by the factor.</summary>
-    public void LoadCommonExp(XDocument doc, Func<XElement, bool> available)
+    public void LoadCommonExp(TableXml doc, Func<TableXml.Node, bool> available)
     {
-        foreach (var e in doc?.Root?.Elements("exp") ?? Enumerable.Empty<XElement>())
+        foreach (var e in (doc?.Root ?? default).Elements("exp"))
         {
             if (!available(e)) continue;
             int type = -1, id = 0;
-            if ((string)e.Attribute("expType") is { } name) type = ParseExpType(name);
+            if (e["expType"] is { } name) type = ParseExpType(name);
             double factor = DoubleAttr(e, "factor", 0);
             QuestTable.QueryUInt(e, "expTableID", ref id);
             if (type == -1 || id == 0) continue;
@@ -190,9 +188,9 @@ public sealed class QuestRewards
     /// RewardContentsTable::ReadMesoTable: each table by mesoTableID (one already read is kept), sized 100 by a first row
     /// with a level and 1 by one without; a row past level 99 or without meso fails the load (the rest is not read).
     /// </summary>
-    public bool ReadMesoTable(XDocument doc, Func<XElement, bool> available)
+    public bool ReadMesoTable(TableXml doc, Func<TableXml.Node, bool> available)
     {
-        foreach (var t in doc?.Root?.Elements("table") ?? Enumerable.Empty<XElement>())
+        foreach (var t in (doc?.Root ?? default).Elements("table"))
         {
             int id = 0;
             QuestTable.QueryUInt(t, "mesoTableID", ref id);
@@ -239,9 +237,9 @@ public sealed class QuestRewards
     public Func<uint, bool> PercentRoll;
 
     /// <summary>RewardContentsTable::ReadContents (RewardContents::Load): each available row with a rewardID, a later one replacing.</summary>
-    public void ReadContents(XDocument doc, Func<XElement, bool> available)
+    public void ReadContents(TableXml doc, Func<TableXml.Node, bool> available)
     {
-        foreach (var v in doc?.Root?.Elements("v") ?? Enumerable.Empty<XElement>())
+        foreach (var v in (doc?.Root ?? default).Elements("v"))
         {
             if (!available(v)) continue;
             uint id = 0, meso = 0, expTable = 0, itemTable = 0;
@@ -260,9 +258,9 @@ public sealed class QuestRewards
     /// (@0x1407704a0): each available table with an itemTableID keeps its groups; a group with an item without id or count is skipped,
     /// a table without groups is dropped, and a second table of one id stops the read (the load returns false).
     /// </summary>
-    public bool ReadItemTable(XDocument doc, Func<XElement, bool> available)
+    public bool ReadItemTable(TableXml doc, Func<TableXml.Node, bool> available)
     {
-        foreach (var t in doc?.Root?.Elements("table") ?? Enumerable.Empty<XElement>())
+        foreach (var t in (doc?.Root ?? default).Elements("table"))
         {
             if (!available(t)) continue;
             uint id = 0;
@@ -346,9 +344,9 @@ public sealed class QuestRewards
     /// guild fund, user meso, guild coin). The rows are picked by FUN_14028faa0, which keeps one row per level; the data
     /// has one per level.
     /// </summary>
-    public void LoadGuildQuestRewardFactor(XDocument doc, Func<XElement, bool> available)
+    public void LoadGuildQuestRewardFactor(TableXml doc, Func<TableXml.Node, bool> available)
     {
-        foreach (var e in doc?.Root?.Elements("guildNpc") ?? Enumerable.Empty<XElement>())
+        foreach (var e in (doc?.Root ?? default).Elements("guildNpc"))
         {
             if (!available(e)) continue;
             int level = 0;
@@ -364,11 +362,11 @@ public sealed class QuestRewards
     public float GetQuestRewardFactor(int level, int kind) => level < 0 || level >= 300 ? 1.0f : guildFactors[level, kind];
 
     /// <summary>CGloabalFactor::LoadMultiControl: each multi row (no availability test) by type and key, the first one kept.</summary>
-    public void LoadMultiControl(XDocument doc)
+    public void LoadMultiControl(TableXml doc)
     {
-        foreach (var e in doc?.Root?.Elements("multi") ?? Enumerable.Empty<XElement>())
+        foreach (var e in (doc?.Root ?? default).Elements("multi"))
         {
-            int type = ParseMultiType((string)e.Attribute("type"));
+            int type = ParseMultiType(e["type"]);
             int key = 0;
             if (type == 4) continue;    // dungeonClearMeso keys are dungeon group names; the quest rewards read type 5 only
             QuestTable.QueryInt(e, "key", ref key);
@@ -617,11 +615,11 @@ public sealed class QuestRewards
     static bool Is(string a, string b) => string.Equals(a, b, StringComparison.OrdinalIgnoreCase);
 
     // XmlGetAttr(__int64&) / (double&): the attribute's value, or the default when it is absent or not a number
-    static long Int64Attr(XElement e, string name, long def) =>
-        long.TryParse(((string)e.Attribute(name))?.Trim(), System.Globalization.NumberStyles.Integer,
+    static long Int64Attr(TableXml.Node e, string name, long def) =>
+        long.TryParse((e[name])?.Trim(), System.Globalization.NumberStyles.Integer,
             System.Globalization.CultureInfo.InvariantCulture, out long v) ? v : def;
 
-    static double DoubleAttr(XElement e, string name, double def) =>
-        double.TryParse(((string)e.Attribute(name))?.Trim(), System.Globalization.NumberStyles.Float,
+    static double DoubleAttr(TableXml.Node e, string name, double def) =>
+        double.TryParse((e[name])?.Trim(), System.Globalization.NumberStyles.Float,
             System.Globalization.CultureInfo.InvariantCulture, out double v) ? v : def;
 }

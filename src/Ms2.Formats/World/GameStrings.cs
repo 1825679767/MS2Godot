@@ -338,12 +338,12 @@ public sealed class GameStrings
             var set = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
             var attrs = new HashSet<(string, string)>();
             if (TablePath.Resolve(packs, "string.xml") is { } path)
-                foreach (var k in Parse(packs.Read("Xml", path)).Root?.Elements("key") ?? Enumerable.Empty<System.Xml.Linq.XElement>())
-                    if (FeatureElements.IsAvailable(packs, k) && (string)k.Attribute("name") is { } n)
+                foreach (var k in Text.XmlRows.Elements(packs, "Xml", path, "key", rootChildren: true))
+                    if (FeatureElements.IsAvailable(packs, k) && k["name"] is { } n)
                     {
                         set.Add(n);
-                        bool custom = string.Equals((string)k.Attribute("parser"), "customValue", StringComparison.Ordinal);
-                        attrs.Add((n.ToLowerInvariant(), custom ? (string)k.Attribute("parserValue") ?? "" : "name"));
+                        bool custom = string.Equals(k["parser"], "customValue", StringComparison.Ordinal);
+                        attrs.Add((n.ToLowerInvariant(), custom ? k["parserValue"] ?? "" : "name"));
                     }
             clientAttrs = attrs;
             clientTables = set;
@@ -354,12 +354,12 @@ public sealed class GameStrings
     void AddRows(Dictionary<string, string> d, string entry, string valueAttr, string idAttr, bool gated, bool skipEmpty, HashSet<string> empty,
         IReadOnlySet<string> only)
     {
-        foreach (var r in Text.XmlRows.Elements(packs.Read("Xml", entry), "key"))    // Descendants("key"), streamed
+        foreach (var r in Text.XmlRows.Elements(packs, "Xml", entry, "key"))    // Descendants("key"), streamed
         {
-            var id = r.GetAttribute(idAttr);
+            var id = r[idAttr];
             if (id == null || only?.Contains(id) == false) continue;
-            if (gated && !FeatureElements.IsAvailable(packs, r.GetAttribute("locale") ?? "", r.GetAttribute("feature") ?? "")) continue;
-            string value = r.GetAttribute(valueAttr);
+            if (gated && !FeatureElements.IsAvailable(packs, r["locale"] ?? "", r["feature"] ?? "")) continue;
+            string value = r[valueAttr];
             if (skipEmpty && string.IsNullOrEmpty(value)) { empty.Add(id); continue; }
             if (d.TryGetValue(id, out string had) && IsUntranslated(value) && !IsUntranslated(had)) continue;
             d[id] = value;
@@ -398,9 +398,9 @@ public sealed class GameStrings
 
     void KeyRows(string entry, List<KeyRow> rows)
     {
-        foreach (var r in Text.XmlRows.Elements(packs.Read("Xml", entry), "key"))
-            if (r.GetAttribute("id") is { } id)
-                rows.Add(new KeyRow(id, r.GetAttribute("feature") ?? "", r.GetAttribute("locale") ?? ""));
+        foreach (var r in Text.XmlRows.Elements(packs, "Xml", entry, "key"))
+            if (r["id"] is { } id)
+                rows.Add(new KeyRow(id, r["feature"] ?? "", r["locale"] ?? ""));
     }
 
     Dictionary<string, List<(long N, string Entry)>> parts;   // "lang/name" (lower case) -> its parts, built on first use

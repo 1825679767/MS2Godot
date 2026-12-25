@@ -51,6 +51,15 @@ public sealed class TableXml : IDisposable
     /// <summary>The root element; default (<see cref="Node.Exists"/> false) for a document without one.</summary>
     public Node Root => itemCount == 0 ? default : new Node(this, 0);
 
+    /// <summary>How many elements and texts the file has, in document order (<see cref="At"/>).</summary>
+    public int ItemCount => itemCount;
+
+    /// <summary>The element at a place in document order, default when a text is there.</summary>
+    public Node At(int i) => items[i].NameLength < 0 ? default : new Node(this, i);
+
+    /// <summary>A document already in memory in the same form (the tests); it is copied.</summary>
+    public static implicit operator TableXml(XDocument doc) => doc?.Root == null ? null : Of(doc.Root);
+
     public static TableXml Read(PackSet packs, string archive, string entry)
     {
         var data = packs.ReadRented(archive, entry, out int length, out bool lent);
@@ -448,6 +457,10 @@ public sealed class TableXml : IDisposable
         internal Node(TableXml doc, int at) { this.doc = doc; this.at = at; }
 
         public bool Exists => doc != null;
+
+        /// <summary>A tree as a node, for the callers that hold one (the tests); it is copied. None for no tree.</summary>
+        public static implicit operator Node(XElement tree) => tree == null ? default : Of(tree).Root;
+
         public string Name => doc == null ? null : Encoding.UTF8.GetString(doc.text, doc.items[at].Name, doc.items[at].NameLength);
         public bool Is(string name) => doc != null && doc.items[at].NameLength == name.Length && Ascii.Equals(doc.text.AsSpan(doc.items[at].Name, name.Length), name);
 

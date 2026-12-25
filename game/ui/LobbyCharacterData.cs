@@ -30,14 +30,8 @@ public sealed class LobbyCharacterData
         var res = Xml(packs, "table/commonresource.xml");
         NoProfile = (string)res?.Root?.Element("DEFAULT_PROFILE_IMAGE_PATH")?.Attribute("value") ?? "";
         // CFieldDataCli m_nEnterReturnId: <property enterreturnid> of the field's selected environment
-        var fields = packs.Exists("Xml", FieldData.Entry) ? Xml(packs, FieldData.Entry) : FieldData.Document(packs);
-        foreach (var fd in fields?.Root?.Elements("fieldData") ?? Enumerable.Empty<XElement>())
-        {
-            var env = FieldData.SelectedEnvironment(packs, fd);
-            if (int.TryParse((string)fd.Attribute("id"), out int id)
-                && int.TryParse((string)env?.Element("property")?.Attribute("enterreturnid"), out int ret))
-                enterReturn[id] = ret;
-        }
+        foreach (var fd in FieldData.Rows(packs))
+            if (int.TryParse(fd.Environment.Element("property")["enterreturnid"], out int ret)) enterReturn[fd.Id] = ret;
     }
 
     static XDocument Xml(PackSet packs, string entry) => packs.Exists("Xml", entry)

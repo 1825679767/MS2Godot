@@ -1,5 +1,4 @@
 using System.Text;
-using System.Xml.Linq;
 using Ms2.Formats.Pack;
 using Ms2.Formats.Text;
 
@@ -25,9 +24,9 @@ public sealed partial class ReservedWords
     const string LinkColor = "#5c2b00";
 
     /// <summary>The ids of CItemDataTable (itemdatatable.cpp:743-765, LoadItemDataFile): an item exists when its element has an available environment.</summary>
-    HashSet<long> itemIds = new();
+    public Func<long, bool> ItemExists { get; private set; } = _ => false;
     /// <summary>The npcs of FindNpcData with their "friendly" attribute (npcdata.cpp:1449).</summary>
-    Dictionary<long, int> npcFriendly = new();
+    public Func<long, int?> NpcFriendly { get; private set; } = _ => null;
     /// <summary>GameDictionaryManager m_items, m_npcs, m_mobs (gamedictionarymanager.cpp:52-128, LoadEntry): the keys whose value is not 0, by id.</summary>
     SortedDictionary<long, DictionaryEntry> dictItems = new(), dictNpcs = new(), dictMobs = new();
     /// <summary>The CFieldData rows (fielddata.cpp:573-749) by id with their m_bMapSearch.</summary>
@@ -81,7 +80,7 @@ public sealed partial class ReservedWords
     /// </summary>
     string NpcLink(long id, string text)
     {
-        if (!npcFriendly.TryGetValue(id, out int friendly) || !BossNotifyDefault(id, friendly)) return text;
+        if (NpcFriendly(id) is not { } friendly || !BossNotifyDefault(id, friendly)) return text;
         if (!FeatureEnabled(GameDictionaryFeature)) return text;
         return $"<u><a href='event:npcdictionary,{id}'><FONT color='{LinkColor}'>{text}</FONT></a></u>";
     }
@@ -106,7 +105,7 @@ public sealed partial class ReservedWords
     string ItemBold(long id)
     {
         if (id == 0) return "";
-        if (!itemIds.Contains(id)) return "";
+        if (!ItemExists(id)) return "";
         string name = Get(ItemName, id);
         if (FeatureEnabled(GameDictionaryFeature) && dictItems.ContainsKey(id))
             return $"<u><a href='event:itemdictionary,{id}'><FONT color='{LinkColor}'>{name}</FONT></a></u>";
@@ -142,86 +141,36 @@ public sealed partial class ReservedWords
         $"<u><a href='event:petCollectGroup,{id}'><FONT color='{LinkColor}'>{Get(PetCollectGroupName, id)}</FONT></a></u>";
 
     /// <summary>
-    /// Loads what the Bold words test: the item and npc tables, the three dictionary tables and the world map's field search
-    /// set. <paramref name="available"/> is IsElementAvailable; <paramref name="parentField"/> is CFieldMetaTable::GetParentField
-    /// (<see cref="FieldMeta.ParentFields"/>).
+    /// Loads what the Bold words test: the three dictionary tables and the world map's field search set. An item and an npc are
+    /// asked for when a text names one (<see cref="WireBold"/>). <paramref name="available"/> is IsElementAvailable;
+    /// <paramref name="parentField"/> is CFieldMetaTable::GetParentField (<see cref="FieldMeta.ParentFields"/>).
     /// Where a file has several available environments the client picks one (FUN_14028f8d0, SelectFeatureElement,
-    /// featuremanager.cpp:1049: the higher feature level, then the locale): the npc rows, the fieldData rows and the world map group fold them the same way
-    /// (<see cref="Ms2.Ui.FeatureElements.Fold"/>); for an item only whether one is available counts.
+    /// featuremanager.cpp:1049: the higher feature level, then the locale): the npc rows, the fieldData rows and the world map
+    /// group; for an item only whether one is available counts.
     /// </summary>
     public void LoadBold(PackSet packs, Func<string, string, bool> availableAttrs, IReadOnlyDictionary<int, int> parentField)
     {
         const string A = "Xml";
-        bool available(XElement e) => availableAttrs((string)e.Attribute("locale"), (string)e.Attribute("feature"));
-        // FUN_14028f8d0 (fielddata.cpp:583, worldmapmanager.cpp:412): SelectFeatureElement folds the available environments
-        XElement Pick(XElement e) => e.Elements("environment").Where(available).Aggregate((XElement)null,
-            (k, x) => k == null ? x : Ms2.Ui.FeatureElements.Fold(packs, k, x, y => (string)y.Attribute("feature") ?? "", y => (string)y.Attribute("locale") ?? ""));
-        XDocument Doc(string entry)
+        bool available(TableXml.Node e) => availableAttrs(e["locale"], e["feature"]);
+        // FUN_14028f8d0 (worldmapmanager.cpp:412): SelectFeatureElement folds the available environments
+        TableXml.Node Pick(TableXml.Node e)
         {
-            try { return PackXml.Parse(packs.Read(A, entry)); }
+            TableXml.Node k = default;
+            foreach (var x in e.Elements("environment"))
+                if (available(x)) k = !k.Exists ? x : Ms2.Ui.FeatureElements.Fold(packs, k, x, y => y["feature"] ?? "", y => y["locale"] ?? "");
+            return k;
+        }
+        TableXml Doc(string entry)
+        {
+            try { return TableXml.Read(packs, A, entry); }
             catch (System.Xml.XmlException) { return null; }
         }
         var entries = packs.List(A).ToList();
         // the table's entry as the pack names it: the locale folder first, then the plain path (GetXmlPath("Table", file))
         string FindTable(string file) => TablePath.Candidates(file)
             .Select(c => entries.FirstOrDefault(n => string.Equals(n, c, StringComparison.OrdinalIgnoreCase))).FirstOrDefault(n => n != null);
-        bool Under(string n, string dir) => n.StartsWith(dir, StringComparison.OrdinalIgnoreCase) && n.EndsWith(".xml", StringComparison.OrdinalIgnoreCase);
 
-        // itemdatatable.cpp:743-765: <item id> with a picked environment (one available <environment> child is enough)
-        itemIds = new();
-        foreach (var entry in entries.Where(n => Under(n, "itemdata/")))
-        {
-            var ids = new List<long>();
-            string id = null;
-            bool picked = false;
-            if (Rows(packs.Read(A, entry), "item",
-                    r => { id = r.GetAttribute("id"); picked = false; },
-                    r => picked |= availableAttrs(r.GetAttribute("locale"), r.GetAttribute("feature")),
-                    () => { if (picked) ids.Add(FieldMissions.Long(id)); }))
-                foreach (var i in ids) itemIds.Add(i);
-        }
-        // GMS2: no itemdata/, one item/<a>/<bb>/<id>.xml per item (PerItemFiles, the item table's own rule). The GMS2 exe's
-        // item table (@0x140765520) builds "./Data/Xml/item/" + id + ".xml" and reads one item at a time.
-        // STILL-OPEN: whether its find also tests the file's environments; every item file counts here.
-        foreach (var i in Ms2.Formats.World.PerItemFiles.Index(entries).Keys) itemIds.Add(i);
-
-        // npcdata.cpp:1449: friendly of the picked environment (FindNpcData; CNpcData::Load, npcdata.cpp:776, picks it with
-        // FUN_14028f8d0, NpcTable's pick). The GMS2 per-file rows already hold the picked environment alone (PerFileTable.Rows
-        // folds each file with FeatureElements.SelectEnvironment), so their single <environment> is the pick. The GMS2 exe's npc
-        // reader (@0x1403fd8a0) takes the environment's <basic> (0x1403fddfa) and reads stringID, friendly (0x1403fde2c) and
-        // the rest from it, where KMS reads them on the environment itself.
-        // The npc table the game already holds has the same rows (NpcTable.ParseRow over the same picked environment, its
-        // friendly from <basic> where the environment has none): taken from there, the quest table built in play (a quest-cache
-        // miss) does not read the npc/ folder again after the load's collection freed it (3.1 s). Friendly is the same in
-        // every language, so the table's language does not matter. Without a held table (a tool, a test) the rows are read.
-        npcFriendly = new();
-        bool perFileNpcs = !entries.Any(n => Under(n, "npcdata/")) && entries.Any(n => Under(n, "npc/"));
-        if (perFileNpcs && Ms2.Formats.World.NpcTable.Held(packs) is { } held)
-            foreach (var r in held.Rows) npcFriendly[r.Id] = r.Friendly;
-        else if (perFileNpcs && Ms2.Formats.World.PerFileTable.Rows(packs, "npc/", "npc") is { } perFile)     // GMS2: npc/<id>.xml
-            foreach (var n in perFile.Root.Elements("npc"))
-            {
-                var env = n.Element("environment");
-                npcFriendly[FieldMissions.Long((string)n.Attribute("id"))] = FieldMissions.Int((string)(env?.Element("basic")?.Attribute("friendly") ?? env?.Attribute("friendly")));
-            }
-        foreach (var entry in entries.Where(n => Under(n, "npcdata/")))
-        {
-            var rows = new List<(long Id, int Friendly)>();
-            string id = null;
-            (string Feature, string Locale, string Friendly)? kept = null;
-            if (Rows(packs.Read(A, entry), "npc",
-                    r => { id = r.GetAttribute("id"); kept = null; },
-                    r =>
-                    {
-                        string locale = r.GetAttribute("locale"), feature = r.GetAttribute("feature");
-                        if (!availableAttrs(locale, feature)) return;
-                        (string Feature, string Locale, string Friendly) env = (feature ?? "", locale ?? "", r.GetAttribute("friendly"));
-                        // FUN_14028f8d0: SelectFeatureElement folds the available environments, not the last one
-                        kept = kept is { } k ? Ms2.Ui.FeatureElements.Fold(packs, k, env, e => e.Feature, e => e.Locale) : env;
-                    },
-                    () => { if (kept is { } k) rows.Add((FieldMissions.Long(id), FieldMissions.Int(k.Friendly))); }))
-                foreach (var (i, f) in rows) npcFriendly[i] = f;
-        }
+        WireBold(packs, availableAttrs);
 
         // gamedictionarymanager.cpp:52-128, 245-: <key id value>, value 0 skipped; no availability test in LoadEntry
         SortedDictionary<long, DictionaryEntry> Dict(string file)
@@ -229,16 +178,14 @@ public sealed partial class ReservedWords
             var map = new SortedDictionary<long, DictionaryEntry>();
             string entry = FindTable(file);
             if (entry == null) return map;
-            var rows = new List<DictionaryEntry>();
-            if (Rows(packs.Read(A, entry), "key",
-                    r =>
-                    {
-                        if (FieldMissions.Int(r.GetAttribute("value")) == 0) return;
-                        rows.Add(new DictionaryEntry(FieldMissions.Int(r.GetAttribute("id")), FieldMissions.Int(r.GetAttribute("grade")),
-                                                     FieldMissions.Int(r.GetAttribute("invisibleLevel")), FieldMissions.Int(r.GetAttribute("FieldID"))));
-                    },
-                    null, null))
-                foreach (var row in rows) map[row.Id] = row;      // SetAt: a later key of the same id replaces the earlier
+            using var x = Doc(entry);
+            if (x == null) return map;
+            foreach (var r in x.Root.Elements("key"))
+                if (FieldMissions.Int(r["value"]) != 0)      // SetAt: a later key of the same id replaces the earlier
+                {
+                    var row = new DictionaryEntry(FieldMissions.Int(r["id"]), FieldMissions.Int(r["grade"]), FieldMissions.Int(r["invisibleLevel"]), FieldMissions.Int(r["FieldID"]));
+                    map[row.Id] = row;
+                }
             return map;
         }
         dictNpcs = Dict("monsterwebfinder_npc.xml");
@@ -247,44 +194,38 @@ public sealed partial class ReservedWords
 
         // fielddata.cpp:573-749: the CFieldData rows (a later duplicate id overrides); worldmapmanager.cpp:392-523: the map tiles
         var searchable = new Dictionary<long, bool>();
-        XDocument fdDoc = null;
-        if (Ms2.Formats.World.FieldData.Exists(packs))
-            try { fdDoc = Ms2.Formats.World.FieldData.Document(packs); }     // the session's parsed table, not a second parse
-            catch (System.Xml.XmlException) { }
-        foreach (var f in fdDoc?.Root?.Elements("fieldData") ?? Enumerable.Empty<XElement>())
+        foreach (var f in Ms2.Formats.World.FieldData.Rows(packs))      // the session's rows, not a second read
         {
-            var env = Pick(f);
-            if (env == null) continue;
-            var xblock = env.Element("xblock");
-            if (string.IsNullOrEmpty((string)xblock?.Attribute("name"))) continue;              // fielddata.cpp:654-658
+            var env = f.Environment;
+            if (string.IsNullOrEmpty(env.Element("xblock")["name"])) continue;                   // fielddata.cpp:654-658
             var prop = env.Element("property");
             bool search = true;                                                                  // m_bMapSearch default true (fielddata.cpp:548)
-            if (prop != null)
+            if (prop.Exists)
             {
-                int group = FieldMissions.Int((string)prop.Attribute("channelGroupID"));
+                int group = FieldMissions.Int(prop["channelGroupID"]);
                 if (group < 0 || group >= 8) continue;                                           // fielddata.cpp:667
-                if (FieldMissions.Tokens((string)prop.Attribute("enteranceBuffIDs"), ",").Length
-                    != FieldMissions.Tokens((string)prop.Attribute("enteranceBuffLevels"), ",").Length) continue;   // fielddata.cpp:712
-                var ms = (string)prop.Attribute("mapSearch");
+                if (FieldMissions.Tokens(prop["enteranceBuffIDs"], ",").Length
+                    != FieldMissions.Tokens(prop["enteranceBuffLevels"], ",").Length) continue;   // fielddata.cpp:712
+                var ms = prop["mapSearch"];
                 if (ms != null) search = ms.Trim() is not ("0" or "false" or "False" or "");     // fielddata.cpp:697
             }
-            searchable[FieldMissions.Long((string)f.Attribute("id"))] = search;
+            searchable[f.Id] = search;
         }
         fieldMapSearch = searchable;
         var tiles = new HashSet<long>();
         string Table(string name) =>
             FindTable(name);
-        var list = Table("worldmap.xml") is { } wm ? Doc(wm) : null;
-        foreach (var x in list?.Root?.Elements("xml") ?? Enumerable.Empty<XElement>())
+        using var list = Table("worldmap.xml") is { } wm ? Doc(wm) : null;
+        foreach (var x in list?.Root.Elements("xml") ?? default)
         {
-            if (!available(x) || Table(((string)x.Attribute("name") ?? "").ToLowerInvariant()) is not { } file) continue;
-            var root = Doc(file)?.Root;
-            if (root == null || root.Name != "ms2worldmap") continue;
-            var group = Pick(root);
-            if (group == null) continue;
-            foreach (var m in group.Elements("map").Where(available))
+            if (!available(x) || Table((x["name"] ?? "").ToLowerInvariant()) is not { } file) continue;
+            using var map = Doc(file);
+            if (map == null || !map.Root.Is("ms2worldmap")) continue;
+            var group = Pick(map.Root);
+            foreach (var m in group.Elements("map"))
             {
-                long code = FieldMissions.Long((string)m.Attribute("code"));
+                if (!available(m)) continue;
+                long code = FieldMissions.Long(m["code"]);
                 if (searchable.ContainsKey(code)) tiles.Add(code);                               // CFieldDataCli::Find(code)
             }
         }
@@ -295,32 +236,40 @@ public sealed partial class ReservedWords
             if (search && tiles.Contains(mapped)) fieldSearch.Add(id);                           // worldmapmanager.cpp:544-547
         }
     }
+
     /// <summary>
-    /// The root's children named <paramref name="row"/> in document order, read as XmlRows reads (the settings and text of
-    /// XDocument.Parse): <paramref name="start"/> on the row's start tag, <paramref name="environment"/> on each of its
-    /// &lt;environment&gt; children (as Elements("environment")), <paramref name="end"/> after the row. False when the file
-    /// is not well-formed, as the document parse throws for it; the caller then keeps none of its rows.
+    /// How the Bold words find an item and an npc: by the one file that has it, read at the first text that names one of its
+    /// ids, as the client's FindItemData and FindNpcData do.
     /// </summary>
-    static bool Rows(byte[] xml, string row, Action<System.Xml.XmlReader> start, Action<System.Xml.XmlReader> environment, Action end)
+    public void WireBold(PackSet packs, Func<string, string, bool> available)
     {
+        // npcdata.cpp:1449: friendly of the environment the client picks (FindNpcData; CNpcData::Load, npcdata.cpp:776); the
+        // same in every language, so the table's language does not matter
+        NpcFriendly = id => id is > 0 and <= int.MaxValue ? Ms2.Formats.World.NpcTable.Held(packs).Find((int)id)?.Friendly : null;
+
+        // itemdatatable.cpp:743-765, LoadItemDataFile: itemdata/<id / 100000>.xml, an <item id> with an available environment.
+        // GMS2: no itemdata/, one item/<a>/<bb>/<id>.xml per item (PerItemFiles, the item table's own rule). The GMS2 exe's
+        // item table (@0x140765520) builds "./Data/Xml/item/" + id + ".xml" and reads one item at a time.
+        // STILL-OPEN: whether its find also tests the file's environments; every item file counts here.
+        var perItem = new Lazy<Dictionary<int, string>>(() => Ms2.Formats.World.PerItemFiles.Index(packs));
+        var files = new System.Collections.Concurrent.ConcurrentDictionary<long, HashSet<long>>();
+        ItemExists = id => perItem.Value.Count > 0 ? id is > 0 and <= int.MaxValue && perItem.Value.ContainsKey((int)id)
+            : files.GetOrAdd(id / 100000, number => ItemIds(packs, number, available)).Contains(id);
+    }
+
+    static HashSet<long> ItemIds(PackSet packs, long number, Func<string, string, bool> available)
+    {
+        var ids = new HashSet<long>();
+        string entry = $"itemdata/{number:000}.xml";
+        if (!packs.Exists("Xml", entry)) return ids;
         try
         {
-            using var r = Ms2.Formats.Text.XmlRows.Open(xml);
-            string rowAtom = r.NameTable.Add(row), envAtom = r.NameTable.Add("environment");
-            while (r.Read())
-            {
-                if (r.NodeType != System.Xml.XmlNodeType.Element || r.Depth != 1) continue;
-                if ((object)r.LocalName != rowAtom || r.NamespaceURI.Length != 0) continue;
-                start(r);
-                if (!r.IsEmptyElement)
-                    while (r.Read() && r.Depth > 1)
-                        if (environment != null && r.NodeType == System.Xml.XmlNodeType.Element && r.Depth == 2
-                            && (object)r.LocalName == envAtom && r.NamespaceURI.Length == 0)
-                            environment(r);
-                end?.Invoke();
-            }
-            return true;
+            using var x = TableXml.Read(packs, "Xml", entry);
+            foreach (var item in x.Root.Elements("item"))
+                foreach (var env in item.Elements("environment"))
+                    if (available(env["locale"], env["feature"])) { ids.Add(FieldMissions.Long(item["id"])); break; }
         }
-        catch (System.Xml.XmlException) { return false; }
+        catch (System.Xml.XmlException) { }
+        return ids;
     }
 }

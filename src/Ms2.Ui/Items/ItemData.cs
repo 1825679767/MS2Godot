@@ -269,20 +269,6 @@ public sealed class ItemData
         MusicFileName = ms["fileName"] ?? "";
     }
 
-    /// <summary>The row of a &lt;MusicScore&gt; that is a tree already.</summary>
-    internal void LoadMusicScore(XElement ms)
-    {
-        using var x = TableXml.Of(ms);
-        LoadMusicScore(x.Root);
-    }
-
-    /// <summary>The row of an environment that is a tree already.</summary>
-    internal static ItemData Load(int id, XElement env, bool globalTransferType = false)
-    {
-        using var x = TableXml.Of(env);
-        return Load(id, x.Root, globalTransferType);
-    }
-
     public static ItemData Load(int id, TableXml.Node env, bool globalTransferType = false)
     {
         var d = new ItemData { Id = id };
@@ -608,12 +594,6 @@ public sealed class ItemData
 
     /// <summary>Reads <see cref="Gms2"/> from the item's environment, with the transfer type's NA form
     /// (<see cref="Gms2ItemRules.Load"/>); only on the GMS2 per-item path.</summary>
-    internal void LoadGms2Rules(XElement env, bool globalTransferType, bool globalTransferTypeNA)
-    {
-        using var x = TableXml.Of(env);
-        LoadGms2Rules(x.Root, globalTransferType, globalTransferTypeNA);
-    }
-
     internal void LoadGms2Rules(TableXml.Node env, bool globalTransferType, bool globalTransferTypeNA) =>
         Gms2 = Gms2ItemRules.Load(env, globalTransferType, globalTransferTypeNA, ref TransferType);
 
@@ -1034,7 +1014,7 @@ public sealed class ItemDataTable
     volatile bool hasItemdata;
     // read by every thread that holds the tables (GameTables.Shared; the field's prefetch reads the worn items on a worker):
     // each file is read once, and a thread that asks for it while it is read waits for that read
-    readonly System.Collections.Concurrent.ConcurrentDictionary<int, Lazy<ItemDataFile>> files = new();
+    readonly System.Collections.Concurrent.ConcurrentDictionary<int, Lazy<LazyRows<ItemData>>> files = new();
 
     /// <summary>How many itemdata files were read, for the tests: once per file.</summary>
     internal int FileLoads;
@@ -1067,7 +1047,7 @@ public sealed class ItemDataTable
     {
         if (packs == null || id <= 0) return null;
         // the static factory and its state argument: a file already read allocates nothing (Get runs per hover and redraw)
-        var rows = files.GetOrAdd(id / 100000, static (file, self) => new Lazy<ItemDataFile>(() => self.LoadFile(file),
+        var rows = files.GetOrAdd(id / 100000, static (file, self) => new Lazy<LazyRows<ItemData>>(() => self.LoadFile(file),
             System.Threading.LazyThreadSafetyMode.ExecutionAndPublication), this).Value;
         if (rows.Get(id) is { } d) return d;
         // a KMS miss: itemdata/ exists, so no per-item entries. The file's own presence was asked when it was read above and
@@ -1076,11 +1056,11 @@ public sealed class ItemDataTable
     }
 
     /// <summary>LoadItemDataFile: the rows of itemdata/&lt;file&gt;.xml, empty when the pack has no such file.</summary>
-    ItemDataFile LoadFile(int file)
+    LazyRows<ItemData> LoadFile(int file)
     {
         System.Threading.Interlocked.Increment(ref FileLoads);
         string entry = $"itemdata/{file:000}.xml";                 // LoadItemDataFile: "{0:03d}.xml"
-        if (!packs.Exists("Xml", entry)) return ItemDataFile.Absent;
+        if (!packs.Exists("Xml", entry)) return LazyRows<ItemData>.None;
         hasItemdata = true;                                         // only ever set: a thread's miss never clears another's find
         return ParseFile(entry);
     }
@@ -1097,16 +1077,16 @@ public sealed class ItemDataTable
             var stem = name.Substring("itemdata/".Length, name.Length - "itemdata/".Length - 4);
             if (stem.Length != 3 || !int.TryParse(stem, NumberStyles.None, CultureInfo.InvariantCulture, out int file)) continue;
             any = true;
-            var rows = files.GetOrAdd(file, static (f, self) => new Lazy<ItemDataFile>(() => self.LoadFile(f),
+            var rows = files.GetOrAdd(file, static (f, self) => new Lazy<LazyRows<ItemData>>(() => self.LoadFile(f),
                 System.Threading.LazyThreadSafetyMode.ExecutionAndPublication), this).Value;
-            foreach (var d in rows.All()) yield return d.Id;
+            foreach (int id in rows.Ids.Order()) yield return id;
         }
         if (any) yield break;
         foreach (var id in perItemIndex.Value.Keys.Order()) yield return id;
     }
 
     /// <summary>LoadItemDataFile: the root's &lt;item&gt; rows with an available environment, the first row of an id kept.</summary>
-    internal ItemDataFile ParseFile(string entry) => new(TableXml.Read(packs, "Xml", entry), e => FeatureElements.SelectEnvironment(packs, e), Row);
+    internal LazyRows<ItemData> ParseFile(string entry) => new(TableXml.Read(packs, "Xml", entry).Root.Elements("item"), e => FeatureElements.SelectEnvironment(packs, e), Row);
 
     ItemData Row(int id, TableXml.Node environment)
     {

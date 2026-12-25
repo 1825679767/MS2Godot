@@ -1,5 +1,4 @@
 using System.Text;
-using System.Xml.Linq;
 using Ms2.Formats.Pack;
 using Ms2.Formats.Text;
 namespace Ms2.Quest;
@@ -12,22 +11,28 @@ public static class QuestKinds
 {
     public static Dictionary<int, (int Type, int Repeatable, int GroupId, int GuideType)> Load(PackSet packs)
     {
-        var rows = new Dictionary<int, (int, int, int, int)>();
-        foreach (var entry in packs.List("Xml").Where(n => n.StartsWith("quest/", StringComparison.OrdinalIgnoreCase) && n.EndsWith(".xml", StringComparison.OrdinalIgnoreCase)))
+        var files = packs.List("Xml").Where(n => n.StartsWith("quest/", StringComparison.OrdinalIgnoreCase) && n.EndsWith(".xml", StringComparison.OrdinalIgnoreCase)).ToArray();
+        var read = new List<(int Id, (int, int, int, int) Row)>[files.Length];
+        Ms2.Formats.World.PerFileTable.ForEach(files.Length, i =>
         {
-            XDocument doc;
-            try { doc = PackXml.Parse(packs.Read("Xml", entry)); } catch (System.Xml.XmlException) { continue; }
-            foreach (var q in doc.Descendants("quest"))
+            var list = read[i] = new();
+            try
             {
-                var basic = q.Element("basic");
-                int id = FieldMissions.Int((string)basic?.Attribute("questID"));
-                if (id == 0 || rows.ContainsKey(id)) continue;
-                int group = FieldMissions.Int((string)q.Element("require")?.Attribute("groupID"));
-                if ((string)basic.Attribute("locking") is "1" or "true" or "True") group = 0;
-                rows[id] = (FieldMissions.Int((string)basic.Attribute("questType")), FieldMissions.Int((string)basic.Attribute("repeatable")), group,
-                    QuestTable.ParseGuideType((string)q.Element("guide")?.Attribute("guideType")));
+                foreach (var q in XmlRows.Elements(packs, "Xml", files[i], "quest"))
+                {
+                    var basic = q.Element("basic");
+                    int id = FieldMissions.Int(basic["questID"]);
+                    if (id == 0) continue;
+                    int group = FieldMissions.Int(q.Element("require")["groupID"]);
+                    if (basic["locking"] is "1" or "true" or "True") group = 0;
+                    list.Add((id, (FieldMissions.Int(basic["questType"]), FieldMissions.Int(basic["repeatable"]), group,
+                        QuestTable.ParseGuideType(q.Element("guide")["guideType"]))));
+                }
             }
-        }
+            catch (System.Xml.XmlException) { }
+        });
+        var rows = new Dictionary<int, (int, int, int, int)>();
+        foreach (var list in read) foreach (var (id, row) in list) rows.TryAdd(id, row);
         return rows;
     }
 

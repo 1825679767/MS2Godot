@@ -43,14 +43,14 @@ public partial class WorldMapTests
     public void FieldRowsComeFromTheSharedFieldTable()
     {
         // GetXmlPath("Table", "fielddata.xml") is the entry FieldData reads (or the data has none): the world map reads the
-        // shared parse, not the file a second time; every row is the one a fresh parse of the same entry gives
+        // rows FieldData holds, not the file a second time; every row is the one the document of the same entry gives
         Packs();
         var path = TablePath.Resolve(packs, "fielddata.xml");
         Assert.That(path, Is.Null.Or.EqualTo(Ms2.Formats.World.FieldData.Entry), "the data has no locale copy of the field table");
-        Assert.That(WorldMapTable.FieldTable(packs), Is.SameAs(Ms2.Formats.World.FieldData.Document(packs)));
+        Assert.That(WorldMapTable.FieldRows(packs), Is.SameAs(Ms2.Formats.World.FieldData.Rows(packs)));
         if (path == null) return;                                       // per-file tables: there was no second parse to drop
         var fresh = Ms2.Formats.World.GameStrings.Parse(packs.Read("Xml", path));
-        Assert.That(XNode.DeepEquals(fresh, Ms2.Formats.World.FieldData.Document(packs)), Is.True);
+        Assert.That(WorldMapTable.FieldRows(packs).Select(r => r.Id), Is.EqualTo(fresh.Root!.Elements("fieldData").Select(f => (int)f.Attribute("id"))));
         Assert.That(table.Fields.Count, Is.GreaterThan(1000));
     }
 

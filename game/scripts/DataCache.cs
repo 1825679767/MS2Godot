@@ -143,18 +143,17 @@ public static class DataCache
     static readonly Dictionary<string, System.WeakReference<QuestTable>> questTables = new(System.StringComparer.Ordinal);
 
     /// <summary>
-    /// The quest tables, from the cache when it holds this load (else parsed and cached); the outcome goes to the perf log.
+    /// The quest tables, read from the client's files.
     /// One table per data folder and load settings while it is in use: the NPC dialogs and the HUD's dialogs share it through
     /// <see cref="TextTables.Quests"/> (the table is read-only once loaded, but for the reward rates of <see cref="SetQuestRates"/>), so entering a field reads it once, not once per asker.
     /// </summary>
     public static QuestTable Quests(PackSet packs, QuestConfig c)
     {
-        string key = packs.DataDir + "\n" + QuestTable.CacheConfigEnabled(c.Languages, c.Locale, c.FeaturesOn);
+        string key = packs.DataDir + "\n" + QuestTable.LoadKey(c.Languages, c.Locale, c.FeaturesOn);
         lock (questTables)
         {
             if (questTables.TryGetValue(key, out var weak) && weak.TryGetTarget(out var had)) return had;
-            var t = QuestTable.LoadEnabled(packs, c.Languages, c.Locale, c.FeaturesOn, Store(packs.DataDir), out var outcome);
-            Log(outcome);
+            var t = QuestTable.LoadEnabled(packs, c.Languages, c.Locale, c.FeaturesOn);
             if (questRates != null) t.ApplyRates(questRates);
             questTables[key] = new(t);
             return t;
@@ -277,11 +276,6 @@ public static class DataCache
             try { if (build()) built.Add(name); }
             catch (System.Exception e) when (failed != null) { failed.Add($"{name} ({e.GetBaseException().Message})"); }
         }
-        Table("field graph", () => { built.AddRange(QuestMapGraph.BuildCache(packs, s)); return false; });
-        progress?.Invoke(0.1);
-        Table("map files", () => PerFileTable.BuildCache(packs, s, "map/", "fieldData"));
-        Table("npc files", () => PerFileTable.BuildCache(packs, s, "npc/", "npc"));
-        Table("quest files", () => PerFileTable.BuildCache(packs, s, "quest/", "quest"));
         Table("guide events", () => Ms2.Ui.Guide.GuideTable.BuildCache(packs, s));
         // the item models' heads and slots: an item's first tooltip and its worn look read them
         Table("item models", () => Ms2.Ui.Items.ItemModelTable.BuildCache(packs, s));
@@ -294,8 +288,7 @@ public static class DataCache
         BuildLanguage(packs, quests, s, built, f => progress?.Invoke(0.3 + 0.7 * f), failed);
     }
 
-    /// <summary>The tables that hold a language's text (after the ones that hold none: the beauty coupons look their items up
-    /// in the item files, GMS2's npc rows are read from the npc files). A table with a language in its key belongs here, not in
+    /// <summary>The tables that hold a language's text (after the ones that hold none). A table with a language in its key belongs here, not in
     /// <see cref="Build(PackSet, QuestConfig, System.Action{string, double})"/>'s own list: a language chosen in the session
     /// finds only these missing. With <paramref name="failed"/> (that language's build) a table that cannot be built or written is
     /// named there and the others are still built, and the build ends between two tables once <paramref name="wanted"/> says no;
@@ -310,13 +303,9 @@ public static class DataCache
             catch (System.Exception e) when (failed != null) { failed.Add($"{name} ({e.GetBaseException().Message})"); }
             progress?.Invoke(done);
         }
-        Table("quests", () => QuestTable.BuildCacheEnabled(packs, c.Languages, c.Locale, c.FeaturesOn, s), 0.6);
-        Table("missions", () => FieldMissions.BuildCacheEnabled(packs, c.Languages, c.Locale, c.FeaturesOn, s), 0.8);
-        Table("gametables", () => Ms2.Ui.GameTables.BuildCache(packs, c.Language, s), 0.85);
-        // the npc rows and names: every field's npc spawn and quest guide read them
-        Table("npc table", () => NpcTable.BuildCache(packs, c.Language, s), 0.9);
+        Table("gametables", () => Ms2.Ui.GameTables.BuildCache(packs, c.Language, s), 0.5);
         // the npc talk scripts and their texts: every field's first talk check reads them
-        Table("npc scripts", () => NpcScriptTable.BuildCache(packs, c.Language, s), 0.95);
+        Table("npc scripts", () => NpcScriptTable.BuildCache(packs, c.Language, s), 0.8);
         Table("guide strings", () => Ms2.Ui.Guide.GuideStrings.BuildCache(packs, c.Language, s), 1);
     }
 

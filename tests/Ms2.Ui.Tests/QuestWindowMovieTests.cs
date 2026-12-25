@@ -49,7 +49,7 @@ public partial class QuestWindowMovieTests
             var log = new QuestLog(table, j.State)
             {
                 Meta = QuestMapGraph.SharedMeta(packs), CurrentField = () => Field,
-                FieldCodes = QuestTable.FieldCodes(packs, Ms2.Formats.World.FieldData.Document(packs)),
+                FieldCodes = QuestTable.FieldCodes(packs),
             };
             // the buttons a quest has go by its number, so that every count and every button comes up
             j.C = new QuestDialogController { Log = log, Detail = new QuestDetailContext { FieldId = Field, Buttons = (d, q) => EveryButton.Skip(q.Id % 7).Take(q.Id % 4).ToArray() } };

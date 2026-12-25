@@ -2,7 +2,6 @@ using System.Globalization;
 using System.Xml.Linq;
 using Ms2.Formats.Pack;
 using Ms2.Formats.Text;
-using Ms2.Formats.Cache;
 using Ms2.Ui;
 
 namespace Ms2.Formats.World;
@@ -13,8 +12,8 @@ namespace Ms2.Formats.World;
 /// table row holds, plus the locale and feature attributes the KMS rows of these tables do not carry.
 /// A data-shape adapter: the client reads its own layout (single tables), and the GMS2 client's reader and path rule are
 /// not in the restored source (its exe is packed, so unread; STILL-OPEN). The id is the file name's number.
-/// Reading thousands of files is done once per install: <see cref="BuildCache"/> at setup writes the merged table into the
-/// install's cache store and a launch reads that one file (<see cref="Rows"/>), not the files.
+/// A reader that wants one row reads its one file (<see cref="Entries"/>); one that needs a value of every row reads the
+/// files side by side (<see cref="Read"/>).
 /// </summary>
 public static class PerFileTable
 {
@@ -26,53 +25,30 @@ public static class PerFileTable
     /// holding a copy of the environment the client picks (FeatureElements.SelectEnvironment, FUN_14028f8d0) with its locale and
     /// feature attributes dropped, which is the shape of the KMS row's single &lt;environment&gt;. A file without an available
     /// environment or a readable name or content has no row. Null when the pack has no such file, so a table that is absent
-    /// in this data stays absent. Read only: the document is shared.
+    /// in this data stays absent. A tree is made of every file on each
+    /// call: for a reader that needs a document; the game's tables take <see cref="Read"/>.
     /// </summary>
-    public static XDocument Rows(PackSet packs, string folder, string row)
+    public static XDocument Rows(PackSet packs, string folder, string row) => Has(packs, folder) ? Parse(packs, folder, row) : null;
+
+    /// <summary>One file of a folder: its id, its &lt;ms2&gt; root and the environment the client picks of it (not there where none is available).</summary>
+    public readonly record struct FileRow(long Id, TableXml.Node File, TableXml.Node Environment);
+
+    /// <summary>
+    /// The files under <paramref name="folder"/>, read side by side with the byte reader, in the pack's order. A file whose
+    /// content is not readable has no root and no environment. Not kept: the caller takes what it needs of them.
+    /// </summary>
+    public static FileRow[] Read(PackSet packs, string folder)
     {
-        // shared per pack set and folder while a reader holds it (the readers only read the tree); see built
-        var cache = built.GetOrCreateValue(packs);
-        lock (cache)
+        var files = Entries(packs, folder).ToArray();
+        var read = new FileRow[files.Length];
+        ForEach(files.Length, i =>
         {
-            string key = folder + "|" + row;
-            bool had = cache.TryGetValue(key, out var held);
-            if (had && held == null) return null;
-            if (had && held.TryGetTarget(out var kept)) return kept;
-            if (!Has(packs, folder)) { cache[key] = null; return null; }
-            XDocument doc;
-            var store = CacheStore.Of?.Invoke(packs);
-            if (store == null) doc = Parse(packs, folder, row);
-            else
-            {
-                var t = store.Get(Piece(folder), Config(packs), Code, () => new Table(Parse(packs, folder, row)),
-                    Write, Read, (a, b) => Text(a.Doc) == Text(b.Doc) ? null : "rows differ", out var outcome);
-                CacheStore.Logged?.Invoke(outcome);
-                doc = t.Doc;
-            }
-            if (had) { held.SetTarget(doc); Interlocked.Increment(ref rereads); }
-            else cache[key] = new WeakReference<XDocument>(doc);
-            return doc;
-        }
+            TableXml.Node root = default;
+            try { root = TableXml.Read(packs, "Xml", files[i].Value).Root; } catch (System.Xml.XmlException) { }
+            read[i] = new FileRow(files[i].Key, root, root.Exists ? FeatureElements.SelectEnvironment(packs, root) : default);
+        });
+        return read;
     }
-
-    static int rereads;
-    /// <summary>The folders read again after a collection freed their document (<see cref="built"/>).</summary>
-    public static int Rereads => Volatile.Read(ref rereads);
-
-    /// <summary>Writes the merged table of the folder into the install's cache store when it is missing (the setup step); true when written.</summary>
-    public static bool BuildCache(PackSet packs, CacheStore store, string folder, string row) =>
-        Has(packs, folder) && store.Ensure(Piece(folder), Config(packs), Code, () => new Table(Parse(packs, folder, row)), Write);
-
-    sealed record Table(XDocument Doc);
-    /// <summary>The cache config: the features stamp and the data's locale, which SelectEnvironment picks the rows by (a loose table/na or table/kr folder changes it).</summary>
-    internal static string Config(PackSet packs) => LobbyFeatures.Stamp(packs) + "|" + LobbyFeatures.LocaleOf(packs);
-    static string Piece(string folder) => "perfile-" + folder.TrimEnd('/');
-    static string Code => CacheStore.Build(typeof(PerFileTable).Assembly);
-    static string Text(XDocument d) => d?.ToString(SaveOptions.DisableFormatting) ?? "";
-    static byte[] Write(Table t) => Serialize(t.Doc);
-    internal static byte[] Serialize(XDocument d) => System.Text.Encoding.UTF8.GetBytes(Text(d));
-    internal static XDocument Deserialize(byte[] body) => Read(body).Doc;
-    static Table Read(byte[] body) => new(body.Length == 0 ? null : PackXml.Parse(body));
 
     static bool Has(PackSet packs, string folder) => packs.List("Xml").Any(n => n.StartsWith(folder, StringComparison.Ordinal) && n.EndsWith(".xml", StringComparison.Ordinal));
 
@@ -90,14 +66,6 @@ public static class PerFileTable
         if (environment.Element("effectdummy") == null && file.Element("effectdummy") is { } dummies) environment.Add(new XElement(dummies));
     }
 
-    /// <summary>
-    /// The documents of <see cref="Rows"/> per pack set, by "folder|row", held weakly (null: the data has no such files). The
-    /// npc and quest readers (NpcTable, RegionSpawnTable, QuestTable, BoldWords) each build their own table from a document
-    /// once and keep that, so a document read at load is garbage after them: GMS2's npc and quest documents are some 200 MB
-    /// the process held to the end. (FieldData keeps the map document it reads, so that one stays.) A reader after a full collection reads the cache file again (<see cref="Rereads"/>).
-    /// </summary>
-    static readonly PackCache<Dictionary<string, WeakReference<XDocument>>> built = new();
-
     static IEnumerable<(string Name, XElement Root)> Files(PackSet packs, string folder)
     {
         foreach (var name in packs.List("Xml"))
@@ -109,6 +77,25 @@ public static class PerFileTable
             yield return (name, root);
         }
     }
+
+    /// <summary>The entries of the data that keeps one file per row, by the number in the file's name; empty for a folder the
+    /// data does not have. From the pack's list of names, once per pack set and folder.</summary>
+    public static IReadOnlyDictionary<long, string> Entries(PackSet packs, string folder) =>
+        entries.GetOrCreateValue(packs).GetOrAdd(folder, static (folder, packs) =>
+        {
+            var index = new Dictionary<long, string>();
+            foreach (var name in packs.List("Xml"))
+                if (name.StartsWith(folder, StringComparison.Ordinal) && name.EndsWith(".xml", StringComparison.Ordinal) && IdOf(name) is long id) index[id] = name;
+            return index;
+        }, packs);
+
+    static readonly PackCache<System.Collections.Concurrent.ConcurrentDictionary<string, IReadOnlyDictionary<long, string>>> entries = new();
+
+    /// <summary>Runs <paramref name="one"/> for each of <paramref name="count"/> files on a few threads (a pack is read and a file
+    /// listed on any thread): the files of a folder are thousands of small ones.</summary>
+    public static void ForEach(int count, Action<int> one) =>
+        Parallel.ForEach(System.Collections.Concurrent.Partitioner.Create(0, Math.Max(count, 1), Math.Max(count / 64, 16)), new ParallelOptions { MaxDegreeOfParallelism = Math.Clamp(Environment.ProcessorCount - 1, 1, 8) },
+            range => { for (int i = range.Item1; i < range.Item2 && i < count; i++) one(i); });
 
     static long? IdOf(string name)
     {

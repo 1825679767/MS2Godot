@@ -1,6 +1,5 @@
 using Ms2.Formats.Text;
 using System.Text;
-using System.Xml.Linq;
 using Ms2.Formats.Pack;
 using Ms2.Formats.World;
 
@@ -269,7 +268,8 @@ public sealed partial class QuestTable
     public QuestTable(string locale, Func<string, bool> featureOn)
     {
         this.locale = locale;
-        Wire(featureOn);
+        this.featureOn = featureOn ?? (_ => true);
+        Words.QuestName = id => QuestName(id);
     }
 
     // a quest's completion exp and money as the files give them, once rates were applied
@@ -308,16 +308,6 @@ public sealed partial class QuestTable
         }
     }
 
-    /// <summary>The table's functions over its own data: set by the constructor, and again on a table read from a cache
-    /// (with the overlay of its pack set, which the parse gives <see cref="Rewards"/> itself).</summary>
-    void Wire(Func<string, bool> featureOn, BalanceOverlay balance = null)
-    {
-        Rewards?.Follow(balance);
-        this.featureOn = featureOn ?? (_ => true);
-        Words.QuestName = id => QuestName(id);
-        if (commonStrings != null) Common = CommonString;
-    }
-
     string CommonString(string key) => commonStrings.TryGetValue(key, out var v) ? v : "";
 
     /// <summary>
@@ -330,24 +320,14 @@ public sealed partial class QuestTable
         bool koreanGivesWay = languages.Length == 0 || !string.Equals(languages[0], "kr", StringComparison.OrdinalIgnoreCase);   // the game's own order is kr first: its folder is the one it reads
         var entries = packs.List("Xml").ToList();
         if (packs.Exists("Xml", QuestDataFile))
-            try { t.AddQuests(Parse(PackXml.Text(packs.Read("Xml", QuestDataFile)))); } catch (System.Xml.XmlException) { }
-        else if (PerFileTable.Rows(packs, "quest/", "quest") is { } perFile) t.AddQuests(PerFileQuests(perFile));      // GMS2: quest/<id>.xml
+            try { using var x = TableXml.Read(packs, "Xml", QuestDataFile); t.AddQuests(x); } catch (System.Xml.XmlException) { }
+        else t.AddPerFileQuests(packs);      // GMS2: quest/<id>.xml
         t.BuildIndexes();
         if (packs.Exists("Xml", "table/questgrouptable.xml"))
-            try { t.AddGroups(Parse(PackXml.Text(packs.Read("Xml", "table/questgrouptable.xml")))); } catch (System.Xml.XmlException) { }
+            try { using var x = TableXml.Read(packs, "Xml", "table/questgrouptable.xml"); t.AddGroups(x); } catch (System.Xml.XmlException) { }
         t.Rewards = QuestRewards.Load(packs, locale, t.Available);
 
-        foreach (var (table, file) in ReservedWords.Tables)
-            foreach (var lang in languages)
-            {
-                string entry = $"string/{lang}/{file}.xml";
-                if (!packs.Exists("Xml", entry)) continue;
-                t.Words.AddTable(table, packs.Read("Xml", entry), t.Available, fillOnly: true);
-            }
-
-        t.Words.AddGameStringTables(packs, languages);
-        t.Words.BuildPlurals(languages);
-        t.Words.ResolveTables();
+        t.Words.ReadTables(packs, languages, t.Available);
         t.Words.LoadBold(packs, t.Available, FieldMeta.EntryOf(packs) != null ? QuestMapGraph.SharedMeta(packs).ParentFields : null);   // the shared table, not a second read
 
         var common = t.commonStrings = new Dictionary<string, string>();
@@ -355,8 +335,8 @@ public sealed partial class QuestTable
         {
             string entry = $"string/{lang}/stringcommon.xml";
             if (!packs.Exists("Xml", entry)) continue;
-            foreach (var k in Parse(PackXml.Text(packs.Read("Xml", entry))).Descendants("key"))
-                common.TryAdd((string)k.Attribute("id") ?? "", ((string)k.Attribute("value") ?? "").Replace("\\n", "\n"));
+            foreach (var k in XmlRows.Elements(packs, "Xml", entry, "key"))
+                common.TryAdd(k["id"] ?? "", (k["value"] ?? "").Replace("\\n", "\n"));
         }
         t.Common = t.CommonString;
 
@@ -368,20 +348,18 @@ public sealed partial class QuestTable
                                         && n.EndsWith(".xml", StringComparison.OrdinalIgnoreCase)).OrderBy(n => n, StringComparer.Ordinal).ToList();
             var chapterRows = new Dictionary<int, Chapter>();
             var nameRows = new Dictionary<uint, QuestDescription>();
-            foreach (var entry in files)
+            var docs = new TableXml[files.Count];
+            Parallel.For(0, files.Count, i =>
             {
-                string file = entry[(entry.LastIndexOf('/') + 1)..].ToLowerInvariant();
-                XDocument doc;
-                if (file.Contains("chapterdescription", StringComparison.Ordinal))
-                {
-                    try { doc = Parse(PackXml.Text(packs.Read("Xml", entry))); } catch (System.Xml.XmlException) { continue; }
-                    t.AddChapters(doc, chapterRows);
-                }
-                else if (file.StartsWith("questdescription", StringComparison.Ordinal))
-                {
-                    try { doc = Parse(PackXml.Text(packs.Read("Xml", entry))); } catch (System.Xml.XmlException) { continue; }
-                    t.AddDescriptions(doc, nameRows);
-                }
+                string file = files[i][(files[i].LastIndexOf('/') + 1)..].ToLowerInvariant();
+                if (!file.Contains("chapterdescription", StringComparison.Ordinal) && !file.StartsWith("questdescription", StringComparison.Ordinal)) return;
+                try { docs[i] = TableXml.Read(packs, "Xml", files[i]); } catch (System.Xml.XmlException) { }
+            });
+            for (int i = 0; i < docs.Length; i++)
+            {
+                if (docs[i] == null) continue;
+                using var doc = docs[i];
+                if (files[i].Contains("chapterdescription", StringComparison.OrdinalIgnoreCase)) t.AddChapters(doc, chapterRows); else t.AddDescriptions(doc, nameRows);
             }
             foreach (var (id, c) in chapterRows) t.chapters.TryAdd(id, c);
             foreach (var (id, n) in nameRows)
@@ -393,30 +371,37 @@ public sealed partial class QuestTable
 
     /// <summary>
     /// GMS2 keeps a file per quest: quest/&lt;id&gt;.xml holds &lt;environment&gt; blocks whose &lt;quest&gt; has the children of the KMS
-    /// &lt;quest id&gt; row. The rows of <see cref="PerFileTable.Rows"/> (the environment the client picks) become &lt;quest id&gt; rows of
-    /// that shape. The global client's LoadQuestFile (@0x14042c5b0) returns without a quest when no environment passes its
-    /// locale and feature test (@0x140246a70): 55 files (71000009 to 71000194) write a content name such as "Fishing" as the
-    /// locale, and no client has that locale, so those quests are not in the game.
+    /// &lt;quest id&gt; row; the quest is the one of the environment the client picks. The global client's LoadQuestFile
+    /// (@0x14042c5b0) returns without a quest when no environment passes its locale and feature test (@0x140246a70): 55 files
+    /// (71000009 to 71000194) write a content name such as "Fishing" as the locale, and no client has that locale, so those
+    /// quests are not in the game.
     /// </summary>
-    static XDocument PerFileQuests(XDocument rows)
+    void AddPerFileQuests(PackSet packs)
     {
-        var root = new XElement("ms2");
-        foreach (var row in rows.Root.Elements("quest"))
-            if (row.Element("environment")?.Element("quest") is { } q)
-                root.Add(new XElement("quest", row.Attribute("id"), q.Elements()));
-        return new XDocument(root);
+        var files = PerFileTable.Entries(packs, "quest/").ToArray();
+        var read = new QuestData[files.Length];
+        PerFileTable.ForEach(files.Length, i =>
+        {
+            try
+            {
+                using var x = TableXml.Read(packs, "Xml", files[i].Value);
+                if (Ms2.Ui.FeatureElements.SelectEnvironment(packs, x.Root).Element("quest") is { Exists: true } q) read[i] = Load((uint)files[i].Key, q, featureOn);
+            }
+            catch (System.Xml.XmlException) { }
+        });
+        foreach (var d in read) if (d != null) Add(d);
     }
 
     /// <summary>QuestDataTable::LoadQuestData's file (GetXmlPath("QuestData", "QuestData.xml"), questdata.cpp:1800).</summary>
     const string QuestDataFile = "questdata/questdata.xml";
 
     /// <summary>IsElementFeatureEnabled (commonutil.cpp:1034): no feature, or an enabled one.</summary>
-    bool FeatureEnabled(XElement e) => (string)e.Attribute("feature") is not { Length: > 0 } f || featureOn(f);
+    bool FeatureEnabled(TableXml.Node e) => e["feature"] is not { Length: > 0 } f || featureOn(f);
 
     /// <summary>IsElementAvailable (commonutil.cpp): the client's locale (or none) and an enabled feature (or none).</summary>
-    public bool Available(XElement e) => Available((string)e.Attribute("locale"), (string)e.Attribute("feature"));
+    public bool Available(TableXml.Node e) => Available(e["locale"], e["feature"]);
 
-    /// <summary><see cref="Available(XElement)"/> on the element's locale and feature attributes (null when missing).</summary>
+    /// <summary><see cref="Available(TableXml.Node)"/> on the element's locale and feature attributes (null when missing).</summary>
     public bool Available(string loc, string feature)
     {
         if (!string.IsNullOrEmpty(loc) && !string.Equals(loc, locale, StringComparison.OrdinalIgnoreCase)) return false;
@@ -428,26 +413,31 @@ public sealed partial class QuestTable
     /// (IsElementFeatureEnabled; no locale test), loaded by CQuestData::Load. A quest id already read keeps its first row
     /// (m_quests.insert).
     /// </summary>
-    public void AddQuests(XDocument doc)
+    public void AddQuests(TableXml doc)
     {
-        if (doc.Root is not { Name.LocalName: "ms2" } root) return;
+        if (doc.Root is not { Name: "ms2" } root) return;
         foreach (var q in root.Elements("quest"))
         {
             if (!FeatureEnabled(q)) continue;
-            var d = Load(q, featureOn);
-            if (quests.TryAdd((uint)d.Id, d)) questById.Add((uint)d.Id, d);
+            uint id = 0;
+            QueryUInt(q, "id", ref id);
+            Add(Load(id, q, featureOn));
         }
+    }
+
+    void Add(QuestData d)
+    {
+        if (quests.TryAdd((uint)d.Id, d)) questById.Add((uint)d.Id, d);
     }
 
     /// <summary>
     /// CQuestData::Load (@0x1407495d0, questdata.cpp:1276): the &lt;quest&gt;'s id, then each child it reads when present; it
     /// always succeeds.
     /// </summary>
-    static QuestData Load(XElement q, Func<string, bool> featureOn)
+    static QuestData Load(uint id, TableXml.Node q, Func<string, bool> featureOn)
     {
-        var d = new QuestData();
-        QueryUInt(q, "id", ref d.Id);
-        var basic = q.Element("basic") ?? new XElement("basic");
+        var d = new QuestData { Id = (int)id };
+        var basic = q.Element("basic");
         QueryInt(basic, "chapterID", ref d.Chapter);
         QueryInt(basic, "standardLevel", ref d.Level);
         QueryBool(basic, "exceptChapterClear", ref d.ExceptChapterClear);
@@ -461,77 +451,77 @@ public sealed partial class QuestTable
         QueryBool(basic, "disableGiveup", ref d.DisableGiveup);
         QueryBool(basic, "usePostbox", ref d.UsePostbox);
         QueryBool(basic, "useReEntryHiddenMap", ref d.UseReEntryHiddenMap);
-        foreach (var p in FieldMissions.Tokens((string)basic.Attribute("property"), ","))
+        foreach (var p in FieldMissions.Tokens(basic["property"], ","))
         {
             int bit = ParseProperty(p.Trim());
             if (bit < 4) d.Properties |= 1 << bit;
         }
         QueryBool(basic, "autoStart", ref d.AutoStart);
-        d.Schedule = (string)basic.Attribute("eventTag") ?? "";
-        string period = (string)basic.Attribute("usePeriod") ?? "";
+        d.Schedule = basic["eventTag"] ?? "";
+        string period = basic["usePeriod"] ?? "";
         int reset = DayNumber(period);
         if (reset != 0) d.ResetType = reset;
         else d.DurationMinutes = FieldMissions.Int(period);
         var require = q.Element("require");
-        if (require != null) LoadRequire(require, d);
-        if (q.Element("progressMap") is { } progressMap) d.Fields = Split((string)progressMap.Attribute("progressMap"));
-        if (q.Element("guide") is { } guide)
+        if (require.Exists) LoadRequire(require, d);
+        if (q.Element("progressMap") is { Exists: true } progressMap) d.Fields = Split(progressMap["progressMap"]);
+        if (q.Element("guide") is { Exists: true } guide)
         {
-            d.GuideType = ParseGuideType((string)guide.Attribute("guideType"));
-            if (guide.Attribute("guideGroup") != null) d.GuideGroup = ParseGuideGroup((string)guide.Attribute("guideGroup"));
-            d.GuideIcon = (string)guide.Attribute("guideIcon") ?? "";
+            d.GuideType = ParseGuideType(guide["guideType"]);
+            if (guide.Has("guideGroup")) d.GuideGroup = ParseGuideGroup(guide["guideGroup"]);
+            d.GuideIcon = guide["guideIcon"] ?? "";
             QueryUShort(guide, "guideMinLevel", ref d.GuideMinLevel);
             QueryUShort(guide, "guideMaxLevel", ref d.GuideMaxLevel);
         }
-        if (q.Element("eventMission") is { } eventMission) d.EventMission = ParseEventMission((string)eventMission.Attribute("event"));
-        if (q.Element("notify") is { } notify)
+        if (q.Element("eventMission") is { Exists: true } eventMission) d.EventMission = ParseEventMission(eventMission["event"]);
+        if (q.Element("notify") is { Exists: true } notify)
         {
-            d.AcceptSound = (string)notify.Attribute("acceptSoundKey") ?? "";
-            d.CompleteSound = (string)notify.Attribute("completeSoundKey") ?? "";
-            if ((string)notify.Attribute("completeUiEffect") is { } effect) d.CompleteUiEffect = ParseCompleteUiEffect(effect);
+            d.AcceptSound = notify["acceptSoundKey"] ?? "";
+            d.CompleteSound = notify["completeSoundKey"] ?? "";
+            if (notify["completeUiEffect"] is { } effect) d.CompleteUiEffect = ParseCompleteUiEffect(effect);
         }
-        if (q.Element("mentoringMission") is { } mentoring)
+        if (q.Element("mentoringMission") is { Exists: true } mentoring)
         {
-            d.MentoringIcon = (string)mentoring.Attribute("mentoringIcon") ?? "";
+            d.MentoringIcon = mentoring["mentoringIcon"] ?? "";
             QueryInt(mentoring, "openingDay", ref d.MentoringOpeningDay);
             QueryInt(mentoring, "mentoringSeason", ref d.MentoringSeason);
         }
         var start = q.Element("start");
-        if (start != null) QueryUInt(start, "npc", ref d.StartNpc);
+        if (start.Exists) QueryUInt(start, "npc", ref d.StartNpc);
         var complete = q.Element("complete");
-        if (complete != null) QueryUInt(complete, "npc", ref d.CompleteNpc);
+        if (complete.Exists) QueryUInt(complete, "npc", ref d.CompleteNpc);
         // 0x42 = EnableGoToNpc (featuremanager.cpp:261-262); questdata.cpp:1479-1487
-        if (featureOn("EnableGoToNpc") && q.Element("gotoNpc") is { } gotoNpc)
+        if (featureOn("EnableGoToNpc") && q.Element("gotoNpc") is { Exists: true } gotoNpc)
         {
             QueryInt(gotoNpc, "enable", ref d.GotoNpcEnable);
             QueryUInt(gotoNpc, "gotoField", ref d.GotoNpcField);
             QueryInt(gotoNpc, "gotoPortal", ref d.GotoNpcPortal);
         }
-        if (q.Element("gotoDungeon") is { } gotoDungeon)
+        if (q.Element("gotoDungeon") is { Exists: true } gotoDungeon)
         {
             QueryInt(gotoDungeon, "state", ref d.GotoDungeonState);
             QueryUInt(gotoDungeon, "gotoDungeon", ref d.GotoDungeonRoom);
             QueryUInt(gotoDungeon, "gotoInstanceID", ref d.GotoDungeonField);
         }
-        if (q.Element("remoteAccept") is { } remoteAccept)
+        if (q.Element("remoteAccept") is { Exists: true } remoteAccept)
         {
-            d.RemoteAccept = ParseRemote((string)remoteAccept.Attribute("useRemote"), d.RemoteAccept);
+            d.RemoteAccept = ParseRemote(remoteAccept["useRemote"], d.RemoteAccept);
             QueryUInt(remoteAccept, "requireField", ref d.RemoteRequireField);
         }
-        if (q.Element("remoteComplete") is { } remoteComplete)
+        if (q.Element("remoteComplete") is { Exists: true } remoteComplete)
         {
-            d.RemoteComplete = ParseRemote((string)remoteComplete.Attribute("useRemote"), d.RemoteComplete);
+            d.RemoteComplete = ParseRemote(remoteComplete["useRemote"], d.RemoteComplete);
             QueryUInt(remoteComplete, "requireField", ref d.RemoteCompleteField);
             QueryInt(remoteComplete, "requireDungeonClear", ref d.RemoteCompleteDungeonClear);
         }
-        if (q.Element("dispatch") is { } dispatch)
+        if (q.Element("dispatch") is { Exists: true } dispatch)
         {
-            d.DispatchType = ParseDispatch((string)dispatch.Attribute("type"), d.DispatchType);
+            d.DispatchType = ParseDispatch(dispatch["type"], d.DispatchType);
             QueryUInt(dispatch, "field", ref d.DispatchField);
             QueryInt(dispatch, "portal", ref d.DispatchPortal);
             QueryInt(dispatch, "script", ref d.DispatchScript);
         }
-        if (q.Element("summonPortal") is { } summonPortal)
+        if (q.Element("summonPortal") is { Exists: true } summonPortal)
         {
             QueryInt(summonPortal, "fieldID", ref d.SummonPortalField);
             QueryInt(summonPortal, "portalID", ref d.SummonPortalId);
@@ -545,15 +535,15 @@ public sealed partial class QuestTable
             foreach (var n in c.Elements("navi"))
             {
                 navi ??= new List<QuestNaviTarget>();
-                navi.Add(new QuestNaviTarget(NaviKind((string)n.Attribute("type")), Split((string)n.Attribute("code")),
-                    Split((string)n.Attribute("map"))));
+                navi.Add(new QuestNaviTarget(NaviKind(n["type"]), Split(n["code"]),
+                    Split(n["map"])));
             }
             if (navi != null) d.Navigation[index] = navi;
         }
-        if ((string)basic.Attribute("alliance") is { } alliance) d.Alliance = QuestRewards.ParseAlliance(alliance);
-        if ((string)basic.Attribute("rank") is { } rank) d.Rank = QuestRewards.ParseRank(rank);
+        if (basic["alliance"] is { } alliance) d.Alliance = QuestRewards.ParseAlliance(alliance);
+        if (basic["rank"] is { } rank) d.Rank = QuestRewards.ParseRank(rank);
         var reward = q.Element("completeReward");
-        if (reward != null)
+        if (reward.Exists)
         {
             var c = d.Complete;
             QueryInt(reward, "money", ref c.Money);
@@ -565,25 +555,25 @@ public sealed partial class QuestTable
             QueryInt(reward, "missionPoint", ref c.MissionPoint);
             QueryInt(reward, "useMainFamePoint", ref c.UseMainFamePoint);
             QueryInt(reward, "rewardExpExtra", ref c.RewardExpExtra);
-            if ((string)reward.Attribute("relativeExp") is { } relExp) c.RelativeExp = QuestRewards.ParseExpType(relExp);
-            if ((string)reward.Attribute("relativeMeso") is { } relMeso) c.RelativeMeso = QuestRewards.ParseRewardContents(relMeso);
-            if ((string)reward.Attribute("weddingExp") is { } wedding && ScanInt(wedding, out long weddingExp)) c.WeddingExp = weddingExp;
+            if (reward["relativeExp"] is { } relExp) c.RelativeExp = QuestRewards.ParseExpType(relExp);
+            if (reward["relativeMeso"] is { } relMeso) c.RelativeMeso = QuestRewards.ParseRewardContents(relMeso);
+            if (reward["weddingExp"] is { } wedding && ScanInt(wedding, out long weddingExp)) c.WeddingExp = weddingExp;
             QueryInt(reward, "karma", ref c.Karma);
             QueryInt(reward, "lu", ref c.Lu);
             // the <v> rows QuestRewardItem::LoadXml (:895) takes: one whose feature is on, code, rank and count
             foreach (var v in reward.Elements("v"))
             {
-                if ((string)v.Attribute("feature") is { Length: > 0 } f && !featureOn(f)) continue;
+                if (v["feature"] is { Length: > 0 } f && !featureOn(f)) continue;
                 c.ChoiceRewards.Add(RewardItem(v));
             }
             c.ForEveryone = Gms2Rewards(reward, featureOn("GlobalQuestRewardItem"), c.ChoiceRewards);
         }
         // <acceptReward>'s <v> rows into m_rewards (questdata.cpp:1432), loaded as the complete reward's are
-        if (q.Element("acceptReward") is { } accept)
+        if (q.Element("acceptReward") is { Exists: true } accept)
         {
             foreach (var v in accept.Elements("v"))
             {
-                if ((string)v.Attribute("feature") is { Length: > 0 } f && !featureOn(f)) continue;
+                if (v["feature"] is { Length: > 0 } f && !featureOn(f)) continue;
                 d.AcceptRewards.Add(RewardItem(v));
             }
             d.AcceptForEveryone = Gms2Rewards(accept, global: false, d.AcceptRewards);
@@ -591,7 +581,7 @@ public sealed partial class QuestTable
         return d;
     }
 
-    static QuestRewardItem RewardItem(XElement v)
+    static QuestRewardItem RewardItem(TableXml.Node v)
     {
         int code = 0, itemRank = 0, count = 0;
         QueryInt(v, "code", ref code);
@@ -609,9 +599,9 @@ public sealed partial class QuestTable
     /// data set and its reward page is never told of one; it is not read. Adds the rows to <paramref name="to"/> and gives the number
     /// of those for everybody, null for a reward without such rows.
     /// </summary>
-    static int? Gms2Rewards(XElement reward, bool global, List<QuestRewardItem> to)
+    static int? Gms2Rewards(TableXml.Node reward, bool global, List<QuestRewardItem> to)
     {
-        static List<QuestRewardItem> Rows(XElement e, string name) => e.Elements(name).Select(Gms2RewardItem).ToList();
+        static List<QuestRewardItem> Rows(TableXml.Node e, string name) => e.Elements(name).ToList().Select(Gms2RewardItem).ToList();
         bool any = false;
         void Add(string plain, string own)
         {
@@ -628,7 +618,7 @@ public sealed partial class QuestTable
         return any ? everybody : null;
     }
 
-    static QuestRewardItem Gms2RewardItem(XElement v)
+    static QuestRewardItem Gms2RewardItem(TableXml.Node v)
     {
         int code = 0, itemRank = 1, count = 0;
         QueryInt(v, "code", ref code);
@@ -642,14 +632,14 @@ public sealed partial class QuestTable
     /// one leaves the default, false), which would drop every GMS2 account quest, so a number reads as not 0.
     /// INFERRED: the GMS2 reader is not in the restored source; 2 is read as an account quest.
     /// </summary>
-    static void QueryAccount(XElement basic, ref bool v)
+    static void QueryAccount(TableXml.Node basic, ref bool v)
     {
-        if (int.TryParse((string)basic.Attribute("account"), System.Globalization.NumberStyles.Integer, System.Globalization.CultureInfo.InvariantCulture, out int n)) v = n != 0;
+        if (int.TryParse(basic["account"], System.Globalization.NumberStyles.Integer, System.Globalization.CultureInfo.InvariantCulture, out int n)) v = n != 0;
         else QueryBool(basic, "account", ref v);
     }
 
     /// <summary>The &lt;require&gt; attributes (CQuestData::Load); groupID is kept only for a quest that is not locked.</summary>
-    static void LoadRequire(XElement e, QuestData d)
+    static void LoadRequire(TableXml.Node e, QuestData d)
     {
         var r = d.Require;
         QueryUShort(e, "level", ref r.Level);
@@ -661,31 +651,31 @@ public sealed partial class QuestTable
         QueryUInt(e, "dungeon", ref r.Dungeon);
         QueryUInt(e, "unrequireDungeon", ref r.UnrequireDungeon);
         QueryUInt(e, "enterDungeon", ref r.EnterDungeon);
-        if ((string)e.Attribute("alliance") is { } alliance) r.Alliance = QuestRewards.ParseAlliance(alliance);
+        if (e["alliance"] is { } alliance) r.Alliance = QuestRewards.ParseAlliance(alliance);
         QueryInt(e, "fameGrade", ref r.FameGrade);
         QueryInt(e, "masteryType", ref r.MasteryType);
         QueryInt(e, "masteryGrade", ref r.MasteryGrade);
-        r.DungeonBeginner = Split((string)e.Attribute("dungeonBeginner"));
+        r.DungeonBeginner = Split(e["dungeonBeginner"]);
         QueryInt(e, "mentor", ref r.Mentor);
         QueryInt(e, "mentee", ref r.Mentee);
         QueryInt(e, "vip", ref r.Vip);
-        r.Equipment = Split((string)e.Attribute("equipment"));
-        r.SubJob = SplitInt((string)e.Attribute("subJob"));
-        r.ProgressQuest = Split((string)e.Attribute("progressQuest"));
-        string guildLevel = (string)e.Attribute("guildLevel") ?? "";
+        r.Equipment = Split(e["equipment"]);
+        r.SubJob = SplitInt(e["subJob"]);
+        r.ProgressQuest = Split(e["progressQuest"]);
+        string guildLevel = e["guildLevel"] ?? "";
         if (guildLevel.Length > 0) r.GuildLevel = FieldMissions.Int(guildLevel);
-        var unreq = ((string)e.Attribute("unreqAchievement") ?? "").Split(',', StringSplitOptions.RemoveEmptyEntries);
+        var unreq = (e["unreqAchievement"] ?? "").Split(',', StringSplitOptions.RemoveEmptyEntries);
         if (unreq.Length == 2)
         {
             r.UnreqAchievement = FieldMissions.Int(unreq[0]);
             r.UnreqAchievementGrade = FieldMissions.Int(unreq[1]);
         }
-        d.RequireQuest = Split((string)e.Attribute("quest"));
-        d.SelectableQuest = Split((string)e.Attribute("selectableQuest"));
-        r.Job = SplitInt((string)e.Attribute("job"));
-        r.Unrequire = Split((string)e.Attribute("unrequire"));
-        r.UnrequireGroup = SplitInt((string)e.Attribute("unrequireGroup"));
-        r.DayOfWeek = SplitInt((string)e.Attribute("dayOfWeek"));
+        d.RequireQuest = Split(e["quest"]);
+        d.SelectableQuest = Split(e["selectableQuest"]);
+        r.Job = SplitInt(e["job"]);
+        r.Unrequire = Split(e["unrequire"]);
+        r.UnrequireGroup = SplitInt(e["unrequireGroup"]);
+        r.DayOfWeek = SplitInt(e["dayOfWeek"]);
         int group = 0;
         QueryInt(e, "groupID", ref group);
         if (group != 0 && !d.Locking) r.GroupId = group;
@@ -737,16 +727,16 @@ public sealed partial class QuestTable
     /// QuestDataTable::LoadQuestGroupTable (@0x140750120): each available &lt;group&gt; of &lt;ms2&gt;: id, pickCount (1 when
     /// absent) and dependency (ParseScope: global 0, character 1, account 2). A later row of an id replaces it.
     /// </summary>
-    public void AddGroups(XDocument doc)
+    public void AddGroups(TableXml doc)
     {
-        if (doc.Root is not { Name.LocalName: "ms2" } root) return;
+        if (doc.Root is not { Name: "ms2" } root) return;
         foreach (var g in root.Elements("group"))
         {
             if (!Available(g)) continue;
             int id = 0, count = 1;
             QueryInt(g, "id", ref id);
             QueryInt(g, "pickCount", ref count);
-            int kind = (string)g.Attribute("dependency") is { } dep ? ParseScope(dep) : 0;
+            int kind = g["dependency"] is { } dep ? ParseScope(dep) : 0;
             groupPicks[id] = (count, kind);
         }
     }
@@ -1001,19 +991,19 @@ public sealed partial class QuestTable
     /// read as an int (TinyXML QueryIntAttribute: "1" is a tutorial, a value that is not a number such as "OK" leaves it 0).
     /// A later row of the same id wins.
     /// </summary>
-    public void AddChapters(XDocument doc, Dictionary<int, Chapter> into)
+    public void AddChapters(TableXml doc, Dictionary<int, Chapter> into)
     {
-        foreach (var c in doc.Root?.Elements("chapter") ?? Enumerable.Empty<XElement>())
+        foreach (var c in doc.Root.Elements("chapter"))
         {
             if (!Available(c)) continue;
             int id = 0, tutorial = 0;
             QueryInt(c, "id", ref id);
             QueryInt(c, "isTutorial", ref tutorial);
-            into[id] = new Chapter(id, Words.ReplaceObjectWords((string)c.Attribute("name") ?? ""), tutorial != 0);
+            into[id] = new Chapter(id, Words.ReplaceObjectWords(c["name"] ?? ""), tutorial != 0);
         }
     }
 
-    public void AddChapters(XDocument doc) => AddChapters(doc, chapters);
+    public void AddChapters(TableXml doc) => AddChapters(doc, chapters);
 
     /// <summary>
     /// FUN_1416e4590: each quest's description row (the last available row of a quest wins): name and summary (both the
@@ -1021,18 +1011,18 @@ public sealed partial class QuestTable
     /// part trimmed on the right) and count parsed on "|". FUN_1416e43d0's object words are replaced when read. The rows
     /// of another locale are skipped, as the field mission texts are.
     /// </summary>
-    public void AddDescriptions(XDocument doc, Dictionary<uint, QuestDescription> into)
+    public void AddDescriptions(TableXml doc, Dictionary<uint, QuestDescription> into)
     {
         var rows = new Dictionary<uint, QuestDescription>();
-        foreach (var q in doc.Root?.Elements("quest") ?? Enumerable.Empty<XElement>())
+        foreach (var q in doc.Root.Elements("quest"))
         {
             if (!Available(q)) continue;
-            rows[(uint)FieldMissions.Int((string)q.Attribute("questID"))] = QuestDescription.Read(q);
+            rows[(uint)FieldMissions.Int(q["questID"])] = QuestDescription.Read(q);
         }
         foreach (var (id, n) in rows) into[id] = n;
     }
 
-    public void AddDescriptions(XDocument doc)
+    public void AddDescriptions(TableXml doc)
     {
         AddDescriptions(doc, descriptions);
         foreach (var d in descriptions.Values) d.ClearMarkers();
@@ -1168,18 +1158,15 @@ public sealed partial class QuestTable
     /// CFieldData::LoadFieldData over table/fielddata.xml: each fieldData's continentCode and regionCode from its
     /// environment FUN_14028f8d0 picks (fielddata.cpp:583, FieldData.SelectedEnvironment); a field with none is not loaded.
     /// </summary>
-    public static Dictionary<int, (int Continent, int Region)> FieldCodes(Ms2.Formats.Pack.PackSet packs, XDocument doc)
+    public static Dictionary<int, (int Continent, int Region)> FieldCodes(Ms2.Formats.Pack.PackSet packs)
     {
         var codes = new Dictionary<int, (int, int)>();
-        foreach (var fd in doc.Root?.Elements("fieldData") ?? Enumerable.Empty<XElement>())
+        foreach (var (id, _, env) in Ms2.Formats.World.FieldData.Rows(packs))
         {
-            int id = 0;
-            QueryUInt(fd, "id", ref id);
-            var env = Ms2.Formats.World.FieldData.SelectedEnvironment(packs, fd);
-            if (env == null) continue;
+            if (!env.Exists) continue;
             int continent = 0, region = 0;
             var p = env.Element("property");
-            if (p != null) { QueryInt(p, "continentCode", ref continent); QueryInt(p, "regionCode", ref region); }
+            if (p.Exists) { QueryInt(p, "continentCode", ref continent); QueryInt(p, "regionCode", ref region); }
             codes[id] = (continent, region);
         }
         return codes;
@@ -1188,30 +1175,30 @@ public sealed partial class QuestTable
     // ---- TinyXML attribute queries ---------------------------------------------------------------------------------
 
     /// <summary>QueryIntAttribute: sscanf "%d"; a value that does not start with a number leaves the field as it was.</summary>
-    public static void QueryInt(XElement e, string name, ref int v)
+    public static void QueryInt(TableXml.Node e, string name, ref int v)
     {
-        var s = (string)e.Attribute(name);
+        var s = e[name];
         if (s != null && ScanInt(s, out long n)) v = (int)n;
     }
 
     /// <summary>QueryUnsignedAttribute: sscanf "%u".</summary>
-    public static void QueryUInt(XElement e, string name, ref int v)
+    public static void QueryUInt(TableXml.Node e, string name, ref int v)
     {
-        var s = (string)e.Attribute(name);
+        var s = e[name];
         if (s != null && ScanInt(s, out long n)) v = (int)(uint)n;
     }
 
     /// <summary>QueryUnsignedAttribute into an unsigned field.</summary>
-    public static void QueryUInt(XElement e, string name, ref uint v)
+    public static void QueryUInt(TableXml.Node e, string name, ref uint v)
     {
-        var s = (string)e.Attribute(name);
+        var s = e[name];
         if (s != null && ScanInt(s, out long n)) v = (uint)n;
     }
 
     /// <summary>QueryBoolAttribute (MS2's TinyXML 2.6): true / yes / 1 and false / no / 0, any case; anything else leaves it.</summary>
-    public static void QueryBool(XElement e, string name, ref bool v)
+    public static void QueryBool(TableXml.Node e, string name, ref bool v)
     {
-        var s = (string)e.Attribute(name);
+        var s = e[name];
         if (string.IsNullOrEmpty(s)) return;
         switch (s.ToLowerInvariant())
         {
@@ -1248,12 +1235,10 @@ public sealed partial class QuestTable
     static int[] SplitInt(string s) => FieldMissions.Tokens(s, ",").Select(FieldMissions.Int).ToArray();
 
     /// <summary>QueryUnsignedAttribute into an unsigned short (XmlGetAttr's unsigned short form keeps the low 16 bits).</summary>
-    static void QueryUShort(XElement e, string name, ref int v)
+    static void QueryUShort(TableXml.Node e, string name, ref int v)
     {
         int n = v;
         QueryUInt(e, name, ref n);
         v = (ushort)n;
     }
-
-    static XDocument Parse(string text) => XDocument.Parse(text.TrimStart('﻿'));
 }

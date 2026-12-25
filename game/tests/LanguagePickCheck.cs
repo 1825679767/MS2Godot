@@ -309,7 +309,7 @@ public partial class LanguagePickCheck : Node
         _ = game.ItemDescriptions; _ = game.Housing;
         var parsed = Ms2.Formats.Cache.CacheStore.FirstUsePieces(from);
         // only the pieces a language is in the key of: the others are the setup's, which this scene does not run
-        var late = System.Linq.Enumerable.ToArray(System.Linq.Enumerable.Where(parsed, p => p is "quests" or "missions" or "npcscripts" or "npctable" or "guidestrings"
+        var late = System.Linq.Enumerable.ToArray(System.Linq.Enumerable.Where(parsed, p => p is "npcscripts" or "guidestrings"
             or "gametables" or "itemdescription" or "housing" or "gachaboxes"
             or "enchanttransform" or "itemextraction" or "setitems" or "mergeoptions" or "beautycoupons"));
         Expect(late.Length == 0, "parsed on the main thread after the switch: " + string.Join(", ", late));

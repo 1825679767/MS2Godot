@@ -65,13 +65,24 @@ public static class FeatureElements
     public static List<XElement> Collect(PackSet packs, XElement parent, string child, string keyAttr1, string keyAttr2) =>
         Collect(packs, parent, child, e => ((string)e.Attribute(keyAttr1) ?? "") + "_" + ((string)e.Attribute(keyAttr2) ?? ""));
 
+    /// <summary>The same picks over elements read from the file's bytes.</summary>
+    public static List<TableXml.Node> Collect(PackSet packs, TableXml.Node parent, string child, string keyAttr) =>
+        Collect(packs, parent, child, e => e[keyAttr] ?? "");
+
+    /// <summary><see cref="Collect(PackSet, TableXml.Node, string, string)"/> keyed by two attributes.</summary>
+    public static List<TableXml.Node> Collect(PackSet packs, TableXml.Node parent, string child, string keyAttr1, string keyAttr2) =>
+        Collect(packs, parent, child, e => (e[keyAttr1] ?? "") + "_" + (e[keyAttr2] ?? ""));
+
+    static List<TableXml.Node> Collect(PackSet packs, TableXml.Node parent, string child, Func<TableXml.Node, string> keyOf) =>
+        Collect(packs, parent.Elements(child).ToList(), keyOf, FeatureOf, LocaleOf);
+
     static List<XElement> Collect(PackSet packs, XElement parent, string child, Func<XElement, string> keyOf) =>
         Collect(packs, parent.Elements(child), keyOf, Feature, Locale);
 
     /// <summary><see cref="Collect(PackSet, XElement, string, string)"/> over rows a reader took from the elements: each
     /// row's key, feature and locale attributes ("" when missing), in the elements' order.</summary>
     public static List<T> Collect<T>(PackSet packs, IEnumerable<T> rows, Func<T, string> keyOf, Func<T, string> featureOf,
-        Func<T, string> localeOf) where T : class
+        Func<T, string> localeOf)
     {
         if (rows is IReadOnlyList<T> list && list.Count <= ShortRows) return CollectShort(packs, list, keyOf, featureOf, localeOf);
         var byKey = new Dictionary<string, (int Index, T Elem)>();
@@ -83,7 +94,7 @@ public static class FeatureElements
             string key = keyOf(e);
             if (byKey.TryGetValue(key, out var kept))
             {
-                if (Fold(packs, kept.Elem, e, featureOf, localeOf) == e) byKey[key] = (index, e);
+                if (Replaces(packs, kept.Elem, e, featureOf, localeOf)) byKey[key] = (index, e);
             }
             else byKey[key] = (index, e);
         }
@@ -96,7 +107,7 @@ public static class FeatureElements
     /// <summary><see cref="Collect{T}"/> over a few rows without the key map: the kept rows are the result list itself, in
     /// the order of their positions (a replacing row has the highest position so far, so it moves to the end).</summary>
     static List<T> CollectShort<T>(PackSet packs, IReadOnlyList<T> rows, Func<T, string> keyOf, Func<T, string> featureOf,
-        Func<T, string> localeOf) where T : class
+        Func<T, string> localeOf)
     {
         var kept = new List<T>(rows.Count);
         for (int i = 0; i < rows.Count; i++)
@@ -108,7 +119,7 @@ public static class FeatureElements
             for (int k = 0; k < kept.Count; k++)
                 if (keyOf(kept[k]) == key) { at = k; break; }
             if (at < 0) kept.Add(e);
-            else if (Fold(packs, kept[at], e, featureOf, localeOf) == e) { kept.RemoveAt(at); kept.Add(e); }
+            else if (Replaces(packs, kept[at], e, featureOf, localeOf)) { kept.RemoveAt(at); kept.Add(e); }
         }
         return kept;
     }
@@ -127,24 +138,26 @@ public static class FeatureElements
     /// <summary>CFeatureManager::SelectFeatureElement on rows a reader took from available elements (a streaming reader that
     /// keeps only some attributes): <paramref name="a"/> (the kept one) or <paramref name="b"/>, by their feature and locale
     /// attributes ("" when missing). Folding every available row in order gives FUN_14028f8d0's pick.</summary>
-    public static T Fold<T>(PackSet packs, T a, T b, Func<T, string> featureOf, Func<T, string> localeOf)
+    public static T Fold<T>(PackSet packs, T a, T b, Func<T, string> featureOf, Func<T, string> localeOf) => Replaces(packs, a, b, featureOf, localeOf) ? b : a;
+
+    static bool Replaces<T>(PackSet packs, T a, T b, Func<T, string> featureOf, Func<T, string> localeOf)
     {
         string fa = featureOf(a), fb = featureOf(b);
         if (fa != fb)
         {
             int la = LobbyFeatures.LevelOf(packs, fa), lb = LobbyFeatures.LevelOf(packs, fb);
             bool aWins = la > lb || (la == lb && string.CompareOrdinal(fa, fb) > 0);   // SelectHigherLevelFeatureName
-            return aWins ? a : b;
+            return !aWins;
         }
         string xa = localeOf(a), xb = localeOf(b), mine = LobbyFeatures.LocaleOf(packs);
         if (xa != xb)
         {
             // FUN_14036dfa0: the client's locale, else the empty one, else A
-            if (xa == mine) return a;
-            if (xb == mine) return b;
-            if (xa == "") return a;
-            if (xb == "") return b;
+            if (xa == mine) return false;
+            if (xb == mine) return true;
+            if (xa == "") return false;
+            if (xb == "") return true;
         }
-        return a;
+        return false;
     }
 }

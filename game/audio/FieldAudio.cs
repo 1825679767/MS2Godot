@@ -1107,17 +1107,15 @@ public partial class FieldAudio : Node, World.ITriggerSounds, FieldAudio.IMusicR
 
     /// <summary>The full &lt;bgm&gt; spec of a field's fielddata entry (selected environment; CFieldDataCli::vfunc_1 @0x140a55500, fielddatacli.cpp:240-249).</summary>
     public static FieldBgmSpec FieldBgm(PackSet packs, string xblockName) =>
-        FieldBgmSpec.Parse(FieldData.SelectedEnvironment(packs, FieldData.EntryByXBlock(packs, xblockName))?.Element("bgm"));
+        FieldBgmSpec.Parse(FieldData.EntryByXBlock(packs, xblockName) is { } row ? row.Environment.Element("bgm") : default);
 
     /// <summary>The full &lt;bgm&gt; spec of a field by numeric id (including map 1 which may lack an xblock).</summary>
     public static FieldBgmSpec FieldBgmById(PackSet packs, int fieldId)
     {
-        var root = FieldData.Document(packs)?.Root;
-        if (root == null) return default;
-        System.Xml.Linq.XElement match = null;
-        foreach (var fd in root.Elements("fieldData"))
-            if ((int?)fd.Attribute("id") == fieldId) match = fd;
-        return FieldBgmSpec.Parse(FieldData.SelectedEnvironment(packs, match)?.Element("bgm"));
+        Ms2.Formats.Text.TableXml.Node environment = default;
+        foreach (var fd in FieldData.Rows(packs))
+            if (fd.Id == fieldId) environment = fd.Environment;
+        return FieldBgmSpec.Parse(environment.Element("bgm"));
     }
 
 

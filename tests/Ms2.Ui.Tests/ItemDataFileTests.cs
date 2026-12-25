@@ -1,6 +1,7 @@
 using System.Collections;
 using System.Reflection;
 using Ms2.Formats.Pack;
+using Ms2.Formats.Text;
 using Ms2.Formats.World;
 using Ms2.Ui.Items;
 using NUnit.Framework;
@@ -8,7 +9,7 @@ using NUnit.Framework;
 namespace Ms2.Ui.Tests;
 
 /// <summary>
-/// The item files read from their bytes (<see cref="ItemDataFile"/>, <see cref="ItemDataTable"/>): every row of every file of
+/// The item files read from their bytes (<see cref="LazyRows{T}"/>, <see cref="ItemDataTable"/>): every row of every file of
 /// the data is the row made from the file's tree, field for field, and a file is read in the time a frame has for it.
 /// </summary>
 [DataFixture]
@@ -96,7 +97,7 @@ public class ItemDataFileTests
             <item id="5"><environment><basic originID="2"/></environment></item><item id="x"><environment/></item></ms2>
             """u8.ToArray());
         int made = 0;
-        var file = new ItemDataFile(doc, e => e.Element("environment"), (id, e) => { made++; return ItemData.Load(id, e); });
+        var file = new LazyRows<ItemData>(doc.Root.Elements("item"), e => e.Element("environment"), (id, e) => { made++; return ItemData.Load(id, e); });
         Assert.That(made, Is.Zero, "a row is made when it is asked for");
         Assert.That(file.Count, Is.EqualTo(1));
         Assert.That(file.Get(5).OriginId, Is.EqualTo(1));

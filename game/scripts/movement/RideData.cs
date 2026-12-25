@@ -193,7 +193,7 @@ public sealed class RideData
     {
         var defaults = CommonDummies.GetValue(packs, p => EffectDummyTable.Load(p).Default);
         string entry = $"riding/effectdummy/{id:D8}.xml";
-        return packs.Exists("Xml", entry) ? EffectDummyTable.MergeNpc(defaults, PackXml.Parse(packs.Read("Xml", entry)).Root) : defaults;
+        return packs.Exists("Xml", entry) ? EffectDummyTable.MergeNpc(defaults, Ms2.Formats.Text.TableXml.Read(packs, "Xml", entry).Root) : defaults;
     }
 
     /// <summary>The common rows per pack set, read once.</summary>
