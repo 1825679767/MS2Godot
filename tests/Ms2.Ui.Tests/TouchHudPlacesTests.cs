@@ -845,6 +845,21 @@ public class TouchHudPlacesTests
         }
     }
 
+    /// <summary>A quest to take makes the portrait higher: the smaller chat still has a place, and its old one again after that.</summary>
+    [Test]
+    public void The_smaller_chat_has_a_place_beside_the_quest_button([Values] bool left, [Values] bool byStick, [Values(0, 60, 224)] int partyH)
+    {
+        var s = Large.First(x => x is { W: 2400, Unit: 1.5f, L: 0, R: 0 });
+        var (l, p) = Place(s, left, partyH > 0, byStick: byStick, partyH: partyH, free: true);
+        for (int round = 0; round < 3; round++)
+        {
+            Round(p, l, s, partyH > 0, partyH: partyH, free: true, quest: round != 2);
+            // a left hand with the menu by the stick and a party has no room beside the higher portrait: only until the button goes
+            if (left && byStick && partyH > 0 && round != 2) continue;
+            Assert.That(p.HasPlace(P.Chat), $"round {round}");
+        }
+    }
+
     /// <summary>The chat made smaller gives way where the quest tracker has a place without it.</summary>
     [Test]
     public void The_smaller_chat_does_not_take_the_trackers_place([Values(3120, 2400)] int width)
