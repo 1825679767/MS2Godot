@@ -29,6 +29,14 @@ public sealed record StringIdText(bool Formatted, int Kind, int Id, string[] Arg
 /// No ExpectEnd: the client ignores trailing bytes (the server fork writes its 0x200 value after a 4 or 0x10 too).
 /// </summary>
 public sealed record NoticeMessage(byte Kind, ushort Flags, StringIdText Text, ushort Arg, int TopLayerArg) {
+    /// <summary>A server's last word to a client on its way in: CSceneStateMulti::OnNotice (@0x14174f4c0,
+    /// scenestatemulti.cpp:689) answers kind 5 with flags 4 or 0x40 by its quit, the login scene and the text's box. After the
+    /// good MoveResult (<paramref name="keyed"/>) the game state's handler has it, which does so for flags 0x40 alone
+    /// (CSceneStateGame::OnNotice @0x141728c20, scenestategame.cpp:9216).</summary>
+    public bool EndsEntry(bool keyed) => Kind == 5 && (keyed ? Flags == 0x40 : (Flags & (4 | 0x40)) != 0);
+    /// <summary>A kind 4 notice CSceneStateMulti::OnNotice shows as a message box (flags 4 or 0x40; 0x80 with the maintenance exit).</summary>
+    public bool IsEntryBox => Kind == 4 && (Flags & (4 | 0x40 | 0x80)) != 0;
+
     public static NoticeMessage Read(ByteReader r) {
         byte kind = r.ReadByte();
         ushort flags = (ushort)r.ReadShort();

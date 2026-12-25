@@ -3,7 +3,7 @@ namespace Ms2.Ui.Hud;
 /// <summary>What the marks of the world map explain themselves with: the tooltip's look and its members, as the tooltip layer takes them.</summary>
 public static class WorldMapTips
 {
-    const string Plain = "export_common_tooltip_tooltipText", AirTaxi = "$s_worldmap_tooltip_airtaxi_icon";
+    const string Plain = "export_common_tooltip_tooltipText"; public const string AirTaxi = "$s_worldmap_tooltip_airtaxi_icon";
     const int StayMs = 60000, DelayMs = 300, Above = 1;
 
     static Dictionary<string, object> Text(string look, string text) => text.Length == 0 ? null : new() { ["tooltip"] = look, ["text"] = text };

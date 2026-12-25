@@ -9,7 +9,7 @@ namespace Ms2.Ui.Tests;
 /// <summary>The drawn window that asks for a name and a line of text: every answer the player gives it, and every answer of the
 /// server, does its work once.</summary>
 [NonParallelizable]
-public class CommunityQuestionTests
+public partial class CommunityQuestionTests
 {
     sealed class Run
     {

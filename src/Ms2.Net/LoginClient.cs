@@ -21,6 +21,8 @@ public sealed record LoginOutcome(LoginResult Result, IReadOnlyList<CharacterEnt
     /// reads them into the same tables as the game (scenestatemulti.cpp:454, FUN_140930fe0): the character list's burning level-up
     /// popup and icons read the account's values 2000 and 0x7d1 (uicharacterlistdialog.cpp:1990-2130).</summary>
     public IReadOnlyList<GameEventUserValueMessage> UserValues { get; init; } = Array.Empty<GameEventUserValueMessage>();
+    /// <summary>The last message box notice (<see cref="NoticeMessage.IsEntryBox"/>) of a return to character select, null when none came.</summary>
+    public NoticeMessage Notice { get; init; }
 }
 
 /// <summary>The answer to the server list login: the list, or the LoginResult refusal (then <see cref="List"/> is null).</summary>
@@ -337,7 +339,8 @@ public sealed class LoginClient {
     /// The return to the login server after GameToLogin (CNetworkService::OnGameToLogin, DAT_1439f4a78 = 1): the connect, the
     /// key check with the GameToLogin tokens (OnRequestKey), OnMoveResult 0 for state 1 (character select, 0x620000d) which
     /// sends SendServerEnter (networkservice.cpp:899-901); the login server then lists the characters again (the same
-    /// CharacterList messages as the login). A MoveResult error throws <see cref="MoveRefusedException"/>. <paramref name="onMoveResult"/>
+    /// CharacterList messages as the login). A MoveResult error throws <see cref="MoveRefusedException"/>; a notice that ends the
+    /// return, or a return that fails after a message box notice, <see cref="EntryNoticeException"/>. <paramref name="onMoveResult"/>
     /// runs at the good MoveResult, the client's early scene switch.
     /// </summary>
     public async Task<LoginOutcome> ReturnAsync(string host, ushort port, ulong token, long accountId, byte[] machineId, CancellationToken ct = default, int timeoutMs = 15000, int connectTimeoutMs = 10000, Action onMoveResult = null) {
@@ -352,8 +355,9 @@ public sealed class LoginClient {
         var events = new List<GameEventMessage>();
         var values = new List<GameEventUserValueMessage>();
         int limit = 0, rows = 0;
+        NoticeMessage said = null;
         var deadline = Environment.TickCount64 + timeoutMs;
-        while (true) {
+        try { while (true) {
             ct.ThrowIfCancellationRequested();
             if (!transport.TryNext(out var p, out bool ended)) {
                 if (ended) throw new IOException("login connection closed (" + GameClient.EndpointText(host, port) + ")", transport.Failure);
@@ -370,6 +374,14 @@ public sealed class LoginClient {
                 case Inbound.RequestLogin:
                     await transport.SendAsync(new ResponseKey(accountId, token, machineId ?? new byte[16]), ct);
                     break;
+                case Inbound.Notice: {
+                    NoticeMessage notice;
+                    try { notice = NoticeMessage.Read(p.Reader()); }
+                    catch (Exception e) { transport.NoteFault(p, e); break; }
+                    if (notice.EndsEntry(false)) throw new EntryNoticeException(notice, transport.Profile.IsGms2);
+                    if (notice.IsEntryBox) said = notice;
+                    break;
+                }
                 case Inbound.MoveResult: {
                     var m = MoveResult.Read(p.Reader());
                     if (m.Error != 0) throw new MoveRefusedException(m.Error);
@@ -384,7 +396,7 @@ public sealed class LoginClient {
                     var cl = CharacterListMessage.Read(p.Reader(), "KR", transport.Profile);
                     if (cl.Command == CharacterListCommand.StartList) list.Clear();
                     else if (cl.Command is CharacterListCommand.List or CharacterListCommand.AppendEntry) list.AddRange(cl.Entries);
-                    else if (cl.Command == CharacterListCommand.EndList) return new LoginOutcome(new LoginResult(0, 0, "", 0, 0, 0, 0, 0, null), list) { CharacterLimit = limit, CharacterRows = rows, CheckNames = cl.CheckNames, GameEvents = events, UserValues = values };
+                    else if (cl.Command == CharacterListCommand.EndList) return new LoginOutcome(new LoginResult(0, 0, "", 0, 0, 0, 0, 0, null), list) { CharacterLimit = limit, CharacterRows = rows, CheckNames = cl.CheckNames, GameEvents = events, UserValues = values, Notice = said };
                     break;
                 case Inbound.GameEvent:
                     if (ReadGameEvent(p, transport.Profile.IsGms2) is { } ge) events.Add(ge);
@@ -393,6 +405,9 @@ public sealed class LoginClient {
                     if (ReadUserValue(p) is { } uv) values.Add(uv);
                     break;
             }
+        } }
+        catch (Exception e) when (said != null && e is (IOException and not EntryNoticeException) or TimeoutException) {
+            throw new EntryNoticeException(said, transport.Profile.IsGms2, e);
         }
     }
     /// <summary>

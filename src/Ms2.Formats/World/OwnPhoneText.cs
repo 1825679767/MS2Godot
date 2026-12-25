@@ -1,7 +1,7 @@
 namespace Ms2.Formats.World;
 
 /// <summary>
-/// Our own texts of the npc shop's phone page and of the menu after a held finger, in the languages beside English
+/// Our own texts of the npc shop's phone page, of the menu after a held finger and of the windows used with a gamepad, in the languages beside English
 /// (<see cref="GameStrings.OwnFlashText"/>) and Korean (<see cref="OwnKoreanText"/>), by string folder. A language's table takes them
 /// where neither its data nor a translation file has the key.
 /// </summary>
@@ -14,6 +14,8 @@ public static class OwnPhoneText
         "shop_wait", "shop_price_changed", "shop_price", "shop_total", "shop_you_get",
         "shop_your_money", "shop_take", "shop_try_on", "shop_recipe", "shop_empty", "shop_none_found",
         "shop_restocks", "shop_time_days", "shop_time_hours", "shop_time_minutes", "shop_locked",
+        "pad_ok", "pad_no", "pad_close", "pad_back", "pad_restock", "pad_take", "pad_track", "pad_untrack", "pad_boss", "pad_portal", "pad_type",
+        "pad_change", "pad_choose", "pad_more", "pad_move", "pad_put", "pad_tabs", "pad_categories", "pad_window", "pad_mark", "pad_unmark",
     };
 
     public static readonly IReadOnlyDictionary<string, IReadOnlyDictionary<string, string>> Languages = new Dictionary<string, IReadOnlyDictionary<string, string>>
@@ -24,42 +26,54 @@ public static class OwnPhoneText
             "Andere Aktion", "Im Moment nicht möglich.", "Einen Moment bitte.", "Der Preis hat sich geändert. Bitte sieh noch einmal nach.",
             "Preis", "Summe", "Du erhältst", "Du hast", "OK",
             "Anprobieren", "Rezept", "Hier ist nichts.", "Nichts gefunden.", "Bald neue Waren",
-            "Neue Waren: {0} T {1} Std", "Neue Waren: {0} Std {1} Min", "Neue Waren: {0} Min", "Dieser Gegenstand ist gesperrt."),
+            "Neue Waren: {0} T {1} Std", "Neue Waren: {0} Std {1} Min", "Neue Waren: {0} Min", "Dieser Gegenstand ist gesperrt.",
+            "OK", "Nein", "Schließen", "Zurück", "Jetzt neue Waren holen?", "Herausnehmen", "Verfolgen", "Nicht mehr verfolgen", "Bossbeute", "Durch das Portal gehen", "Schreiben",
+            "Ändern", "Wählen", "Mehr", "Aufnehmen", "Hier ablegen", "Reiter", "Kategorien", "Nächstes Fenster", "Markieren", "Markierung aufheben"),
         ["pt"] = Rows(
             "Merets", "Mais", "Escolha um item", "Este", "Equipado",
             "Só no equipado", "Prévia", "Mostrar no chat", "Guia", "Ação principal",
             "Outra ação", "Não é possível agora.", "Um momento, por favor.", "O preço mudou. Confira de novo.",
             "Preço", "Total", "Você recebe", "Você tem", "OK",
             "Experimentar", "Receita", "Nada aqui.", "Nada encontrado.", "Novos itens em breve",
-            "Novos itens: {0} d {1} h", "Novos itens: {0} h {1} min", "Novos itens: {0} min", "Este item está bloqueado."),
+            "Novos itens: {0} d {1} h", "Novos itens: {0} h {1} min", "Novos itens: {0} min", "Este item está bloqueado.",
+            "OK", "Não", "Fechar", "Voltar", "Buscar novos itens agora?", "Retirar", "Acompanhar", "Parar de acompanhar", "Recompensas do chefe", "Atravessar o portal", "Escrever",
+            "Alterar", "Escolher", "Mais", "Pegar", "Colocar aqui", "Abas", "Categorias", "Próxima janela", "Marcar", "Desmarcar"),
         ["fr"] = Rows(
             "Merets", "Plus", "Choisis un objet", "Celui-ci", "Équipé",
             "Seulement sur l'objet équipé", "Aperçu", "Montrer dans le chat", "Guide", "Action principale",
             "Autre action", "Impossible pour le moment.", "Un instant, s'il te plaît.", "Le prix a changé. Vérifie-le à nouveau.",
             "Prix", "Total", "Tu reçois", "Tu as", "OK",
             "Essayer", "Recette", "Il n'y a rien ici.", "Aucun résultat.", "Bientôt du nouveau",
-            "Nouveautés : {0} j {1} h", "Nouveautés : {0} h {1} min", "Nouveautés : {0} min", "Cet objet est verrouillé."),
+            "Nouveautés : {0} j {1} h", "Nouveautés : {0} h {1} min", "Nouveautés : {0} min", "Cet objet est verrouillé.",
+            "OK", "Non", "Fermer", "Retour", "Renouveler les articles maintenant ?", "Retirer", "Suivre", "Ne plus suivre", "Récompenses du boss", "Passer le portail", "Écrire",
+            "Modifier", "Choisir", "Plus", "Prendre", "Poser ici", "Onglets", "Catégories", "Fenêtre suivante", "Cocher", "Décocher"),
         ["es"] = Rows(
             "Merets", "Más", "Elige un objeto", "Este", "Equipado",
             "Solo en el equipado", "Vista previa", "Mostrar en el chat", "Guía", "Acción principal",
             "Otra acción", "Ahora no es posible.", "Un momento, por favor.", "El precio ha cambiado. Compruébalo de nuevo.",
             "Precio", "Total", "Recibes", "Tienes", "OK",
             "Probar", "Receta", "Aquí no hay nada.", "No se encontró nada.", "Pronto habrá novedades",
-            "Novedades: {0} d {1} h", "Novedades: {0} h {1} min", "Novedades: {0} min", "Este objeto está bloqueado."),
+            "Novedades: {0} d {1} h", "Novedades: {0} h {1} min", "Novedades: {0} min", "Este objeto está bloqueado.",
+            "OK", "No", "Cerrar", "Volver", "¿Traer artículos nuevos ahora?", "Sacar", "Seguir", "Dejar de seguir", "Recompensas del jefe", "Cruzar el portal", "Escribir",
+            "Cambiar", "Elegir", "Más", "Coger", "Dejar aquí", "Pestañas", "Categorías", "Ventana siguiente", "Marcar", "Desmarcar"),
         ["cn"] = Rows(
             "梅瑞特", "更多", "请选择道具", "此道具", "已装备",
             "仅限已装备的道具", "预览", "发送到聊天", "指南", "主要操作",
             "其他操作", "现在无法进行。", "请稍候。", "价格已变更，请重新确认。",
             "价格", "合计", "获得", "持有", "确定",
             "试穿", "配方", "这里没有道具。", "没有搜索结果。", "新商品即将到货",
-            "新商品：{0}天{1}小时后", "新商品：{0}小时{1}分钟后", "新商品：{0}分钟后", "此道具已锁定。"),
+            "新商品：{0}天{1}小时后", "新商品：{0}小时{1}分钟后", "新商品：{0}分钟后", "此道具已锁定。",
+            "确定", "否", "关闭", "返回", "现在刷新商品吗？", "取出", "追踪", "取消追踪", "首领奖励", "通过传送门", "输入",
+            "更改", "选择", "更多", "拿起", "放在这里", "标签", "分类", "下一个窗口", "勾选", "取消勾选"),
         ["jp"] = Rows(
             "メレット", "その他", "アイテムを選んでください", "このアイテム", "装備中",
             "装備中のものだけ", "プレビュー", "チャットに表示", "ガイド", "メイン操作",
             "その他の操作", "今はできません。", "少々お待ちください。", "価格が変わりました。もう一度確認してください。",
             "価格", "合計", "受け取る金額", "所持金", "OK",
             "試着", "レシピ", "何もありません。", "見つかりませんでした。", "まもなく新商品入荷",
-            "新商品：{0}日{1}時間後", "新商品：{0}時間{1}分後", "新商品：{0}分後", "このアイテムはロックされています。"),
+            "新商品：{0}日{1}時間後", "新商品：{0}時間{1}分後", "新商品：{0}分後", "このアイテムはロックされています。",
+            "OK", "いいえ", "閉じる", "戻る", "今すぐ商品を入れ替えますか？", "取り出す", "追跡", "追跡をやめる", "ボスの報酬", "ポータルを通る", "入力",
+            "変更", "選択", "その他", "持つ", "ここに置く", "タブ", "分類", "次のウィンドウ", "チェック", "チェックを外す"),
     };
 
     static Dictionary<string, string> Rows(params string[] words)

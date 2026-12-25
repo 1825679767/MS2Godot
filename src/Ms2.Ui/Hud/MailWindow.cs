@@ -24,7 +24,7 @@ public enum MailPage { Empty, Plain, OneAmount, TwoAmounts, Offer, OfferItems, W
 /// (<see cref="MailWindowState"/> holds what they show). It has no engine reference: the canvas reads it,
 /// <see cref="MailWindowHost"/> feeds it. The numbers are the window's places in the player's file (symbol mail_dialog_body).
 /// </summary>
-public sealed class MailWindow : MailWindowState, IDrawnWindow
+public sealed partial class MailWindow : MailWindowState, IDrawnWindow
 {
     public const double Width = 967, Height = 684, BarHeight = 54;
     public const double TabX = 12, TabY = 63, TabWidth = 97, TabHeight = 32;
@@ -69,7 +69,7 @@ public sealed class MailWindow : MailWindowState, IDrawnWindow
     protected override void Mark(MailDirty what)
     {
         if (what == 0) return;
-        if ((what & MailDirty.Letter) != 0) placed = false;
+        if ((what & MailDirty.Letter) != 0) placed = links.Known = false;
         bool first = !Dirty;
         dirty |= what;
         if (first) Changed?.Invoke();
@@ -85,7 +85,7 @@ public sealed class MailWindow : MailWindowState, IDrawnWindow
     void INativeWindow.Wake() => Changed?.Invoke();
     public bool Dirty => dirty != MailDirty.None;
     /// <summary>Everything is drawn again; the texts may have another size now.</summary>
-    public void MarkAll() { placed = false; dirty = MailDirty.All; Changed?.Invoke(); }
+    public void MarkAll() { placed = links.Known = false; dirty = MailDirty.All; Changed?.Invoke(); }
     public MailDirty TakeDirty() { var d = dirty; dirty = MailDirty.None; return d; }
 
     protected override void RowsChanged()
@@ -324,8 +324,13 @@ public sealed class MailWindow : MailWindowState, IDrawnWindow
         var from = pressed;
         LetGo();
         MouseMove(x, y);
-        if (from.Part == MailSpot.None || hover != from) return;
-        switch (from.Part)
+        if (from.Part != MailSpot.None && hover == from) Click(from, from.Part == MailSpot.Link ? LinkUnder(x, y) : null);
+    }
+
+    /// <param name="link">The address under the mouse, for a link.</param>
+    void Click(MailHit on, string link)
+    {
+        switch (on.Part)
         {
             case MailSpot.Close: CloseAsked?.Invoke(); break;
             case MailSpot.Write: PickWrite(); break;
@@ -335,12 +340,12 @@ public sealed class MailWindow : MailWindowState, IDrawnWindow
             case MailSpot.PageBack: PickPage(false); break;
             case MailSpot.PageOn: PickPage(true); break;
             case MailSpot.MarkAll: PickAll(); break;
-            case MailSpot.Tab: PickTab(from.Index); break;
-            case MailSpot.Row or MailSpot.Sender or MailSpot.Left: PickRow(from.Index); break;
-            case MailSpot.Mark: PickMark(from.Index); break;
+            case MailSpot.Tab: PickTab(on.Index); break;
+            case MailSpot.Row or MailSpot.Sender or MailSpot.Left: PickRow(on.Index); break;
+            case MailSpot.Mark: PickMark(on.Index); break;
             case MailSpot.Act: PickAct(); break;
             case MailSpot.Remove: PickRemove(); break;
-            case MailSpot.Link: if (LinkUnder(x, y) is { Length: > 0 } link) LinkAsked?.Invoke(link); break;
+            case MailSpot.Link: if (link is { Length: > 0 }) LinkAsked?.Invoke(link); break;
         }
     }
 

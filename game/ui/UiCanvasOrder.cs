@@ -51,6 +51,8 @@ public static class UiCanvasOrder
     public const int TopLayerNotify = 22;
     /// <summary>The small menu of a long press (our own, <see cref="Ms2Godot.Ui.FingerMenu"/>): over the tooltip the press brought up.</summary>
     public const int FingerMenu = 23;
+    /// <summary>The mark and the button labels of the pad's focus (our own, <see cref="Ms2Godot.Ui.PadFocusView"/>): over the tooltip of the focused place.</summary>
+    public const int PadFocus = 24;
     /// <summary>The loading cover: over everything above.</summary>
     public const int LoadingCover = 100;
     /// <summary>The reconnect notice while the loading cover is up: its Cancel must be seen and reached there too.</summary>

@@ -18,7 +18,7 @@ public enum BoxDirty { None = 0, Box = 1, Hover = 2, Scroll = 4, All = 7 }
 /// the window of the PC with its places, its scrolling and what the mouse and the keys do. The answers are the content's
 /// (<see cref="MessageBoxContent"/>).
 /// </summary>
-public class MessageBoxWindow : IMessageBoxForm, IDrawnWindow
+public partial class MessageBoxWindow : IMessageBoxForm, IDrawnWindow
 {
     /// <summary>What a box says to its controller (OnClick, OnChangeTime, OnPopupTimerComplete, OnEndClose).</summary>
     public Action<string, object[]> Report;
@@ -600,13 +600,7 @@ public class MessageBoxWindow : IMessageBoxForm, IDrawnWindow
         }
         Press(Hover);
         if (PressField(x)) return;
-        // what was being composed belongs to the answer
-        if (last is { Composing: true } composing)
-        {
-            composing.Focus(true);
-            FinishTyping?.Invoke(composing);
-            composing.Focus(false);
-        }
+        FinishComposing();
         // beside an open list a press only closes it
         if (ListOpen && Hover.Part is not (BoxSpot.Row or BoxSpot.List)) { Press(default); SetList(false); return; }
         if (PartOf(Hover.Part) is var part and not ScrollPart.None) scroll.Press(part, y);
@@ -616,6 +610,15 @@ public class MessageBoxWindow : IMessageBoxForm, IDrawnWindow
         if (Layout.Painted || Layout.Staged) return;
         taken = true;
         WindowDrag?.Invoke();
+    }
+
+    /// <summary>What was being composed belongs to the answer.</summary>
+    void FinishComposing()
+    {
+        if (last is not { Composing: true } composing) return;
+        composing.Focus(true);
+        FinishTyping?.Invoke(composing);
+        composing.Focus(false);
     }
 
     static ScrollPart PartOf(BoxSpot part) => part switch
@@ -631,7 +634,13 @@ public class MessageBoxWindow : IMessageBoxForm, IDrawnWindow
         scroll.Release();
         Press(default);
         MouseMove(x, y);
-        if (Hover != pressed || Box is not { Open: true } box) return;
+        if (Hover == pressed) Click(pressed);
+    }
+
+    /// <summary>What a click on a part does.</summary>
+    void Click(BoxHit pressed)
+    {
+        if (Box is not { Open: true } box) return;
         if (Answers(pressed.Part) && Enabled(pressed))
         {
             if (deaf > 0) return;

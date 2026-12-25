@@ -54,7 +54,7 @@ public partial class ShopTests
         public void Write(string file, string text) => Files[file] = text;
     }
 
-    static (UiHost, ShopController) Load(UiModel model, ICharacterFolder folder = null, int shopType = 0, Action<UiHost> beforeLoad = null,
+    internal static (UiHost, ShopController) Load(UiModel model, ICharacterFolder folder = null, int shopType = 0, Action<UiHost> beforeLoad = null,
         ShopProduct[] products = null, NpcShopEventValues events = null, bool newTab = false)
     {
         var c = new ShopController { Categories = new ShopCategoryTable(Packs()), Npcs = new Ms2.Formats.World.NpcTable(Packs()) };
