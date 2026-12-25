@@ -50,14 +50,15 @@ public sealed class EnchantWindowHost : NativeWindowHost
             case EnchantPart.Enchant: return new(FingerHit.Risky, FingerSpot.Plain);
             case EnchantPart.StackUp or EnchantPart.StackDown: return new(FingerHit.Target, FingerSpot.Plain);
             case >= EnchantPart.ItemUp and <= EnchantPart.ItemTrack:
-                return Bar(Window.Enabled(h) && Window.ItemScroll.Last > 0);
+                return Bar(h, Window.ItemScroll.Last > 0);
             case >= EnchantPart.CatalystUp and <= EnchantPart.CatalystTrack:
-                return Bar(Window.Enabled(h) && Window.CatalystScroll.Last > 0);
+                return Bar(h, Window.CatalystScroll.Last > 0);
             default: return new(FingerHit.None, FingerSpot.Plain);
         }
     }
 
-    static WindowLook Bar(bool on) => new(on ? FingerHit.Target : FingerHit.None, FingerSpot.Handle, Off: !on);
+    // a track with nothing to scroll does nothing, but only the arrows are disabled buttons, which keep the finger from what lies beside them
+    WindowLook Bar(EnchantHit h, bool moves) => new(moves && Window.Enabled(h) ? FingerHit.Target : FingerHit.None, FingerSpot.Handle, Off: !Window.Enabled(h));
 
     void OnHover(EnchantHit from, EnchantHit to)
     {

@@ -68,19 +68,24 @@ public partial class ItemEnchantDialogTests
 
     [GameData]
     [Test]
-    public void NativeWindow_AStillScrollBarKeepsAFinger()
+    public void NativeWindow_AStillScrollBarsArrowKeepsAFinger()
     {
-        WindowLook Arrow(int items)
+        (WindowLook Arrow, WindowLook Track) Bar(int items)
         {
             var r = new Rig(before: x => { for (int i = 0; i < items; i++) x.Add(5 + i, 3); }, native: true);
             Ticks(r, 60);
-            var (x, y) = ((AsDisplayObject)r.Host.Entity).LocalToGlobal(EnchantWindow.ScrollX + 12, EnchantWindow.ItemsY + EnchantWindow.ArrowHeight + EnchantWindow.TrackHeight + 10);
-            return r.N.Look(x, y);
+            WindowLook At(double down)
+            {
+                var (x, y) = ((AsDisplayObject)r.Host.Entity).LocalToGlobal(EnchantWindow.ScrollX + 12, EnchantWindow.ItemsY + EnchantWindow.ArrowHeight + down);
+                return r.N.Look(x, y);
+            }
+            return (At(EnchantWindow.TrackHeight + 10), At(EnchantWindow.TrackHeight - 8));
         }
-        var still = Arrow(2);
+        var (still, track) = Bar(2);
         Assert.That((still.Hit, still.Off), Is.EqualTo((FingerHit.None, true)), "nothing to scroll: the arrow takes the finger from the items");
-        var moving = Arrow(60);
-        Assert.That((moving.Hit, moving.Off), Is.EqualTo((FingerHit.Target, false)));
+        Assert.That((track.Hit, track.Off), Is.EqualTo((FingerHit.None, false)), "the track is no button and leaves it to them");
+        (still, track) = Bar(60);
+        Assert.That((still.Hit, still.Off, track.Hit, track.Off), Is.EqualTo((FingerHit.Target, false, FingerHit.Target, false)));
     }
 
     [GameData]
