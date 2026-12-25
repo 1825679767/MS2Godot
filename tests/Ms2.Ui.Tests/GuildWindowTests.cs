@@ -71,6 +71,7 @@ public class GuildWindowTests
         {
             C.Native = null;
             Host = new GuildWindowHost(C);
+            Host.Window.ClockMs = () => Ms;
             (Host.Player.StageW, Host.Player.StageH) = (1920, 1080);
             var report = Host.Window.Report;
             Host.Window.Report = (name, args) => { Told.Add(name + "(" + string.Join(",", args.Select(static a => a is Array ? "[]" : Convert.ToString(a, System.Globalization.CultureInfo.InvariantCulture))) + ")"); report(name, args); };
@@ -299,6 +300,7 @@ public class GuildWindowTests
             foreach (string end in new[] { "refused", "no answer", "refused again" })
             {
                 tick += 2000;   // some are sent at most once a second
+                b.Ms += 2000;
                 if (asks != null)
                 {
                     act(b);
@@ -580,6 +582,32 @@ public class GuildWindowTests
             Assert.That((b.Sent.Count, b.Boxes.Count), Is.EqualTo((1, 0)), what + ": the price is as asked");
         }
         static void Raised(Box b) { var s = b.Book.Info.Skills; for (int i = 0; i < s.Count; i++) s[i] = s[i] with { Level = 2 }; }
+    }
+
+    /// <summary>The answer to the first click of a double click can be here before the second one, which must not answer the next who asks,
+    /// take back the request just made, or enter the event just opened.</summary>
+    [Test, GameData]
+    public void TheSecondClickOfADoubleClickDoesNothing()
+    {
+        foreach (var (spot, page) in new[] { (GuildSpot.Accept, GuildPage.Accept), (GuildSpot.Reject, GuildPage.Accept), (GuildSpot.Listed, GuildPage.Accept), (GuildSpot.Join, GuildPage.Join), (GuildSpot.Event, GuildPage.Event) })
+        {
+            var guild = page == GuildPage.Join ? Seeking() : RichGuild();
+            var b = new Box(guild, before: c => { c.FieldCapacity = _ => 50; c.Events = guild.Events; });
+            if (b.W.Page != page) b.Tab(page);
+            if (page == GuildPage.Join)
+                b.Book.Apply(new GuildMessage(0x57) { SearchCount = 2, Results = Enumerable.Range(0, 2).Select(i => new GuildSearchEntry { GuildId = 50 + i, Name = "Guild" + i, MemberCount = 5, Capacity = 60, MasterId = 70 + i, MasterName = "Master" + i }).ToList() });
+            b.TakeSent();
+            First(b, spot);
+            Assert.That(b.TakeSent(), Has.Length.EqualTo(1), spot + ": the first");
+            b.Refuse();                                    // whatever comes frees the buttons
+            b.Boxes.Clear();
+            b.Ms += 200;
+            First(b, spot);
+            Assert.That(b.TakeSent(), Is.Empty, spot + ": the second");
+            b.Ms += GuildWindow.DoubleClickMs;
+            First(b, spot);
+            Assert.That(b.TakeSent(), Has.Length.EqualTo(1), spot + ": a new one");
+        }
     }
 
     /// <summary>The order by raid points comes with the raids; whoever has the most is first, and those who are away stay behind.</summary>

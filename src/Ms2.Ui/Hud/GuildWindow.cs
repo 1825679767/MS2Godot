@@ -839,8 +839,26 @@ public sealed class GuildWindow : GuildWindowState, IDrawnWindow
         Click(from);
     }
 
+    /// <summary>A click this soon after the last one at its place, in milliseconds, is the second of a double click.</summary>
+    public const int DoubleClickMs = 500;
+    public Func<long> ClockMs = static () => Environment.TickCount64;
+    long? clickedAt;
+    double clickedX, clickedY;
+
+    /// <summary>These send at once and change what lies under the mouse: the answer to the first click of a double click can be here
+    /// before the second one, which would then answer the next who asks, take a request back that was just made, or enter an event.</summary>
+    bool SecondClick(GuildSpot part)
+    {
+        if (part is not (GuildSpot.Join or GuildSpot.Accept or GuildSpot.Reject or GuildSpot.Listed or GuildSpot.VsGame or GuildSpot.Event)) return false;
+        long now = ClockMs();
+        if (now - clickedAt < DoubleClickMs && Math.Abs(mouseX - clickedX) < 8 && Math.Abs(mouseY - clickedY) < 8) return true;
+        (clickedAt, clickedX, clickedY) = (now, mouseX, mouseY);
+        return false;
+    }
+
     void Click(GuildHit h)
     {
+        if (SecondClick(h.Part)) return;
         int i = h.Index;
         switch (h.Part)
         {
