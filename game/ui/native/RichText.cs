@@ -459,15 +459,19 @@ public sealed partial class TextPainter
         var own = stretch ?? Vector2.One;
         var at = new Placed(ci, field.Position + (room + (label - room) * shrink + new Vector2(0, lower)) * own, shrink * own, engine, byLine, top, pages);
         float inner = (field.Size.X / own.X - 2 * Gutter) / shrink;
+        // the movie moves the label of a single line as a whole (TextNode's lineShift): its glyphs keep their steps from each other
+        bool whole = block.Lines.Length == 1 && !byLine;
+        if (whole) at = at with { At = at.At + new Vector2(Slack(block.Lines[0], to, inner, 0) * at.Size.X, 0) };
+        float Start(RichText.Line line) => whole ? 0 : Slack(line, to, inner, exact ? 0 : k);
         var ts = TextServerManager.GetPrimaryInterface();
         if (shadow)
         {
             foreach (var line in block.Lines)
-                Pass(ts, at, block, line, style, Slack(line, to, inner, exact ? 0 : k), style.ShadowColor, true);
+                Pass(ts, at, block, line, style, Start(line), style.ShadowColor, true);
             block.Shadowed = true;
         }
         foreach (var line in block.Lines)
-            Pass(ts, at, block, line, style, Slack(line, to, inner, exact ? 0 : k), color, false);
+            Pass(ts, at, block, line, style, Start(line), color, false);
         RenderingServer.CanvasItemAddSetTransform(ci, Transform2D.Identity);
     }
 

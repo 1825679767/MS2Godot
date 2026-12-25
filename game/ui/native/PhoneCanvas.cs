@@ -313,8 +313,12 @@ public abstract partial class PhoneCanvas : NativeWindowCanvas
         foreach (var t in p.Texts) Ink.Draw(l.Id, t, at, oversampling);
     }
 
-    void DrawIcon(DrawLayer l, string name, in PhoneRect box, uint color, Vector2 at) =>
-        PhonePainter.Icon(l, PhoneArt.Owns(name) ? art.Icon(name, box.W, box.H) : image(name), box, color, at);
+    void DrawIcon(DrawLayer l, string name, in PhoneRect box, uint color, Vector2 at)
+    {
+        var picture = PhoneArt.Owns(name) ? art.Icon(name, box.W, box.H) : image(name);
+        if (picture == null && IsDownload(name)) { if (!lateParts.Contains(name)) lateParts.Add(name); late = true; Wake(); }
+        PhonePainter.Icon(l, picture, box, color, at);
+    }
 
     /// <summary>The part of the slot its item's icon takes.</summary>
     const double IconShare = 0.78;
@@ -413,7 +417,8 @@ public abstract partial class PhoneCanvas : NativeWindowCanvas
 
     // ---- the players' own designs that are still on their way
 
-    bool late;
+    bool late;      // of a slot, or of a picture on another part (a player's portrait), whose names are these
+    readonly List<string> lateParts = new();
     double lateTime;
     const double LateStep = 0.5;
 
@@ -424,7 +429,17 @@ public abstract partial class PhoneCanvas : NativeWindowCanvas
         if (ahead) DrawAhead();
         if (!late || (lateTime += delta) < LateStep) return;
         lateTime = 0;
-        late = false;
+        bool came = false;
+        for (int i = lateParts.Count - 1; i >= 0 && !came; i--) came = image(lateParts[i]) != null;
+        late = lateParts.Count > 0;      // one that never comes draws nothing again
+        if (came)
+        {
+            lateParts.Clear();
+            late = false;
+            foreach (var v in views) window.Mark(v.Area);
+            window.Settle();
+            return;
+        }
         foreach (var v in views)
         {
             Again(v.Area, v.Still);
