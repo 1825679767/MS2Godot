@@ -35,6 +35,7 @@ namespace Ms2Godot.Tests;
 /// casts stop for the last 300 frames and the end, not the peak, is held to the budget, beside the floor. --run N samples N
 /// frames (default 600); --census 1 prints the growth of the tree's nodes (class, script, parent) and of the tracked wrappers by
 /// type, --census 2 the wrappers only (both are slow and add wrappers of their own: for finding a leak, not for the verdict).
+/// --cost 1 also prints what a sampled frame costs (FieldSteadyCheck.Cost).
 /// Quits with 0 when all three stay within, else 1; 2 when the field does not load in time.
 /// </summary>
 public partial class FieldSteadyCheck : Node
@@ -65,6 +66,7 @@ public partial class FieldSteadyCheck : Node
             if (args[i] == "--mobs") mobsArg = args[i + 1];
             if (args[i] == "--mob-mode") mobMode = args[i + 1];
             if (args[i] == "--cast-every") castEvery = int.Parse(args[i + 1], System.Globalization.CultureInfo.InvariantCulture);
+            if (args[i] == "--cost") costOn = args[i + 1] != "0";
             if (args[i] == "--slack") slack = int.Parse(args[i + 1], System.Globalization.CultureInfo.InvariantCulture);
         }
         // stay on the root across the scene change
@@ -99,6 +101,7 @@ public partial class FieldSteadyCheck : Node
         }
         int n = frames - loadedAt - Settle;
         if (n < 0) return;
+        if (costOn) StepCost(n);
         mobsQuiet = n > Run - MobQuiet;
         bool draining = MobsDraining(delta);
         long objects = (long)Performance.GetMonitor(Performance.Monitor.ObjectCount);   // every frame: a floor sees each phase of a cycle
@@ -120,6 +123,7 @@ public partial class FieldSteadyCheck : Node
         }
         if (census) PrintCensusGrowth(startCensus, Census());
         PrintMobCasts();
+        PrintCost();
         long kept = floor - headFloor;
         GD.Print($"field steady: objects floor over the first {Tail} frames {headFloor}, over the last {floor} ({kept:+0;-0;+0})");
         if (objectGrowth >= 0 && kept > objectGrowth) ok = false;
