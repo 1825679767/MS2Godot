@@ -633,6 +633,13 @@ public sealed class GuildBook
     /// SetTargetGuildAndNotify @0x1413bc250): the server enter's and Pvp mode 4's; 0 and empty before one came.</summary>
     public long TargetGuildId { get; set; }
     public string TargetGuildName { get; set; } = "";
+    /// <summary>SetTargetGuildAndNotify (@0x1413bc250): the answer to <see cref="SendPvp"/> of mode 4, which is no guild packet, ends the wait
+    /// for it. Its box and the dialog's text are the caller's.</summary>
+    public void AnswerTargetGuild(long id, string name)
+    {
+        (TargetGuildId, TargetGuildName) = (id, name ?? "");
+        SetWaiting(false);
+    }
 
     /// <summary>OnServerEnter's guild part (scenestategame.cpp:2123-2126): the guild the championship takes, which every server sends again
     /// at the login and at a channel change, then the guild's notice (<see cref="NotifyNoticeIfChanged"/>).</summary>

@@ -85,6 +85,23 @@ public class GuildPvpMailTests
         Assert.That(sent, Is.EqualTo(new IOutPacket[] { new PvpRequest(3) }));
     }
 
+    /// <summary>The guild the character plays the championship for: asked for with mode 4, whose answer is no guild packet. It frees the
+    /// window, and the match can be joined then.</summary>
+    [Test]
+    public void TheAnswerWithTheChampionGuildFreesTheWindowAndLetsTheMatchBeJoined()
+    {
+        var sent = new List<IOutPacket>(); var notices = new List<string>();
+        var b = Book(sent, notices);
+        b.LocalPlayer = () => (false, false);
+        SetPvpState(b, 2);
+        b.SendPvp(4);
+        Assert.That(b.Waiting, Is.True);
+        b.AnswerTargetGuild(7, "Gd");
+        Assert.That((b.Waiting, b.TargetGuildId, b.TargetGuildName), Is.EqualTo((false, 7L, "Gd")));
+        Assert.That(b.JoinPvp(), Is.True);
+        Assert.That(b.Waiting, Is.True);
+    }
+
     /// <summary>A question on its way when the game is left is not answered any more: the next login's window does not wait for it.</summary>
     [Test]
     public void LeavingTheGameEndsTheWait()
