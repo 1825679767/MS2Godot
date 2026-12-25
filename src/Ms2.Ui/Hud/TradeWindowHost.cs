@@ -5,7 +5,7 @@ namespace Ms2.Ui.Hud;
 
 /// <summary>The trade window drawn by the engine, on the stage of the dialogs (<see cref="NativeWindowHost"/>). My mesos are typed into
 /// the runtime's own field; what the window reports reaches <see cref="TradeDialogController"/> as the movie's callbacks do.</summary>
-public sealed class TradeWindowHost : NativeWindowHost
+public sealed partial class TradeWindowHost : NativeWindowHost
 {
     public readonly TradeWindow Window;
     readonly TradeDialogController controller;
@@ -19,7 +19,7 @@ public sealed class TradeWindowHost : NativeWindowHost
         Window.Opening = Build;
         Window.Report = (name, args) => Send(name, args);
         Window.SlotMembers = controller.BuildSlotMembers;
-        Window.ItemAt = (mine, slot) => ItemIn(TradeDialogController.SlotName(mine, slot));
+        Window.ItemAt = controller.UidIn;
         Window.MesoTyped = controller.MesoTyped;
         Window.MesoDone = controller.OnMesoInputFocusLost;
         Window.Hovered = OnHover;

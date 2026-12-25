@@ -82,12 +82,14 @@ public abstract class TradeState : ITradeWindow
             if (Meso is not { Focused: true }) MesoText = text;
             return;
         }
+        if (PartnerMeso != (text ?? "0")) PartnerOffer++;
         PartnerMeso = text ?? "0";
         Mark(TradeDirty.Mesos);
     }
 
     public void SetLatch(bool mine, bool on)
     {
+        if (latched[Of(mine)] != on) PartnerOffer++;
         latched[Of(mine)] = on;
         if (mine) lockOut = false;
         if (!on) ConfirmOut = false;
@@ -98,6 +100,9 @@ public abstract class TradeState : ITradeWindow
         }
         Mark(TradeDirty.Latches | TradeDirty.Buttons | TradeDirty.Mesos);
     }
+
+    /// <summary>Goes up when what the partner lays in changes, and with each lock: a press that was meant for the offer before does nothing.</summary>
+    public int PartnerOffer { get; private set; }
 
     // ---- what the partner changed after I had locked
 
@@ -151,7 +156,7 @@ public abstract class TradeState : ITradeWindow
 
     public virtual void SlotChanged(bool mine, int slot)
     {
-        if (mine) { removing &= ~(1 << slot); adding.Clear(); }
+        if (mine) { removing &= ~(1 << slot); adding.Clear(); } else PartnerOffer++;
         SlotAgain(mine, slot);
     }
 
@@ -240,6 +245,27 @@ public abstract class TradeState : ITradeWindow
         if (!Editable || text == MesoText) return;
         MesoText = text;
         MesoTyped?.Invoke();
+        MesoDone?.Invoke();
+    }
+
+    bool stepped;
+    /// <summary>One step up or down by the pad. The number is sent when the player goes on, as a typed one (<see cref="EndSteps"/>).</summary>
+    public void StepMeso(int by)
+    {
+        if (!Editable) return;
+        string text = NumberText.Group(MessageBoxContent.NextMoney(NumberText.ParseInt64W(NumberText.NumericText(MesoText)), by)
+            .ToString(System.Globalization.CultureInfo.InvariantCulture));
+        if (text == MesoText) return;
+        MesoText = text;
+        MesoTyped?.Invoke();
+        stepped = true;
+    }
+
+    /// <summary>The number the pad stepped to is done with: it is checked and sent.</summary>
+    public void EndSteps()
+    {
+        if (!stepped) return;
+        stepped = false;
         MesoDone?.Invoke();
     }
 
@@ -364,7 +390,7 @@ public readonly record struct TradeHit(TradeSpot Part, int Index = 0)
 
 /// <summary>The trade window drawn without its movie, in the original's layout (symbol UITradeDialogEx of the player's file): the
 /// partner's side left, mine right.</summary>
-public sealed class TradeWindow : TradeState, IDrawnWindow
+public sealed partial class TradeWindow : TradeState, IDrawnWindow
 {
     public const double Width = 563, Height = 804, BarHeight = 56;
     /// <summary>The two columns, and the first row of slots under the names.</summary>
@@ -540,7 +566,7 @@ public sealed class TradeWindow : TradeState, IDrawnWindow
         WindowDrop?.Invoke();
     }
 
-    public void MouseGone() { SetHover(default); LetGo(); rightPressed = -1; }
+    public void MouseGone() { SetHover(default); LetGo(); rightPressed = -1; EndSteps(); }
     public void PressedOutside() => TakeRefused();
 
     public void MouseDown(double x, double y)
@@ -563,11 +589,16 @@ public sealed class TradeWindow : TradeState, IDrawnWindow
         var from = pressed;
         LetGo();
         MouseMove(x, y);
-        if (from.Part == TradeSpot.None || hover != from || !Enabled(from)) return;
-        switch (from.Part)
+        if (from.Part == TradeSpot.None || hover != from) return;
+        if (shift && from.Part == TradeSpot.Slot) Link(from.Index); else Click(from);
+    }
+
+    void Click(TradeHit on)
+    {
+        if (!Enabled(on)) return;
+        switch (on.Part)
         {
             case TradeSpot.Close: CloseAsked?.Invoke(); break;
-            case TradeSpot.Slot when shift: Link(from.Index); break;
             case TradeSpot.Lock: PickLock(); break;
             case TradeSpot.Confirm: PickConfirm(); break;
             case TradeSpot.Cancel: PickCancel(); break;
