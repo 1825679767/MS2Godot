@@ -1,4 +1,5 @@
 using System.Globalization;
+using Ms2.Ui.Items;
 using Ms2.Ui.Phone;
 
 namespace Ms2.Ui.Hud;
@@ -74,17 +75,25 @@ public sealed partial class PhoneMarketWindow
 
     // ---- the item laid out to be sold
 
+    // the server takes it out of the bag before it says that the item is on sale: until then the sheet is what it was
+    Item saleItem;
+    IReadOnlyDictionary<string, object> saleTip;
+
     void SaleSheet()
     {
         if (State.Sale is not { } sale || !Selling)
         {
             sheet.Nothing = true;
-            sheet.Empty = PhoneMarkup.Text(T(Selling ? "$s_blackmarket_notice_registeritem" : "$s_blackmarket_notice_regist"));
+            // beside an empty list, which says so itself, nothing
+            sheet.Empty = PhoneMarkup.Text(Selling ? T("$s_blackmarket_notice_registeritem") : State.Notice == MarketNotice.Own ? "" : T(InventoryController.OfferKey + "choose"));
             BuildSheet(Details, sheet);
+            (saleItem, saleTip) = (null, null);
             return;
         }
         (sheet.Slot, sheet.Binding) = (0, SaleKey);
-        FillSheet(Tip?.Invoke(sale.Uid, true), controller.ItemOf(sale.Uid, true), controller.WornBeside);
+        if (controller.ItemOf(sale.Uid, true) is { } now) (saleItem, saleTip) = (now, Tip?.Invoke(sale.Uid, true));
+        if (saleItem?.Uid == sale.Uid) FillSheet(saleTip, saleItem, controller.WornBeside);
+        else sheet.Name = PhoneMarkup.Text(sale.Name);
         int at = 0;
         void First(string label, string value)
         {

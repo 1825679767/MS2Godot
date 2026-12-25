@@ -1962,7 +1962,9 @@ public sealed partial class BlackMarketDialogController : UiController, IBlackMa
         public void BuildOwnerItemList(IReadOnlyList<BlackMarketEntry> own)
         {
             if (Host?.Entity == null) return;
-            if (d.Native != null) { shownOwn.Clear(); shownOwn.AddRange(own); ShowOwn(); return; }
+            // The engine-drawn window counts again here: a sale brings a new list only (mode 7, then mode 1), and the
+            // original, which sets the flag for one row added or removed, keeps the old count over it.
+            if (d.Native != null) { shownOwn.Clear(); shownOwn.AddRange(own); ShowOwn(); filled = true; return; }
             Host.Invoke("buildOwnerItemList", OwnRows(own));
         }
 
