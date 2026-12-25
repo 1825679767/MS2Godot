@@ -37,8 +37,9 @@ Rules:
 
 The test `StackFrameTests` finds such a method before a phone does. It cannot know the frame, so it adds up what fills one, from
 the built assemblies: the structs a method holds, passes and reads (each copy has its own place), the length of its code and 8
-bytes per string literal. In the methods measured for the table and all others of 14,000 bytes or more that sum is 17,477 or
-more; the test asks for a split, or for a measured frame, from 17,000 on. The length of the code alone does not tell: the
+bytes per string literal. It does not look inside .NET's own methods: those differ between .NET versions, and the sum must not.
+In the methods measured for the table and all others of 14,000 bytes or more that sum is 15,643 or more; the test asks for a
+split, or for a measured frame, from 15,500 on. The length of the code alone does not tell: the
 `ExperimentalOptionPage` tables had 28,192 bytes of frame in 7,599 bytes of code. To measure, let the
 Mono runtime of the phone build compile the method (`mono_compile_method` of its embedding API, on an ARM64 device or an
 emulator that runs ARM64 code) and read the size its first instructions take off the stack pointer.
