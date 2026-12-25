@@ -27,6 +27,8 @@ public partial class LiveSession : Node
 
     /// <summary>The in-client launcher's picked login server; the command line's --ip/--port override it at login time.</summary>
     public static void UseServer(string host, int port) { launchHost = host; launchPort = port; }
+    /// <summary>For a check.</summary>
+    internal static string UsedHost => launchHost;
     /// <summary>
     /// The command line the game was started with: the engine's own arguments and the user arguments (after "--"). The Lith launcher's
     /// form (<c>1234 --ticket=.. --ip=.. --port=..</c>) is read from either: an exported exe takes it as is (OS.GetCmdlineArgs), and
@@ -874,6 +876,8 @@ public partial class LiveSession : Node
     /// <summary>A PC's battle stance changed (OnUserBattle, scenestategame.cpp:3269-3288, on a change: PC::vfunc_66), the own one
     /// included: the object id and the new emotion (m_unk_160; nonzero is the stance).</summary>
     public event Action<int, int> BattleStanceChanged;
+    /// <summary>A damage record took HP from the own PC (MyPC::vfunc_112, mypc.cpp:4913-4918).</summary>
+    public event Action OwnDamaged;
     /// <summary>The HUD's target HP bar (UIUpperHpBar 0x4e3d); the field's npcs and players feed it on add, remove, HP and
     /// damage records. Null without a HUD.</summary>
     public Ms2.Ui.Hud.UpperHpBarController TargetBar;
@@ -3337,6 +3341,7 @@ public partial class LiveSession : Node
         remote.TargetBarOf = () => TargetBar;
         remote.DuelBarOf = () => DuelBar;
         remote.KillCountOf = () => KillCount;
+        remote.OwnDamaged = () => OwnDamaged?.Invoke();
         remote.OwnLevel = () => Me.User?.Level ?? 0;
         remote.PcShown += pc => FieldPcShown?.Invoke(pc);
         remote.PcLeft += id => FieldPcLeft?.Invoke(id);

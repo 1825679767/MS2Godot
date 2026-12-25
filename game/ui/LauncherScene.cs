@@ -123,6 +123,8 @@ public partial class LauncherScene : Control, ILanguageScene
             Connecting = (host, port) => Connect?.Invoke(host, port),
             SinglePlayer = () => SinglePlayer?.Invoke(),
             Quitting = () => GetTree().Quit(0),
+            LoadedFiles = () => Settings.DataDir, CommonFiles = () => Settings.CommonDataDir, LoadedGame = LoadedGame, PickFiles = PickFiles,
+            Restart = (server, folder) => RunFiles.Restart(GetTree(), server, folder), EndFor = (server, folder) => RunFiles.End(GetTree(), server, folder),
             NotSaved = why => GD.PushWarning("launcher: the server list is not saved: " + why),
         };
         art = Take();
@@ -133,6 +135,7 @@ public partial class LauncherScene : Control, ILanguageScene
             servers.Text = key => LaunchText.Of(key, assets.Str);
             servers.Options = OpenOptions;
         }
+        if (RunFiles.TakeProblem() is { } problem) servers.FilesFailed(problem);
         BuildPage();
         _ = AddBackdrop();
         servers.Refresh();
@@ -287,6 +290,34 @@ public partial class LauncherScene : Control, ILanguageScene
         page.StreamingChanged();
     }
 
+    // ---- the servers' own game files
+
+    /// <summary>The version of the loaded files, when they can be read.</summary>
+    static ServerKind LoadedGame()
+    {
+        try { return GameFolder.KindOf(PackSet.Shared(Settings.DataDir)); }
+        catch (Exception) { return ServerKind.Unknown; }
+    }
+
+    FileDialog folders;
+
+    void PickFiles()
+    {
+        if (folders != null) return;
+        folders = Settings.DataFolderDialog();
+        folders.DirSelected += dir => { PickDone(); servers.ChoseFiles(dir); };
+        folders.Canceled += PickDone;
+        AddChild(folders);
+        folders.PopupCenteredRatio(0.7f);
+    }
+
+    void PickDone()
+    {
+        if (folders == null) return;
+        folders.QueueFree();
+        folders = null;
+    }
+
     // ---- options, language
 
     int textSize;
@@ -323,8 +354,8 @@ public partial class LauncherScene : Control, ILanguageScene
 
     // ---- keys
 
-    /// <summary>Something else over the page has the keys: the options, a message box.</summary>
-    bool Covered => options is { IsOpen: true } || Ms2.Ui.Hud.MessageBoxQueue.Current() != null;
+    /// <summary>Something else over the page has the keys: the options, the choice of a folder, a message box.</summary>
+    bool Covered => options is { IsOpen: true } || folders != null || Ms2.Ui.Hud.MessageBoxQueue.Current() != null;
 
     public override void _Input(InputEvent e)
     {

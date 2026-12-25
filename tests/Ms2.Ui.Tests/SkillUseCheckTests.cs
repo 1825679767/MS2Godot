@@ -85,6 +85,42 @@ public class SkillUseCheckTests
         Assert.That(s, Is.InstanceOf<RideOffUseSkill>());
     }
 
+    static CastRecord GlobalRecord(int type, int subType, bool unride = true, long itemUid = 77)
+    {
+        var d = SkillData.Load(XElement.Parse($"<skill id=\"110\"><basic><kinds type=\"{type}\" subType=\"{subType}\" unrideOnUse=\"{(unride ? 1 : 0)}\"/></basic><level value=\"1\"/></skill>"),
+            Levels, gms2Row: true);
+        return new CastRecord { Skill = d, Level = d.GetLevelData(1), ItemUid = itemUid, HasSequence = true, Key = 7 };
+    }
+
+    /// <summary>The global client (@0x140b4f600) names the item only for a glider; any other item skill rides off with its skill id.</summary>
+    [TestCase(3, 7, 77, true)]
+    [TestCase(3, 7, 0, false)]
+    [TestCase(3, 0, 77, false)]
+    [TestCase(3, 3, 77, false)]
+    [TestCase(3, 5, 77, false)]
+    [TestCase(3, 8, 77, false)]
+    [TestCase(3, 9, 77, false)]
+    [TestCase(0, 7, 77, false)]
+    public void OnGlobalDataOnlyAGliderRidesOffWithItsItem(int type, int subType, long uid, bool item)
+    {
+        var r = GlobalRecord(type, subType, itemUid: uid);
+        Assert.That(SkillUseCheck.Check(r, new UseCheckWorld { Riding = true }, out var a), Is.EqualTo(SkillUseCheck.Result.RideOff));
+        Assert.That(a.GetType(), Is.EqualTo(item ? typeof(RideOffUseGlideItem) : typeof(RideOffUseSkill)));
+        if (a is RideOffUseSkill s) Assert.That((s.Value28, s.Value30), Is.EqualTo((110, 7)));
+    }
+
+    /// <summary>The global client asks unrideOnUse alone, and stays on the mount for the item of the pet that is out.</summary>
+    [Test]
+    public void OnGlobalDataTheFlagAloneRidesOffAndTheOwnPetsItemDoesNot()
+    {
+        var riding = new UseCheckWorld { Riding = true, SummonedPet = 77 };
+        Assert.That(SkillUseCheck.Check(GlobalRecord(0, 1, unride: false), new UseCheckWorld { Riding = true }, out _), Is.EqualTo(SkillUseCheck.Result.Ok));
+        Assert.That(SkillUseCheck.Check(GlobalRecord(3, 3), riding, out var a), Is.EqualTo(SkillUseCheck.Result.Ok), "the pet goes away");
+        Assert.That(a, Is.Null);
+        Assert.That(SkillUseCheck.Check(GlobalRecord(3, 3, itemUid: 78), riding, out _), Is.EqualTo(SkillUseCheck.Result.RideOff), "another pet");
+        Assert.That(SkillUseCheck.Check(Record(Glide, itemUid: 77), riding, out _), Is.EqualTo(SkillUseCheck.Result.RideOff), "Korean data");
+    }
+
     [Test]
     public void GlideUnderNoFlyRefuses()
     {

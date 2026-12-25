@@ -187,6 +187,8 @@ public partial class HudScene : Node, IUiStageHost
         PrepareGroupChatArt();
         PreparePhoneChatArt();
         PrepareMinimapArt();
+        PrepareExpBarArt();
+        PrepareMainBarArt();
         PreparePartyArt();
         PrepareQuestGuideArt();
 
@@ -707,6 +709,7 @@ public partial class HudScene : Node, IUiStageHost
         for (int i = 0; i < resizing.Count; i++) before[i] = resizing[i].ResizeViewport(window);   // ResizeMovies
         RelayoutPhoneBag();
         RelayoutPhoneQuests();
+        RelayoutPhoneMap();
         DropPhoneMenuLayout();
         RelayoutPhoneSkills();
         RelayoutPhoneEnchant();
@@ -835,6 +838,7 @@ public partial class HudScene : Node, IUiStageHost
         bool changed = UiScale.SetOptionScale(GameOptions.Current.InterfaceOption.UIScale);
         changed |= UiScale.SetExtraScale(Settings.UiScale);
         changed |= UiScale.SetHudMaxAspect(Settings.HudMaxAspect);
+        changed |= UiScale.SetLobby(false);
         if (!changed) return;
         var root = new List<MovieDialog>();
         AddRootLayers(root);
@@ -1388,7 +1392,7 @@ public partial class HudScene : Node, IUiStageHost
     /// nothing is held while the map is not drawn.</summary>
     void OnWorldMapLayerChanged(int _, bool __)
     {
-        if (worldMap != null && !MovieLayerHost.Layers.IsVisible(worldMap.DepthLayer)) worldMapSide?.Zoom?.Settle();
+        if (worldMap != null && !MovieLayerHost.Layers.IsVisible(worldMap.DepthLayer)) worldMapSide?.SettleZoom();
     }
 
     Ms2.Ui.Hud.HouseVisitQuestion houseVisit;
@@ -1737,8 +1741,12 @@ public partial class HudScene : Node, IUiStageHost
             ProjectWorld = ProjectGuideWorld,
             GameMenuChildPos = GameMenuChildPos,
             FoldedMenuPos = TouchFoldedMenuPos,
+            FoldedMenuWords = TouchMenuWords,
+            OpenMenuList = TouchOpenListBox,
             OneMenuArrow = TouchHudFolds,
             TargetAway = TouchGuideTargetAway,
+            // folded alone, an unseen tip would still take the back key before the page does
+            TipsWait = GuideWaits,
             // CKeyTable::FindQuickSlotBySkillAndItemUid over the session's key table (the kind 1 arrows)
             SkillQuickSlot = skill => hudModel.ServerKeys?.FindQuickSlotBySkillAndItemUid(skill, 0) ?? -1,
             TouchSlotPos = GuideTouchSlotPos,
@@ -1834,7 +1842,7 @@ public partial class HudScene : Node, IUiStageHost
     /// </summary>
     bool GuidePopupOrBoxOpen() =>
         Ms2.Ui.Hud.DialogGates.AnyDialogShown(MovieDialog.Live)
-        || (popupMenu != null && !popupMenu.IsClosed) || MessageBoxLayer.Instance?.Shown == true;
+        || (popupMenu != null && !popupMenu.IsClosed) || MessageBoxLayer.Instance?.Shown == true || PhoneWindows.HasScreen;
 
     /// <summary>
     /// CUIService::FindObject(id) as the guide's arrows use it (Unk_BreakDialog&lt;UIInventoryDialog&gt;(0x4e2d),
@@ -1911,7 +1919,7 @@ public partial class HudScene : Node, IUiStageHost
     /// <summary>UIGuideEventArrowDialog::vfunc_2's gates (uiguideeventarrow.cpp:569-575): the cinematic sub scene or a
     /// shown message box.</summary>
     bool GuideCinematicOrBox() =>
-        Ms2Godot.Net.LiveSession.Instance?.Guide?.World.SubSceneId == 0x6200041 || MessageBoxLayer.Instance?.Shown == true;
+        Ms2Godot.Net.LiveSession.Instance?.Guide?.World.SubSceneId == 0x6200041 || MessageBoxLayer.Instance?.Shown == true || PhoneWindows.HasScreen;
 
     /// <summary>
     /// UIGuideEventArrow::vfunc_2's projection (@0x14195dee0): the camera's place of the point (FUN_140af0700) at the
@@ -2142,6 +2150,7 @@ public partial class HudScene : Node, IUiStageHost
         live.EnchantBook.Find = uid => Ms2.Ui.Hud.ItemEnchantDialogController.FindHeld(uid, live.Items.Get, live.Me.Equips, hudModel.Tables.Items);   // inventory or worn (FUN_1419be700)
         live.EnchantBook.FindInInventory = uid => Ms2.Ui.Hud.ItemEnchantDialogController.FindHeld(uid, live.Items.Get, null, hudModel.Tables.Items);   // the protectors: the inventory only (FindItemByUid, uiitemenchantdialog.cpp:982)
         live.EnchantBook.CanEnchantItem = hudModel.Tables.ItemOptions.CanEnchant;
+        live.EnchantBook.IsDamaged = item => Ms2.Ui.Items.ItemOptionReader.IsDamaged(item.Record, hudModel);
         live.EnchantBook.NoticeWithoutWindow = EnchantNotice;
         BindTalkDialogs(live);
         BindPetWindows(live);
@@ -2306,6 +2315,7 @@ public partial class HudScene : Node, IUiStageHost
         catch (Exception e) { GD.PushWarning("minimap: " + e.Message); }
         var model = NewModel(hudModel);       // BuildNpcRewardPreview's boss tooltip reads the local player
         model.Field.Name = MapName();
+        model.Field.HouseName = Ms2.Ui.AddressTable.FieldHouseName(live?.CubeMap, ApartmentTexts);
         bool pingAllowed = fd?.MinimapPing ?? false, invisible = fd?.MinimapInvisible ?? false;
         model.Field.MapLevel = fd?.MapLevel;
         if (fd != null) model.Field.MapId = fd.Id;
@@ -2846,6 +2856,7 @@ public partial class HudScene : Node, IUiStageHost
         playerBar?.FieldChanged();
         epGauge?.FieldChanged();
         tombBar?.FieldChanged();
+        playerInfo?.FieldEntered();
         ResetQuestNavigation();
         MinimapDepthLayer(minimap?.Host.Controller.LoadLayer ?? 0);   // a held large map is let go with its field
         if (minimap != null) { minimap.Host.Unload(); minimap.GetParent()?.RemoveChild(minimap); minimap.QueueFree(); }
@@ -3067,15 +3078,14 @@ public partial class HudScene : Node, IUiStageHost
         int subScene = MovieLayerHost.Layers.CurrentSubScene;
         if (live?.Guide?.World.SubSceneId is int gs && Ms2.Ui.Hud.SystemTextController.SuppressesFieldNameSubScene(gs))
             subScene = gs;
-        SystemText.ShowFieldNameOnEntry(fieldNameId, subScene, AddressTable.FieldHouseName(live?.CubeMap, ApartmentTexts), mapName);
+        SystemText.ShowFieldNameOnEntry(fieldNameId, subScene, Ms2.Ui.AddressTable.FieldHouseName(live?.CubeMap, ApartmentTexts), mapName);
     }
 
     /// <summary>The common strings by key for the global client's apartment addresses; null on Korean data, which has none.</summary>
     Func<string, string> ApartmentTexts => LobbyFeatures.RegionOf(assets.Packs) == 2 ? hudModel.Tables.Common : null;
 
     /// <summary>
-    /// The minimap's field name (UIMinimapDialog::BuildUIData "fieldname", CubeMapInformationService::FUN_1410c3330): a house's
-    /// name, else WorldService m_290, which the field load sets to the mapname string of the map id
+    /// The map's name, which the minimap shows where the field has no house name: WorldService m_290, which the field load sets to the mapname string of the map id
     /// (CStringTable::FUN_141811980(3, mapId), worldservice_1.cpp:3317). A map id the table lacks, or a table that cannot be
     /// read, gives an empty string (stringtable.cpp FUN_141811980: the failed Lookup leaves the text empty).
     /// </summary>
@@ -3544,6 +3554,7 @@ public partial class HudScene : Node, IUiStageHost
         if (CubePaletteEnterKey(e)) { if (IsInstanceValid(vp)) vp.SetInputAsHandled(); return; }   // ahead of the chat's Return (HudScene.CubePalette)
         if (StoreEnterKey(e)) { if (IsInstanceValid(vp)) vp.SetInputAsHandled(); return; }   // ahead of the chat's Return (HudScene.Storage)
         if (QuestSearchEnterKey(e)) { if (IsInstanceValid(vp)) vp.SetInputAsHandled(); return; }   // the same for the quest journal's search
+        if (WorldMapEnterKey(e)) { if (IsInstanceValid(vp)) vp.SetInputAsHandled(); return; }   // and for the world map's
         // the talk's number keys pick a choice (NpcTalk.ChoiceKey) ahead of the quick slots, never while text is typed
         if (e is InputEventKey choiceKey && !Ms2.Ui.InputBlock.TextFieldFocused() && !UiFocus.IsTyping
             && !AnyChatInputActive()
@@ -4315,6 +4326,7 @@ public partial class HudScene : Node, IUiStageHost
     {
         if (GuideRefusesOpen("WorldMapDialog")) return;
         if (worldMap != null) { worldMap.Host.Unload(); worldMap.QueueFree(); worldMap = null; }
+        PrepareWorldMapArt();                 // on a worker, while the map's data is read here
         var model = NewModel(hudModel);       // GetBossIconTooltip's BuildNpcRewardPreview reads the local player
         if (worldMapSide == null)
         {
@@ -4358,14 +4370,6 @@ public partial class HudScene : Node, IUiStageHost
             worldMapSide.ServerUnixTime = () => Ms2Godot.Net.LiveSession.Instance?.ServerTime ?? DateTimeOffset.UtcNow.ToUnixTimeSeconds();
             // CGameOption etc displayEpicQuest / displayWorldQuestV2 / displayRepeatQuest: the quest log's settings
             worldMapSide.QuestDisplayOptions = () => (GameOptions.Etc.DisplayEpicQuest, GameOptions.Etc.DisplayWorldQuestV2, GameOptions.Etc.DisplayRepeatQuest);
-            // the tiles the open queued, read on a worker while the movie takes five a frame; the ones no frame took go at the close
-            worldMapSide.TilesQueued = images =>
-            {
-                var entries = new List<string>(images.Count);
-                foreach (var url in images) entries.Add(Ms2.Ui.ChatEmoticons.ChatEmoticonTable.ResourceImageEntry(url));
-                worldMapTileReads ??= new UiAssets.ImageReadAhead();
-                assets.PrefetchImages(entries, worldMapTileReads);
-            };
             Settings.WorldMapZoomGlideChanged -= ApplyWorldMapZoomGlide;
             Settings.WorldMapZoomGlideChanged += ApplyWorldMapZoomGlide;
             MovieLayerHost.Layers.Changed -= OnWorldMapLayerChanged;
@@ -4475,7 +4479,7 @@ public partial class HudScene : Node, IUiStageHost
             worldMapSide.RemainingMissionAttackCount = () => 0;
             worldMapSide.SendMissionAttack = null;
         }
-        worldMap = new MovieDialog(assets, worldMapSide, model, ScreenMode.PixelSize(GetWindow()));
+        worldMap = OpenWorldMapMovie(worldMapSide, model);
         uiRoot.AddChild(worldMap);
     }
 
@@ -5515,12 +5519,22 @@ public partial class HudScene : Node, IUiStageHost
             long cur = live.Me.Stats0[Ms2.Net.Packets.PlayerStat.Health] > 0 ? live.Me.Stats2[Ms2.Net.Packets.PlayerStat.Health] : live.Me.User?.HpCurrent ?? 0;
             long max = live.Me.Stats0[Ms2.Net.Packets.PlayerStat.Health] > 0 ? live.Me.Stats0[Ms2.Net.Packets.PlayerStat.Health] : live.Me.User?.HpMax ?? 0;
             playerBar?.Spawn(cur, max, live.SelfInBattle, live.Me.Dead);
+            OwnBattle(live.SelfInBattle);
+        }
+        // the main bar shows it; before the bar is made the model keeps it for the bar's init
+        void OwnBattle(bool on)
+        {
+            if (playerInfo != null) playerInfo.SetBattle(on);
+            else model.Player.Battle = on;
         }
         void OnOwnStat(long cur, long max) => playerBar?.Stat(cur, max);
         void OnOwnBattleStance(int objectId, int emotion)
         {
-            if (objectId == live.SelfObjectId) playerBar?.Stance(emotion != 0);
+            if (objectId != live.SelfObjectId) return;
+            playerBar?.Stance(emotion != 0);
+            OwnBattle(emotion != 0);
         }
+        void OnOwnDamaged() => playerInfo?.PlayHit();
         if (playerBar != null)
         {
             playerBar.HasPvpPoint = () => live.OwnPvp.HasPoint;
@@ -5533,11 +5547,13 @@ public partial class HudScene : Node, IUiStageHost
         live.OwnPcCreated += OnOwnPcSpawn;
         live.OwnStatReceived += OnOwnStat;
         live.BattleStanceChanged += OnOwnBattleStance;
+        live.OwnDamaged += OnOwnDamaged;
         unwatchLivePlayer += () =>
         {
             live.OwnPcCreated -= OnOwnPcSpawn;
             live.OwnStatReceived -= OnOwnStat;
             live.BattleStanceChanged -= OnOwnBattleStance;
+            live.OwnDamaged -= OnOwnDamaged;
             if (playerBar != null) { playerBar.HasPvpPoint = null; playerBar.SurvivalKind = null; }
             if (playerNameTag != null) playerNameTag.SurvivalSquad = null;
         };
@@ -5567,12 +5583,14 @@ public partial class HudScene : Node, IUiStageHost
     void PlayerInfo(Control ui)
     {
         var p = hudModel.Player;
-        var window = ScreenMode.PixelSize(GetWindow());
         playerInfo = new Ms2.Ui.Hud.MainPlayerInfoController
         {
             StreamerMode = static () => Settings.StreamerMode,
             CursorOverUi = () => As3View.AnyMouseOverUi(GetViewport()),   // FUN_1422aeed0(2): a quick slot dropped on the world is emptied
             SlotWorld = RefreshSlotWorld,
+            OnSurvivalField = OnGlobalSurvivalField,
+            QuestRewarded = static id => Ms2Godot.Net.LiveSession.Instance?.Quests.Get(id)?.State == 2,
+            InField = static () => Ms2Godot.Net.LiveSession.Instance is not { SelfObjectId: < 0 },
             SlotExpand = GameOptions.GamePad.Use,
             PadKind = () => Ms2.Ui.PadPrompts.Effective(Settings.PadPromptStyle, optionHost?.GetPadKind() ?? 0, Ms2Godot.Movement.PadPoll.Model),
             ShowSkillName = () => GameOptions.GamePad.ShowSkillName,
@@ -5603,7 +5621,8 @@ public partial class HudScene : Node, IUiStageHost
         PadInput.Shared.ModifiedKeySelect -= PadModifiedKeySelect;
         PadInput.Shared.ModifiedKeySelect += PadModifiedKeySelect;   // MS2InputService::WasKeyPressedGated's UIMainPlayerInfo::ShowModifiedKeySelect
         OwnBuffs();
-        playerInfoMovie = new MovieDialog(assets, playerInfo, hudModel, window);
+        playerInfo.AvatarRideeChanged += FreeRideeAvatar;
+        playerInfoMovie = NewMainBar();
         ShowBuffs();
         SyncOwnCustomBuffs();
         RideeAvatarLookup(playerInfoMovie);
@@ -5612,9 +5631,10 @@ public partial class HudScene : Node, IUiStageHost
         WatchQuickSlotState();
         Callable.From(OpenAskedKeySettingSelect).CallDeferred();     // a mode 9 from before the HUD
         WireClosetTabs();
-        var expBarCtrl = new Ms2.Ui.Hud.ExpBarController { ShowPoint = GameOptions.Current.StatusOption.DisplayExpValue };
-        expBarCtrl.BarClicked += ToggleLevelUpGuide;      // vfunc_28 OnClickBar (uiexpbar.cpp:244): ToggleDialog(0x4efa)
-        ui.AddChild(expBarMovie = new MovieDialog(assets, expBarCtrl, hudModel, window));
+        expBarModel = hudModel;
+        expBarSide = new Ms2.Ui.Hud.ExpBarController { ShowPoint = GameOptions.Current.StatusOption.DisplayExpValue };
+        expBarSide.BarClicked += ToggleLevelUpGuide;      // vfunc_28 OnClickBar (uiexpbar.cpp:244): ToggleDialog(0x4efa)
+        ui.AddChild(expBarMovie = NewExpBar(false));
         if (Ms2Godot.Net.LiveSession.Instance == null)      // live, the Prestige packets fill it (WatchPrestige)
             p.AdventureExp = (long)Math.Round(hudModel.Tables.AdventureLevelLvUpExp * data.AdventureExpPercent / 100);
         adventureBar = new Ms2.Ui.Hud.AdventureLevelExpBarController { ShowPoint = GameOptions.Current.StatusOption.DisplayExpValue };
@@ -5623,7 +5643,7 @@ public partial class HudScene : Node, IUiStageHost
         {
             ToggleAdventureLevel();
         };
-        ui.AddChild(adventureBarMovie = new MovieDialog(assets, adventureBar, hudModel, window));
+        ui.AddChild(adventureBarMovie = NewExpBar(true));
     }
 
     /// <summary>Defers <see cref="QuickSlotFeedbackOverlay"/> and <see cref="Ms2.Ui.Skills.CooldownFeedbackTracker"/>
@@ -5658,11 +5678,21 @@ public partial class HudScene : Node, IUiStageHost
             cooltimesWired.Ended += cooldownFeedbackTracker.OnCooldownEnded;
             cooldownFeedbackTracker.OnQuickSlotsChanged();
         }
+        NewQuickSlotOverlay();
+    }
+
+    void NewQuickSlotOverlay()
+    {
         quickSlotFeedbackOverlay = new QuickSlotFeedbackOverlay(playerInfo, playerInfoMovie, cooldownFeedbackTracker, assets);
         playerInfoMovie.AddChild(quickSlotFeedbackOverlay);
     }
 
     RideeAvatarView rideeAvatar;
+
+    void FreeRideeAvatar(RideeRow row)
+    {
+        if (rideeAvatar != null && rideeAvatar.Row != row) { rideeAvatar.QueueFree(); rideeAvatar = null; }
+    }
 
     /// <summary>
     /// The main player info's mount portrait: its RideeInfo clip loads "img://&lt;movie&gt;:faceView/100/100" (loadRenderTarget,
@@ -5674,10 +5704,6 @@ public partial class HudScene : Node, IUiStageHost
     void RideeAvatarLookup(MovieDialog movie)
     {
         string face = "img://" + movie.Host.Id + ":" + RideeAvatar.ImageName + "/";
-        playerInfo.AvatarRideeChanged += row =>
-        {
-            if (rideeAvatar != null && rideeAvatar.Row != row) { rideeAvatar.QueueFree(); rideeAvatar = null; }
-        };
         if (movie.View is { } v) v.ImageLookup = url =>
             {
                 if (!url.StartsWith(face, StringComparison.OrdinalIgnoreCase) || playerInfo.AvatarRidee is not { } row) return null;
@@ -5965,6 +5991,7 @@ public partial class HudScene : Node, IUiStageHost
     void ToggleMyInfo()
     {
         if (myInfo == null || myInfo.IsClosed) OpenMyInfo();
+        else if (phoneBag is { ShowsCharacter: false }) phoneBag.ShowCharacter();       // the phone's window for both is up, at an item
         else myInfo.Close();
     }
 
@@ -5978,8 +6005,9 @@ public partial class HudScene : Node, IUiStageHost
     void OpenMyInfo()
     {
         if (GuideRefusesOpen("MyInfoDialog")) return;
-        if (PhoneBagSet() != null) ShowInventory();      // the phone's one window for both
-        else ShowMyInfo();
+        if (PhoneBagSet() == null) { ShowMyInfo(); return; }
+        ShowInventory();                                // the phone's one window for both
+        if (myInfo is { IsClosed: false }) phoneBag?.ShowCharacter();
     }
 
     void DropMyInfo()
@@ -7124,7 +7152,7 @@ public partial class HudScene : Node, IUiStageHost
             SurvivalRefused = SurvivalItemRefused,
             MergeShutdown = () => Ms2Godot.Net.LiveSession.Instance?.ContentShutdown.IsShutdown(0x39) == true,   // uiinventorydialog.cpp:922
             OpenBoxShutdown = () => Ms2Godot.Net.LiveSession.Instance?.ContentShutdown.IsShutdown(Ms2.Ui.Hud.InventoryController.OpenBoxShutdownContent) == true,   // itemfunctiondispatch.cpp:694
-            LinkItem = ChatLog.LinkItem,                  // InvenSlot::vfunc_15: Shift+click links the item into the chat input
+            LinkItem = LinkFromBag,                       // InvenSlot::vfunc_15: Shift+click links the item into the chat input
             // the GMS2 client's tab list puts survival first on a mapType 15/16 field (@0x140d87010); the KMS2 client has no such tab
             Gms2SurvivalField = Ms2.Ui.LobbyFeatures.LocaleOf(assets.Packs) == "NA" ? () => CurrentFieldMapType() is 15 or 16 : null,
             // the GMS2 client's tab list numbers its tabs as the GMS2 wire (@0x140d87010); the guide's inventoryTab values use them
@@ -7612,6 +7640,7 @@ public partial class HudScene : Node, IUiStageHost
         Action<Ms2.Net.Packets.RequestFieldEnter> onFieldMove = _ => { playerInfo.DropPredictions(); inventory?.DropMoves(); };
         live.SkillBookChanged += onBook;
         live.Items.Changed += onBag;
+        live.Items.Added += playerInfo.OnItemAdded;
         live.KeyTableChanged += onKeys;
         hudModel.Keys.KeyBindingChanged += onBind;
         playerInfo.QuickSlotPageChanged += onPageChanged;
@@ -7624,6 +7653,7 @@ public partial class HudScene : Node, IUiStageHost
         {
             live.SkillBookChanged -= onBook;
             live.Items.Changed -= onBag;
+            live.Items.Added -= playerInfo.OnItemAdded;
             live.KeyTableChanged -= onKeys;
             hudModel.Keys.KeyBindingChanged -= onBind;
             hudModel.Keys.KeysSentToServer -= keysSentHandler;
@@ -8175,6 +8205,7 @@ public partial class HudScene : Node, IUiStageHost
     }
 
     ulong slotRefreshTick;
+    long barStepped;                // when the main bar's time was last let pass
     readonly Ms2.Ui.InputHoldWatch inputHolds = new() { Log = m => GD.PushWarning(m) };
 
     public override void _Process(double delta)
@@ -8283,6 +8314,9 @@ public partial class HudScene : Node, IUiStageHost
         TickBannerDialog();                                                // UIUGCBannerDialog::vfunc_72
         if (guild is { IsClosed: false }) guild.Tick();     // UIGuildDialog::vfunc_72 (@0x1419614e0): UpdateSkillInfo, PurgeExpiredRequests
         alignWidgets?.ProcessPendingLayout();      // the end of UISwfEntityManager::UpdateEntities
+        double barPassed = barStepped == 0 ? 0 : System.Diagnostics.Stopwatch.GetElapsedTime(barStepped).TotalMilliseconds;
+        barStepped = System.Diagnostics.Stopwatch.GetTimestamp();
+        playerInfo?.Native?.Step(Ms2Godot.GameClock.Real(delta) * 1000, barPassed);
         playerInfo?.UpdateEffects();      // UIMainPlayerInfo::vfunc_15 (uimainplayerinfo.cpp:625): m_effectManager->Update()
         // Deliberate improvement over UIMainPlayerInfo::vfunc_15 (uimainplayerinfo.cpp:639), which polled on a 200 ms
         // timer: flush queued slot refreshes on the very next frame whenever dirty (0 work when nothing changed).

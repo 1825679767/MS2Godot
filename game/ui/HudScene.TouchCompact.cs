@@ -45,6 +45,7 @@ public partial class HudScene
     Vector2 touchMenuAt;                    // the outermost entry's button in it, as the movie has it
     string touchMenuLayer, touchMenuWords, touchCloseWords;
     bool touchFolding;                      // some movies may be folded
+    bool windowOver;                        // a window has a phone's screen
     uint touchAway;                         // a bit for each of MayGoAway that no place is free for: at home it would be under the skills
     MinimapView touchMapSmall, touchMapTitled, touchMapLarge;
     double touchMapStage;
@@ -110,16 +111,17 @@ public partial class HudScene
     void FoldTouchMovies()
     {
         bool compact = touchPlaced && touchLayout.IsCompact;
-        if (!compact && !phoneChatOpen && !touchFolding) return;
+        if (playerInfo != null) playerInfo.MessageLift = compact ? bottomAlign.Height : 0;     // a quest's progress over the icons at the health globe
+        if (!compact && !phoneChatOpen && !windowOver && !touchFolding) return;
         if (!compact) touchAway = 0;
-        touchFolding = compact || phoneChatOpen;
+        touchFolding = compact || phoneChatOpen || windowOver;
         bool menu = compact && touchOpen != TouchOpen.Menu, map = compact && touchOpen == TouchOpen.Map;
         FoldTouchMovie(gameMenuMovie, menu);
         FoldTouchMovie(upperHud, menu);
         FoldTouchMovie(notice, menu || TouchAway(TouchHudPart.Notice));
         if (eventWidgets != null) foreach (var m in eventWidgets) FoldTouchMovie(m, menu);
         // the large map has their room
-        bool popupAway = map || phoneChatOpen || compact && touchOpen == TouchOpen.Menu;    // it stands over the open chat's tabs
+        bool popupAway = map || phoneChatOpen || windowOver || compact && touchOpen == TouchOpen.Menu;    // it stands over the open chat's tabs
         FoldTouchMovie(sidePopupMovie, popupAway);
         if (sidePopup != null) sidePopup.Away = popupAway;
         FoldTouchMovie(targetBar, map || compact && TouchBossAway);
@@ -127,9 +129,26 @@ public partial class HudScene
         FoldTouchMovie(survivalKillLogMovie, map);
         FoldTouchMovie(partyMovie, map || TouchAway(TouchHudPart.Party));
         FoldTouchMovie(questGuide, map || phoneChatOpen || TouchAway(TouchHudPart.Quests));
-        FoldTouchMovie(globalPortalMovie, phoneChatOpen);       // the event's entrance stands over a left-handed chat's line
+        FoldTouchMovie(globalPortalMovie, phoneChatOpen || windowOver);       // the event's entrance stands over a left-handed chat's line
         FoldTouchMovie(groupMessenger, map || TouchAway(TouchHudPart.GroupChat));
         foreach (var m in messengers) FoldTouchMovie(m.Movie, map || TouchAway(TouchHudPart.Chat));
+    }
+
+    /// <summary>The phone's chat, a window over a phone's screen, the map's page or the player menu for fingers is open: the guide waits
+    /// until it is closed (<see cref="GuideEventController.TipsWait"/>).</summary>
+    bool GuideWaits() => phoneChatOpen || PhoneWindows.HasScreen || PhoneMapPage != null || phoneMenuFor != null && popupMenu is { IsClosed: false };
+
+    /// <summary>A guide's tip and arrows lie over everything, and their places are a PC's: they are away while <see cref="GuideWaits"/>.
+    /// So are the talking guide at the side and an event's entrance under a window.</summary>
+    void FoldGuide()
+    {
+        if (windowOver != PhoneWindows.HasScreen)
+        {
+            windowOver = !windowOver;
+            FoldTouchMovies();
+        }
+        bool away = GuideWaits();
+        if (guideEvent != null && guideEvent.Folded != away) FoldTouchMovie(guideEvent, away);
     }
 
     /// <summary>Stage units from the window's middle: half the boss bar, the icons at the minimap's side and the small map.</summary>
@@ -225,8 +244,8 @@ public partial class HudScene
         bool danger = touchFade.Hit(hudModel.Player.HpCur) | damageEffect is { Low: true };
         touchView.Strength = touchFade.Tick(delta, compact && Settings.TouchFade, fight || danger || touchReader.OnSkills || touchAssigning);
         if (touchCorner == null) return;
-        // an open window is drawn over the help and gets its taps
-        touchHelpBox = compact && !fight && touchOpen == TouchOpen.None && touchPlaced && !Settings.TouchHelpRead
+        // an open window is drawn over the help and gets its taps; the open chat has the place to itself
+        touchHelpBox = compact && !fight && !phoneChatOpen && touchOpen == TouchOpen.None && touchPlaced && !Settings.TouchHelpRead
             ? TouchHelpPlace(touchCorner.HelpSize(touchLayout.PxPerMm, TouchHelpLines)) : default;
         if (touchHelpBox.Size.X <= 0f) touchCorner.HideHelp();
         else touchCorner.ShowHelp(touchHelpBox.Position);
@@ -305,6 +324,15 @@ public partial class HudScene
     (double X, double Y)? TouchFoldedMenuPos() => touchUp && touchOpen != TouchOpen.Menu && touchMenuBox.Size.X > 0f
         ? (touchMenuBox.GetCenter().X / u, touchMenuBox.Position.Y / u) : null;
 
+    /// <summary>What the arrow at the folded menu says to a finger. The client has it in no language: its text is about a mouse. Ours
+    /// stands in where it is translated, and in English.</summary>
+    string TouchMenuWords()
+    {
+        const string Key = "$s_ms2godot_guide_tap_menu";
+        string own = guideEvent?.Host?.Player?.Translate?.Invoke(Key) ?? "", english = Ms2.Formats.World.GameStrings.OwnFlashText[Key];
+        return own != Key && (own != english || assets.Language == "en") ? own : "";
+    }
+
     /// <summary>The touch controls are up, or pause while a text is typed, in a layout that puts parts of the HUD away.</summary>
     bool TouchHudFolds() => (touchUp || TouchPlays && InputBlock.TextFieldFocused()) && (touchLayout.IsCompact || TouchHudPlaces.IsPhone(touchLayout));
 
@@ -329,10 +357,11 @@ public partial class HudScene
     /// take no skill, and the bar may lie on them while the window is open. Without it a drag off the round button empties a slot (<see cref="TouchAct.SlotOff"/>).</summary>
     bool TouchBarWanted(double delta)
     {
-        bool open = BarTakesDrags, now = open && !touchAssigning;
+        bool open = SlotsTakeDrags, drags = BarTakesDrags, now = open && !touchAssigning;
         touchAssigning = touchReader.Arranging = open;
-        if (!open) touchReader.KeepOn(0f, 0f, 0f, 0f);
-        if (!open || !touchLayout.IsCompact) return open;
+        if (!drags) touchReader.KeepOn(0f, 0f, 0f, 0f);
+        if (!touchLayout.IsCompact) return open;
+        if (!drags) return false;
         if (now || (touchBarLook -= delta) <= 0)
         {
             touchBarLook = .25;     // it may be folded out, or the window may change its size

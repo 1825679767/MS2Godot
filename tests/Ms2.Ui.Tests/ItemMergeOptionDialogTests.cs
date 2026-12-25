@@ -128,6 +128,31 @@ public class ItemMergeOptionDialogTests
         Assert.That(r.C.ItemUid, Is.EqualTo(2));
     }
 
+    /// <summary>The picked item stands in the window's slot when its materials are answered, as after a click on its tile, and is the
+    /// chosen one of the list. It may lie below the rows the list shows.</summary>
+    [GameData]
+    [TestCase(2, true)]
+    [TestCase(2, false)]
+    [TestCase(30, true)]
+    public void AnItemItIsOpenedForStandsInTheSlot(int uid, bool drawn)
+    {
+        var r = new Rig();
+        for (int i = 1; i <= 40; i++) r.Add(i);
+        r.C.ResetMergeItems();
+        if (drawn) for (int i = 0; i < 3; i++) r.Host.Player.Tick();
+        r.C.OnPacket(new ItemMergePacket(0) { Sub = 0 });
+        r.C.Pick(uid);
+        for (int i = 0; i < 3; i++) r.Host.Player.Tick();       // the server's answer takes a while
+        r.C.OnPacket(new ItemMergePacket(1) { Materials = new long[] { 2 } });
+        for (int i = 0; i < 10; i++) r.Host.Player.Tick();
+        var slot = r.Host.Get(r.Host.Entity, "m_mergeSlot");
+        Assert.That(Rt.ToString(r.Host.Get(slot, "itemGUID")), Is.EqualTo(uid.ToString()));
+        var list = r.Host.Child("bag", r.Host.Child("m_itemBag"));
+        var marked = Enumerable.Range(0, 40).Where(i => r.Host.Invoke(list, "getRendererAt", i) is { } t && Rt.ToBoolean(r.Host.Get(t, "selected"))).ToArray();
+        Assert.That(marked, Is.EqualTo(new[] { uid - 1 }), $"selectedIndex {r.Host.Get(list, "selectedIndex")}");
+        Assert.That(r.Host.RT.Errors, Is.Empty);
+    }
+
     [GameData]
     [Test]
     public void TheBagIdGoesOnTheInnerTileList()
@@ -410,6 +435,32 @@ public class ItemMergeOptionDialogTests
         r.C.ClickMerge(); r.C.ClickMerge();
         foreach (var box in r.Boxes.ToArray()) box.Callback(0, box);
         Assert.That(r.Sent.Select(Hex), Is.EqualTo(new[] { Hex(ItemMergeRequest.Merge(1, 2)) }));
+    }
+
+    /// <summary>An item picked in the phone bag while the window asks or merges is taken as soon as that is over, however it ends.</summary>
+    [GameData]
+    [TestCase("no")]
+    [TestCase("refused")]
+    [TestCase("done")]
+    public void AnItemPickedDuringAMergeIsTakenAfterIt(string end)
+    {
+        var r = new Rig();
+        var item = r.Add(1, merged: true); r.Add(2); r.Add(3);
+        r.C.ResetMergeItems();
+        r.C.OnPacket(new ItemMergePacket(0) { Sub = 0 });
+        r.Picked(1, 2);
+        r.C.ClickMerge();
+        var box = r.Boxes.Single();
+        if (end != "no") box.Callback(0, box);
+        r.Sent.Clear();
+        r.C.Pick(3);
+        Assert.That((r.Sent.Count, r.C.ItemUid), Is.EqualTo((0, 1L)), "while it waits");
+        if (end == "no") box.Callback(1, box);
+        else if (end == "refused") r.C.ShowMergeError(1);
+        else { r.C.ShowMergeResult(item); r.C.ResetDialog(); }
+        Assert.That(r.C.ItemUid, Is.EqualTo(3));
+        Assert.That(r.Sent.Select(Hex), Is.EqualTo(new[] { Hex(ItemMergeRequest.Selection(3)) }));
+        Assert.That(r.C.Phase, Is.EqualTo(2));
     }
 
     [GameData]

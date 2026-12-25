@@ -550,6 +550,9 @@ public sealed class GameStrings
         ["$s_unlimited_enchant_dialog_enchant"] = "Limit Break",
         ["$s_unlimited_enchant_dialog_retry"] = "Retry",
         // the quest journal for touch
+        ["$s_ms2godot_guide_tap_menu"] = "Tap menu",
+        ["$s_ms2godot_touch_main"] = "Main action",
+        ["$s_ms2godot_touch_other"] = "Other action",
         ["$s_ms2godot_quest_track"] = "Track",
         ["$s_ms2godot_quest_tracked"] = "Tracked",
         ["$s_ms2godot_quest_always_tracked"] = "This quest is always tracked",
@@ -557,6 +560,14 @@ public sealed class GameStrings
         ["$s_ms2godot_quest_of"] = "{0} of {1}",
         ["$s_ms2godot_quest_chapter"] = "{0} of {1} quests",
         ["$s_ms2godot_quest_ready"] = "Ready to hand in",
+        // the world map for touch
+        ["$s_ms2godot_map_show"] = "Show: {0}",
+        ["$s_ms2godot_map_locate"] = "My location",
+        ["$s_ms2godot_map_finds"] = "Search results",
+        ["$s_ms2godot_map_taxi"] = "Take the taxi",
+        ["$s_ms2godot_map_air_taxi"] = "Air taxi ({0})",
+        ["$s_ms2godot_map_boss"] = "Boss rewards",
+        ["$s_ms2godot_map_portal"] = "Enter portal",
         // the Language tab in the field: the HUD is built once per session, so the language waits for character select
         ["$s_ms2godot_language_next_scene"] = "The new language is used from the next time you go to character select.",
         // login and character select, while the chosen language's tables are written (the first time only)
@@ -670,6 +681,24 @@ public sealed class GameStrings
         ["$s_ms2godot_server_not_saved"] = "The server list could not be saved.",
         ["$s_ms2godot_server_not_read"] = "Not saved: the saved list could not be read, and saving would replace it.",
         ["$s_ms2godot_server_choose"] = "Choose a server first.",
+        ["$s_ms2godot_server_files"] = "Game Files",
+        ["$s_ms2godot_server_files_default"] = "Default",
+        ["$s_ms2godot_server_files_pick"] = "Choose",
+        ["$s_ms2godot_server_files_own"] = "Own files",
+        ["$s_ms2godot_server_files_hint"] = "The first start with other game files prepares them once (about 1 GB).",
+        ["$s_ms2godot_server_files_checking"] = "Checking the game files...",
+        ["$s_ms2godot_server_files_of"] = "Game files: {0}",
+        ["$s_ms2godot_server_files_none"] = "No folder chosen.",
+        ["$s_ms2godot_server_files_gone"] = "The folder does not exist.",
+        ["$s_ms2godot_server_files_no_xml"] = "Xml.m2d is not in this folder. Choose the client's Data folder.",
+        ["$s_ms2godot_server_files_no_model"] = "Resource/Model has no .m2d packs.",
+        ["$s_ms2godot_server_files_unread"] = "The files in this folder cannot be read.",
+        ["$s_ms2godot_server_ask_global"] = "\"{0}\" is a global server, and its game files here are Korean.\nChoose other files, or connect all the same?",
+        ["$s_ms2godot_server_ask_korean"] = "\"{0}\" is a Korean server, and its game files here are global.\nChoose other files, or connect all the same?",
+        ["$s_ms2godot_server_restarting"] = "Starting again with the game files of \"{0}\"...",
+        ["$s_ms2godot_server_ask_close"] = "The game cannot start itself again here.\nClose it and start it again: it then goes on to \"{0}\".",
+        ["$s_ms2godot_server_close"] = "Close",
+        ["$s_ms2godot_server_not_started"] = "The game could not start itself again.",
     };
 
     /// <summary>

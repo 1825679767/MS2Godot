@@ -29,6 +29,7 @@ CALLS_OK = {
     "game/scripts/UiCode.cs": {"GetEnvironmentVariable"},            # MS2_GC_LATENCY, MS2_GC_COMPACT_ON_LOAD
     "game/scripts/GameOptions.cs": {"GetCmdlineUserArgs"},           # --options-file, --language
     "game/net/LiveSession.cs": {"GetCmdlineArgs", "GetCmdlineUserArgs"},  # LaunchArgs: the launcher's --ticket/--ip/--port
+    "game/scripts/RunFiles.cs": {"GetCmdlineArgs", "GetCmdlineUserArgs", "GetCommandLineArgs"},  # --server-start: a start with a server's own game files; its arguments go on to the next client
     "game/ui/WebHost.cs": {"GetEnvironmentVariable"},               # XDG_RUNTIME_DIR: where the page frame files go
     "game/ui/QuickSetup.cs": {"GetEnvironmentVariable"},            # SteamDeck: the quick setup preselects the pad on a Steam Deck
     "game/ui/FrontEndPadLayer.cs": {"GetEnvironmentVariable"},      # SteamDeck / SDL_ENABLE_STEAM_SCREEN_KEYBOARD: Steam asks for its on-screen keyboard

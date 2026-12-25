@@ -176,8 +176,8 @@ public sealed partial class QuickSlotFeedbackOverlay : Node2D
         int ver = controller.SlotReasonsVersion;
         int tVer = tracker?.VisualVersion ?? 0;
         bool expand = controller.SlotExpand;
-        bool skillMin = controller.SkillMinimize;
-        bool commonMin = controller.CommonMinimize;
+        bool skillMin = controller.SkillRowFolded;
+        bool commonMin = controller.CommonRowFolded;
         uint visMask = cuesOn ? controller.VisibleSlotMask() : 0u;
         int mode = controller.SlotMode;
 

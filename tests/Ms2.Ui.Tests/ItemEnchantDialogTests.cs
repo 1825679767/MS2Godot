@@ -147,6 +147,42 @@ public partial class ItemEnchantDialogTests
         Assert.That(r.C.FirstItem, Is.Zero, "it is picked once");
     }
 
+    /// <summary>...and the movie's button enchants it at the first press, its tile alone marked, also after another one was clicked.</summary>
+    [GameData]
+    [Test]
+    public void TheButtonTakesAnItemItIsOpenedForAtOnce()
+    {
+        var r = new Rig(before: x => { x.Add(5); x.Add(6); x.C.FirstItem = 5; });
+        var ani = r.Host.Child("m_enchantAni");
+        foreach (long uid in new long[] { 5, 6 })
+        {
+            if (uid == 6) r.C.Pick(uid);
+            r.Book.Apply(r.Info(uid));
+            for (int i = 0; i < 40; i++) r.Host.Player.Tick();
+            Assert.That(r.Get(ani, "m_step"), Is.EqualTo("try"), $"{uid}");
+            var tile = r.Host.Invoke(ani, "getSelectedSlot");
+            Assert.That(tile, Is.Not.Null, $"{uid} has no tile");
+            Assert.That(r.Host.Invoke(tile, "getSelected"), Is.True, $"{uid}'s tile is not marked");
+            int asked = r.Sent.OfType<ItemEnchantSelectRequest>().Count();
+            r.Host.Invoke(ani, "onEnchant", (object)null);
+            Assert.That(r.Sent.OfType<ItemEnchantSelectRequest>().Count(), Is.EqualTo(asked), $"the button chose {uid} once more");
+        }
+    }
+
+    /// <summary>An item clicked in the movie before the answer for one from outside: the late answer marks no tile.</summary>
+    [GameData]
+    [Test]
+    public void AClickInTheListTakesTheMarkFromAnItemFromOutside()
+    {
+        var r = new Rig(before: x => { x.Add(5); x.Add(6); });
+        var ani = r.Host.Child("m_enchantAni");
+        for (int i = 0; i < 5; i++) r.Host.Player.Tick();
+        r.C.Pick(5);
+        r.C.OnCallback("onSelectItem", new object[] { "6" });
+        r.Book.Apply(r.Info(5));
+        Assert.That(r.Host.Invoke(r.Host.Invoke(ani, "getSelectedSlot"), "getSelected"), Is.False);
+    }
+
     [GameData]
     [Test]
     public void LoadingBindsTheBagAndSendsMode0()
@@ -317,6 +353,25 @@ public partial class ItemEnchantDialogTests
         Assert.That(list.Select(i => i.Uid), Is.EqualTo(new long[] { 5 }));
     }
 
+    /// <summary>The list is filled again after each attempt: the items stay in the bag's order (DragSlotBag's map of slots by index).</summary>
+    [GameData]
+    [Test]
+    public void TheListKeepsItsOrderWhenItIsFilledAgain()
+    {
+        var r = new Rig();
+        for (int uid = 5; uid <= 9; uid++) r.Add(uid);
+        var order = Enumerable.Range(5, 5).Select(u => ItemEnchantDialogController.BagName(u)).ToArray();
+        for (int time = 1; time <= 3; time++)
+        {
+            r.C.BindEnchantable();
+            Assert.That(r.C.GetBagSlotBindings(ItemEnchantDialogController.Bag), Is.EqualTo(order), "fill " + time);
+        }
+        r.Inv.Remove(7);
+        r.C.BindEnchantable();
+        Assert.That(r.C.GetBagSlotBindings(ItemEnchantDialogController.Bag), Is.EqualTo(order.Where(n => n != order[2])), "one item gone");
+        Assert.That(r.C.GetBinding(order[2]), Is.Null.Or.Empty, "its slot is gone");
+    }
+
     [GameData]
     [Test]
     public void TheWornItemsOfALayerComeInSlotOrder()
@@ -385,6 +440,28 @@ public partial class ItemEnchantDialogTests
         Assert.That(Rt.ToString(r.Get(o, "enchantItem")), Is.EqualTo(ItemEnchantDialogController.SelectedSlot));
         Assert.That(r.Model.ItemSlots.ContainsKey(ItemEnchantDialogController.SelectedSlot), Is.True);
         Assert.That(r.Get(o, "options"), Is.Not.Null);
+    }
+
+    /// <summary>FormatFailStackText and FUN_1419c8020 of the global client: without feature 0xe1 the failure names the broken item or the
+    /// protector it used up, and the info names the risk; with it, and in the Korean client, the fail stack count.</summary>
+    [GameData]
+    [Test]
+    public void AFailureThatCanBreakTheItemSaysWhatItDid()
+    {
+        var r = new Rig();
+        var it = r.Add(5);
+        r.AddItem(6, it.ItemId);
+        r.Select(5, r.Info(5) with { Protector0 = 6, InfoFlags = 2 });
+        string count = r.C.FailStackText(it, 3);
+        Assert.That((count, Rt.ToString(r.Get(r.C.BuildInfo(), "desc"))), Is.EqualTo((Ms2.Quest.ClientFormat.Format(r.Model.Tables.Common("s_itemenchant_fail_get_fail_stack_count"), 3), "")));
+        r.C.IsGms2 = true;
+        it.Record.Options = ItemOptions.ForGms2();
+        Assert.That(r.C.FailStackText(it, 3), Is.EqualTo(Ms2.Quest.ClientFormat.Format(r.Model.Tables.Common("s_itemenchant_fail_protect") ?? "", r.Model.Tables.ItemName(it.ItemId))));
+        Assert.That(Rt.ToString(r.Get(r.C.BuildInfo(), "desc")), Is.EqualTo("$s_enchant_fail_desc2"));
+        it.Record.Enchant.HistoryItemId = 11;
+        Assert.That(r.C.FailStackText(it, 0), Is.EqualTo(r.Model.Tables.Common("s_itemenchant_fail_break") ?? ""));
+        r.Model.Features.Add(ItemOptionReader.EnchantReformation);
+        Assert.That((r.C.FailStackText(it, 3), Rt.ToString(r.Get(r.C.BuildInfo(), "desc"))), Is.EqualTo((count, "")));
     }
 
     [GameData]

@@ -17,7 +17,8 @@ public class FileDialogSiteTests
     static readonly (string File, int Count)[] Reviewed =
     {
         ("net/UgcFileService.cs", 1),       // PickFile: the display reservation's image picker, the music score's open and save
-        ("scripts/SetupScreen.cs", 2),      // the client data folder and nif.xml
+        ("scripts/Settings.cs", 1),         // DataFolderDialog: the client data folder, for the setup screen and a server's own files; not native on Android, whose choice gives no path
+        ("scripts/SetupScreen.cs", 1),      // nif.xml
         ("ui/HouseLayoutFiles.cs", 1),      // house layout export/import (NewDialog: one chooser for both)
         ("ui/HudScene.Minigames.cs", 1),    // the Game Maker "Lua Script" open
         ("ui/SettingsBackupDialog.cs", 1),  // settings export/import zip picker

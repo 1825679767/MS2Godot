@@ -132,6 +132,20 @@ public class EnchantScrollDialogTests
         public void SlotDropUnresolved(string name) { }
     }
 
+    /// <summary>GetItemNameAtLevel: a damaged item's name ends with Common 0xb6f, until the feature that ended the damage.</summary>
+    [GameData]
+    [Test]
+    public void TheNameOfADamagedItemSaysSo([Values] bool feature)
+    {
+        var r = new Rig();
+        if (feature) r.Model.Features.Add(ItemOptionReader.EnchantReformation);
+        (r.Inv[Gear].Options, r.Inv[Gear].Enchant.HistoryItemId) = (ItemOptions.ForGms2(), 11);
+        r.Open(1);
+        var preview = new EnchantScrollMessage.Preview(Gear, 1, true, false, Array.Empty<EnchantScrollRow>(), Array.Empty<EnchantScrollRow>());
+        var name = (string)r.C.PreviewData(preview).Single(x => x.Item1 == "itemName").Item2;
+        Assert.That(name.EndsWith(" " + r.Model.Tables.Common(0xb6f)), Is.EqualTo(!feature), name);
+    }
+
     /// <summary>FUN_140f3b920: mode 0 with the window closed asks OpenDialog and registers nothing; the load's
     /// UpdateScrollInfo registers the slot with the scroll and no item and sends nothing; a second mode 0 while open runs
     /// UpdateScrollInfo in place.</summary>

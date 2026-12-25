@@ -38,7 +38,7 @@ stderr with exit code 1. `--help` lists every command and argument.
 | `pick x= y=` | 3D nodes along the camera ray at the pixel, UI controls and AS3 display objects |
 | `screenshot file=door.png` | viewport PNG under `MS2_DEBUG_OUT` |
 | `monitors names=` | Performance monitors (enum names, any case) and managed GC counts and bytes; with no names: fps, process times, memory, object and node counts, render objects, primitives, draw calls and video, texture and buffer memory |
-| `input key=Space` / `text=/item 1 --drop` / `mouse=left x= y=` / `touch=true x= y=` (a finger down, then `touch=false`) / `action=` | send an input event (changes the game, like interact) |
+| `input key=Space` / `text=/item 1 --drop` / `mouse=left x= y=` / `touch=tap x= y=` / `action=` | send an input event (changes the game, like interact). `touch` is a finger: `tap` (`ms=600` for a long press), `drag` (`tox= toy= ms=`), or `down`, `move`, `up` (`true` and `false` are `down` and `up`) with `finger=` for two at once |
 | `log since=` | print output, `push_error` and `push_warning` lines after a sequence number |
 | `as3 movie= path= depth=` | no args lists the movies; with `movie` a display-list and variable view; `depth` (default 1, at most 6) is how many child levels show |
 | `creative action= search= tab= spawn= amount= rarity= stack=` | the debug item browser: `status` (default), `open`, `close`, `toggle`, `search`, `tab`, `amount` (the amount box), `hover`/`click` (the first visible cell), `spawn`; the catalog is built on the first open |

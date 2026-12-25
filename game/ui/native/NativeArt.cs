@@ -278,6 +278,9 @@ public sealed class NativeArt
 
     internal static Color Mul(in LayoutSymbol.Tint c) => new(c.MulR, c.MulG, c.MulB, c.MulA);
 
+    /// <summary>What the colour transform adds.</summary>
+    internal static Color Plus(in LayoutSymbol.Tint c) => new(c.AddR / 255, c.AddG / 255, c.AddB / 255, c.AddA / 255);
+
     internal static Transform2D Matrix(JsonNode m)
     {
         if (m == null) return Transform2D.Identity;

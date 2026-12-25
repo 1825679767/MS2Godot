@@ -1,5 +1,6 @@
 using System;
 using Godot;
+using Ms2.Ui.Hud;
 using Ms2.Ui.Touch;
 using Ms2Godot.Movement;
 
@@ -21,12 +22,17 @@ public partial class PhoneWindows
     MovieDialog under, front;       // the lowest of the lit windows, and the front one
     bool fingersOn;                 // the touches come here
     bool mouseOff;                  // the engine's mouse from touch was turned off here
+    bool crossDown;                 // it was on the cross of the talk behind the window
     bool outsideDown;               // a press beside the windows was taken: its release is too
     bool onControl;                 // the finger landed on one of the engine's own controls
+    bool onList;                    // and that one opens a list, on the touch alone
     MouseButtonMask held;
 
     /// <summary>A phone's window is up: all of the screen is its own, and nothing behind it takes the mouse.</summary>
     public static bool Covers => instance?.Lit != null;
+
+    /// <summary>A window has a phone's screen for itself (<see cref="Covers"/>; a tablet's leaves the rest as it is).</summary>
+    public static bool HasScreen => form == WindowForm.Phone && Covers;
 
     /// <summary>The lowest lit window's view, null when none is up.</summary>
     As3View Lit => under != null && IsInstanceValid(under) && !under.Released && under.Phone is { Shown: true } ? under.View : null;
@@ -50,13 +56,15 @@ public partial class PhoneWindows
     /// <summary>Each frame: takes the touches over, or gives them back to the engine, and sends what the fingers did.</summary>
     void TickFingers()
     {
-        if (!Active)
+        // before the first movie (the setup, the server list) there are only the engine's own controls, and the engine knows a finger on them
+        if (!Active || !As3View.AnyInTree)
         {
             if (!fingersOn) return;
             fingersOn = byFinger = false;
+            As3View.FingerMouse = null;
             LetGo();
             SetProcessInput(false);
-            // the touch controls that turned it off themselves still want it off
+            // the touch controls turn it off again when they want it so
             if (mouseOff) Input.EmulateMouseFromTouch = true;
             mouseOff = false;
             return;
@@ -68,6 +76,14 @@ public partial class PhoneWindows
         finger.PxPerMm = screen.PxPerMm;
         finger.Tick(Time.GetTicksMsec());
         Send();
+    }
+
+    /// <summary>The touch controls want the engine's own mouse from touch no longer off. It stays off while the fingers come here: on for
+    /// the moment until the next frame, a finger that lands in it would press twice.</summary>
+    public static void EngineMouseBack()
+    {
+        if (instance is { fingersOn: true } windows) windows.mouseOff = true;
+        else Input.EmulateMouseFromTouch = true;
     }
 
     void Send()
@@ -87,7 +103,18 @@ public partial class PhoneWindows
     {
         menu?.Close();
         if (finger is { Busy: true }) { finger.ReleaseAll(); if (IsInsideTree()) Send(); }
-        outsideDown = false;
+        outsideDown = crossDown = false;
+    }
+
+    /// <summary>On the cross of the talk behind the window it opened. Such a window (the enchant window) has no cross of its own, for
+    /// the original's player leaves it with a key: here that cross is the back key.</summary>
+    bool OnTalkCross(Vector2 at)
+    {
+        if (talkBehind == null || Gone(talkBehind) || talkBehind.Host.Controller is not TalkCinematicController { Native: Ms2.Ui.Phone.TalkPhoneWindow talk }) return false;
+        talk.Settle();
+        if (talk.Bar.Find("close") is not { } cross) return false;
+        var p = at * ((float)ScreenMode.PixelSize(GetWindow()).X / GetViewport().GetVisibleRect().Size.X);
+        return p.X >= cross.Box.X && p.X < cross.Box.Right && p.Y >= cross.Box.Y && p.Y < cross.Box.Bottom;
     }
 
     public override void _Notification(int what)
@@ -111,9 +138,12 @@ public partial class PhoneWindows
         double now = Time.GetTicksMsec();
         switch (e)
         {
+            // a finger on one of the engine's controls goes on to it too, as with the engine's own mouse from touch: a button takes the
+            // touch alone and leaves a mouse that stands for one unread, a text field the other way round
             case InputEventScreenTouch t:
                 if (menu is { Visible: true })
                 {
+                    onControl = false;
                     if (t.Pressed) menu.Press(t.Index, t.Position);
                     else if (menu.Lift(t.Index, t.Position, t.Canceled) is var pick and > 0)
                     {
@@ -126,19 +156,29 @@ public partial class PhoneWindows
                 {
                     finger.PxPerMm = screen.PxPerMm;
                     // once a finger and not for each point tried: it can walk the whole scene
-                    if (!finger.AnyFinger) onControl = MouseMove.ControlTakesMouse(GetViewport(), t.Position);
+                    if (!finger.AnyFinger)
+                    {
+                        var c = MouseMove.ControlAt(GetViewport(), t.Position);
+                        onControl = c != null;
+                        onList = MouseMove.FingerOpensList(GetViewport(), c);
+                    }
                     finger.Down(t.Index, t.Position.X, t.Position.Y, now);
                 }
                 else finger.Up(t.Index, t.Position.X, t.Position.Y, now, t.Canceled);
+                if (onControl) return;
                 break;
             case InputEventScreenDrag d:
-                if (menu is not { Visible: true }) finger.Move(d.Index, d.Position.X, d.Position.Y, now);
+                if (menu is { Visible: true }) break;
+                finger.Move(d.Index, d.Position.X, d.Position.Y, now);
+                if (onControl) return;
                 break;
             case InputEventMouse { Device: not (int)InputEvent.DeviceIdEmulation } m when byFinger && m is not InputEventMouseButton:
                 byFinger = false;
+                As3View.FingerMouse = null;
                 return;
             case InputEventMouseButton { Device: not (int)InputEvent.DeviceIdEmulation } b:
                 byFinger = false;
+                As3View.FingerMouse = null;
                 if (b.Pressed ? Lit == null || MouseMove.ControlTakesMouse(GetViewport(), b.Position) || !Beside(b.Position) : !outsideDown) return;
                 if (b.Pressed && b.ButtonIndex == MouseButton.Left) As3View.PressBeside(GetViewport(), b.Position, Lit);
                 outsideDown = b.Pressed;
@@ -186,14 +226,23 @@ public partial class PhoneWindows
                 if (!onControl && Beside(at))
                 {
                     outsideDown = true;
+                    crossDown = OnTalkCross(at);
                     As3View.PressBeside(vp, at, Floor);
                     break;
                 }
                 SendMouse(vp, at);
+                if (onControl && onList) break;
                 SendButton(vp, at, MouseButton.Left, true, false);
                 break;
             case FingerAct.Release or FingerAct.Cancel:
-                if (outsideDown) { outsideDown = false; break; }
+                if (outsideDown)
+                {
+                    bool leaves = crossDown && e.Act == FingerAct.Release && OnTalkCross(at);
+                    outsideDown = crossDown = false;
+                    if (leaves) GoBack();
+                    break;
+                }
+                if (onControl && onList) break;
                 SendButton(vp, at, MouseButton.Left, false, e.Act == FingerAct.Cancel);
                 break;
             case FingerAct.RightPress:
@@ -221,6 +270,7 @@ public partial class PhoneWindows
     void SendMouse(Viewport vp, Vector2 at)
     {
         if (at != Nowhere) (fingerAt, byFinger) = (at, true);
+        As3View.FingerMouse = at;           // what is let go lands where the finger is, not where a pointer was left
         var p = vp.GetFinalTransform() * at;
         using var m = new InputEventMouseMotion { Device = (int)InputEvent.DeviceIdEmulation, Position = p, GlobalPosition = p, ButtonMask = held };
         Input.ParseInputEvent(m);

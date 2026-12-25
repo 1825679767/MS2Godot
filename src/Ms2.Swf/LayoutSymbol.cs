@@ -44,7 +44,7 @@ public sealed class LayoutSymbol
     }
 
     /// <summary>What a frame of the timeline changes in a child; null for what it leaves.</summary>
-    public readonly record struct Move(int Frame, Matrix? Place, Tint? Color, bool? Visible, bool? Grey);
+    public readonly record struct Move(int Frame, Matrix? Place, Tint? Color, bool? Visible, bool? Grey, int? Blend);
 
     /// <summary>A path's fill colour (as the layout spells it) and its points, x and y in turn.</summary>
     public readonly record struct Path(string Fill, float[] Points);

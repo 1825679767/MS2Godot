@@ -76,8 +76,9 @@ public class PoolThreadEngineCallTests
             "Keep, one converted texture written: TextureStore.Write is Ms2.Formats (LZ4 and a file, no engine) over a byte array " +
             "nobody writes to; the store, whose opening calls the engine, was opened by Fit's read of the same key before the task " +
             "starts; the count is Interlocked and the warning goes through EngineCalls"),
-        new("scripts/SetupScreen.cs", "UiCode.Build(data, progress)", null,
+        new("scripts/SetupScreen.cs", "UiCode.Build(data, servers, progress)", null,
             "the setup build: UiGenerator, crossgen2, src tables; the folders are read on the main thread first (UiCode.RootPath, " +
+            "UiCode.ServerFolders, " +
             "Precompiled.AssemblyDirs) and its log lines go through EngineCalls (DataCache, UiCode, Precompiled.Compile too)"),
         new("scripts/DataCache.cs", "BuildLanguage(packs, QuestConfig.Of(packs, language), s, built, null, failed, wanted)", null,
             "PrepareLanguage, a chosen language's table files: src tables; the cache folder (UiCode.RootPath) is read on the main thread " +

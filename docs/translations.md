@@ -64,6 +64,9 @@ these keys (the KMS data has the Limit Break rows, for example) keeps its own te
 | `$s_ms2godot_language_next_scene` | Notice after a language change in the field: the new language applies from the next visit to character select |
 | `$s_ms2godot_language_preparing` | Line at the top of the window while the texts of a language chosen at login or character select are prepared |
 | `$s_ms2godot_options_next_map` | Notice on OK / Apply in the options when a changed setting takes effect on the next map |
+| `$s_ms2godot_guide_tap_menu` | The arrow of a guide at the folded menu's icon, on a phone: tap the menu (the client's own says click) |
+| `$s_ms2godot_touch_main` | The menu after a finger was held on an item in a window: does what a double click does |
+| `$s_ms2godot_touch_other` | The same menu: does what the right mouse button does |
 | `$s_ms2godot_quest_track` | The button beside a quest in the quest journal for touch: track the quest |
 | `$s_ms2godot_quest_tracked` | The same button of a quest that is tracked |
 | `$s_ms2godot_quest_always_tracked` | Why that button cannot be pressed for a quest of a kind the tracker always shows |
@@ -71,6 +74,13 @@ these keys (the KMS data has the Limit Break rows, for example) keeps its own te
 | `$s_ms2godot_quest_of` | A number of how many: tracked quests (`3 of 40`), a goal's count |
 | `$s_ms2godot_quest_chapter` | How many of a chapter's quests are done |
 | `$s_ms2godot_quest_ready` | Under a quest whose goals are all met |
+| `$s_ms2godot_map_show` | World map for touch: the button that chooses what the map shows, before the name of the choice |
+| `$s_ms2godot_map_locate` | World map for touch: the button that brings the own place into view |
+| `$s_ms2godot_map_finds` | World map for touch: over what a search found |
+| `$s_ms2godot_map_taxi` | World map for touch: the button that asks for the taxi to a field; its price stands under it |
+| `$s_ms2godot_map_air_taxi` | World map for touch: the button that asks for the air taxi, with the number of tickets left |
+| `$s_ms2godot_map_boss` | World map for touch: the button that shows a boss's rewards |
+| `$s_ms2godot_map_portal` | World map for touch: the button that asks for the way through a field's portal |
 | `$s_ms2godot_settings_not_ours` | Import settings: the picked file or folder was not made with Export settings |
 | `$s_wedding_affinity_title` | Affection |
 | `$s_wedding_affinity_info_tab` | Raising affection |
@@ -298,6 +308,24 @@ these keys (the KMS data has the Limit Break rows, for example) keeps its own te
 | `$s_ms2godot_server_not_saved` | Under the list, after a change |
 | `$s_ms2godot_server_not_read` | Under the list, after a change |
 | `$s_ms2godot_server_choose` | Under the list: a button needs a chosen server |
+| `$s_ms2godot_server_files` | Field label in the dialog of a server: which folder of game files it is played with |
+| `$s_ms2godot_server_files_default` | The value there for the folder all servers use, and the button back to it |
+| `$s_ms2godot_server_files_pick` | The button there that opens the choice of a folder |
+| `$s_ms2godot_server_files_own` | In the list while streaming, instead of the folder: the server has its own game files |
+| `$s_ms2godot_server_files_hint` | In the dialog after a folder was chosen |
+| `$s_ms2godot_server_files_checking` | Under the list and in the dialog, while a folder is read |
+| `$s_ms2godot_server_files_of` | Under the list, {0} is one of the next five texts: why the folder of a server cannot be used |
+| `$s_ms2godot_server_files_none` | Why a folder of game files cannot be used; the setup screen says it too |
+| `$s_ms2godot_server_files_gone` | The same |
+| `$s_ms2godot_server_files_no_xml` | The same |
+| `$s_ms2godot_server_files_no_model` | The same |
+| `$s_ms2godot_server_files_unread` | The same |
+| `$s_ms2godot_server_ask_global` | Question before connecting with game files of the other version, {0} is the server's name |
+| `$s_ms2godot_server_ask_korean` | The same |
+| `$s_ms2godot_server_restarting` | Under the list, while the game starts itself again, {0} is the server's name |
+| `$s_ms2godot_server_ask_close` | Question where the game cannot start itself again, {0} is the server's name |
+| `$s_ms2godot_server_close` | The button of that question that ends the program |
+| `$s_ms2godot_server_not_started` | Under the list |
 
 The full English text of each key is in `src/Ms2.Formats/World/GameStrings.cs` (`OwnFlashText`) and `OwnDialogText.cs` beside it. A test checks that every
 key there is listed in this table.

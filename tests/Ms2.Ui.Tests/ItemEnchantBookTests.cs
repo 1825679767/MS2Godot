@@ -47,6 +47,14 @@ public class ItemEnchantBookTests {
         Assert.That(t.B.Select(9), Is.EqualTo(EnchantStep.NoItem));
     }
 
+    [Test] public void SelectResetsAnItemItsEnchantDamaged() {
+        var t = new Rig(); int resets = 0; t.B.SlotReset += () => resets++;
+        t.Add(5); t.Add(6); t.B.IsDamaged = i => i.Uid == 5;
+        Assert.That((t.B.Select(5), resets), Is.EqualTo((EnchantStep.Reset, 1)));
+        Assert.That(t.Sent.OfType<ItemEnchantSelectRequest>(), Is.Empty);
+        Assert.That(t.B.Select(6), Is.EqualTo(EnchantStep.Sent));
+    }
+
     [Test] public void AnOldChargeAsksTheRefundFirst() {
         var t = new Rig(); t.Add(5, charge: 4000, version: 0);
         Assert.That(t.B.Select(5), Is.EqualTo(EnchantStep.AskRefund));

@@ -384,6 +384,13 @@ public partial class HighlightGameMenuTests
         Update(g);
         AssertShows(g, "enchantscroll", $"scroll {scroll.Id} and target {target.Id}");
         Assert.That((g.C.ScrollItem, g.C.TargetItem), Is.EqualTo((31L, 32L)));
+        it.Options = ItemOptions.ForGms2();
+        it.Enchant.HistoryItemId = 11;
+        Update(g);
+        AssertClear(g, "enchantscroll", "a target its enchant damaged");
+        it.Enchant.HistoryItemId = 0;
+        Update(g);
+        AssertShows(g, "enchantscroll", "the target whole again");
         it.Enchant.Level = ench.Grade;
         Update(g);
         AssertClear(g, "enchantscroll", "the target at the scroll's grade");
@@ -577,5 +584,41 @@ public partial class HighlightGameMenuTests
         Assert.That((second.Gem, second.Socket), Is.EqualTo((false, false)));
         Assert.That(new GemBitsByGameStart().For(0, out fresh), Is.Not.Null);
         Assert.That(fresh, Is.True, "no start counted yet (an offline entry) still makes the bits once");
+    }
+
+    /// <summary>On a phone the main panel's message line (a quest's progress) stands over this row; without the lift the icons cover it.</summary>
+    [Test]
+    [GameData]
+    public void ThePhonesMessageLineStandsOverTheRow()
+    {
+        var g = New();
+        g.StatLeft = 3; g.SkillLeft = 3;
+        Update(g);
+        Assert.That(Buttons(g), Is.Not.Empty);
+        var row = ((AsDisplayObject)g.H.Entity).GetBounds(null);
+        var align = new BottomCenterAlignManager { Menu = g.C };
+
+        var c = new MainPlayerInfoController();
+        var h = HudTests.Load(c, HudTests.Model());
+        RectD Line()
+        {
+            c.AppendMessage("Defeat monsters in the field (1/15)", "quest");
+            for (int i = 0; i < 120; i++) h.Player.Tick();       // it grows into its place
+            // the field is a box of several lines; the text in it is one line at its top
+            var field = (AsTextField)h.Child("textField", h.Child("step1", h.Child("m_message")));
+            var box = field.GetBounds(null);
+            return new RectD(box.X, box.Y, box.W, box.H * field.textHeight / field.height);
+        }
+        var home = Line();
+        Assert.That(home.Y < row.Y + row.H && home.Y + home.H > row.Y, Is.True, $"at home the line {home} runs through the row {row}");
+        c.MessageLift = align.Height;
+        var lifted = Line();
+        Assert.That(lifted.Y + lifted.H, Is.LessThanOrEqualTo(row.Y), $"the line {lifted} over the row {row}");
+        Assert.That(home.Y - lifted.Y, Is.EqualTo(BottomCenterAlignManager.Step).Within(.01));
+        // the row is empty again: the line goes home
+        g.StatLeft = 0; g.SkillLeft = 0;
+        Update(g);
+        c.MessageLift = align.Height;
+        Assert.That(Line().Y, Is.EqualTo(home.Y).Within(.01));
     }
 }

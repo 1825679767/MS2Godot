@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Reflection;
 using Godot;
+using Ms2.Net.Packets;
 using Ms2.Avm2.Flash;
 using Ms2.Formats.Options;
 using Ms2.Ui;
@@ -28,6 +29,7 @@ namespace Ms2Godot.Tests;
 /// - a window the client draws under the HUD lies over the chat, the minimap and the rest of it, and only while it is large;
 /// - an npc's talk covers the screen with its text and buttons between the safe edges, and taps on its buttons take it to its end, in the
 ///   original's window and in the one made for a phone, which the back key ends too;
+/// - a guide's text tip is over none of a phone's pages, takes no back key meant for one, and is back after it;
 /// - on a tablet the two stand side by side too, and one is moved without the other;
 /// - an open window's idle frame allocates nothing here; turned off again, the engine's mouse from touch is back.
 /// <c>--shot-dir DIR</c> (on a display) saves pictures. Needs <c>--options-file</c> after "--". Quits 0 when all hold, 1 on a failure, 2
@@ -168,6 +170,74 @@ public partial class PhoneWindowsDriver : Node
         SetProcess(false);
     }
 
+    /// <summary>The menu of a long press is as wide as its words, in every text size, and stays on the screen: another language says
+    /// more than the English.</summary>
+    void MenuFitsItsWords()
+    {
+        int size = Settings.TextSize;
+        float mm = screen.PxPerMm;
+        var menu = new FingerMenu();
+        AddChild(menu);
+        var area = screen.Area;
+        try
+        {
+            foreach (string text in new[] { "Main", "Zusammengesetzte Handlungsbeschreibung", "\uB2E4\uB978 \uB3D9\uC791\uC744 \uC2E4\uD589\uD569\uB2C8\uB2E4 \uB2E4\uB978 \uB3D9\uC791" })
+                foreach (int percent in new[] { 100, 150 })
+                    foreach (var at in new[] { new Vector2(area.X, area.Y), new Vector2(area.Right, area.Bottom), screen.Size / 2 })
+                    {
+                        Settings.TextSize = percent;
+                        menu.Say = _ => text;
+                        menu.Open(at, true, true, mm, area);
+                        var box = menu.Box;
+                        string what = $"{text.Length} letters at {percent} %, held at {at}";
+                        Check(menu.Written + 4f * mm <= box.Size.X, $"{what}: the words are {menu.Written:F0} px wide, the menu {box.Size.X:F0}");
+                        Check(box.Position.X >= area.X - 1f && box.End.X <= area.Right + 1f && box.Position.Y >= area.Y - 1f && box.End.Y <= area.Bottom + 1f, $"{what}: the menu {box} leaves the screen's area {area}");
+                    }
+            Note($"the menu's widest: {menu.Box.Size.X / mm:F0} mm");
+        }
+        finally
+        {
+            Settings.TextSize = size;
+            menu.QueueFree();
+        }
+    }
+
+    /// <summary>The device gets other safe edges, is turned upside down, and gets another size, all with the talk open: it is laid out
+    /// for each at its page, and stands still where nothing of its places changes.</summary>
+    IEnumerable<int> OtherScreen(Func<TalkPhoneWindow> talk)
+    {
+        static string Said(TalkPhoneWindow w)
+        {
+            w.Settle();
+            return string.Join("|", w.Areas.Where(a => !a.Hidden).SelectMany(a => a.Parts.Concat(a.List?.Parts ?? new())).SelectMany(p => p.Texts).Select(t => t.Text));
+        }
+        var (edges, size, first, talks) = (TouchDisplay.TestSafe, GetTree().Root.Size, talk(), NpcTalk.Current.Talks);
+        string said = Said(first);
+        TouchDisplay.TestSafe = new Vector4(edges.X + 48, edges.Y, edges.Z, edges.W);
+        for (int i = 0; i < 12 && talk() == first; i++) yield return 10;
+        yield return Settle;
+        var wider = talk();
+        Check(wider != null && wider != first && wider.M.SafeLeft > first.M.SafeLeft, "other safe edges do not lay the open talk out again");
+        if (wider == null) yield break;
+        Check(Said(wider) == said, $"the talk laid out again says \"{Said(wider)}\", not \"{said}\"");
+        TouchDisplay.TestSafe = new Vector4(edges.Z, edges.Y, edges.X + 48, edges.W);
+        yield return Settle;
+        yield return Settle;
+        Check(talk() == wider, "a device turned upside down opens the talk anew");
+        GetTree().Root.Size = new Vector2I(size.X * 5 / 6, size.Y);
+        for (int i = 0; i < 12 && talk() == wider; i++) yield return 10;
+        yield return Settle;
+        Check(talk() is { } less && less != wider && less.M.Screen.Width == GetTree().Root.Size.X, $"another size does not lay the open talk out again: {talk()?.M.Screen}");
+        Shot("talk-other-screen");
+        yield return 1;
+        TouchDisplay.TestSafe = edges;
+        GetTree().Root.Size = size;
+        yield return Settle;
+        yield return Settle;
+        Check(talk()?.M.Screen == first.M.Screen, $"the talk is laid out for {talk()?.M.Screen}, the screen is {first.M.Screen}");
+        Note($"the open talk was laid out {NpcTalk.Current.Talks - talks} times for other screens");
+    }
+
     IEnumerator<int> Run()
     {
         screen = TouchDisplay.Read(GetViewport());
@@ -295,6 +365,18 @@ public partial class PhoneWindowsDriver : Node
             Check(BagNow() == null && Of<MyInfoController>() == null && !PhoneWindows.Covers, "the back key does not close the phone's bag whole");
             Check(Of<SystemMenuController>() == null, "the game menu came with the phone bag's close");
         }
+        // with no bag open the shop brings one along, and that one leaves with it: alone it would be the desktop's bag on a phone
+        Call("OpenShop");
+        yield return Settle;
+        Check(Of<ShopController>() != null && BagNow() != null, "the shop opens without a bag");
+        if (Of<ShopController>() is { } brought)
+        {
+            brought.Host.Controller.Close();
+            yield return Settle;
+            yield return Settle;
+            Check(BagNow() == null, "the bag the shop brought along stays after it");
+            if (BagNow() != null) { Of<InventoryController>().Host.Controller.Close(); yield return Settle; }
+        }
 
         // the shop: it opens the bag, which stands beside it, not under it; the bag closed, the shop alone
         Call("OpenShop");
@@ -338,6 +420,9 @@ public partial class PhoneWindowsDriver : Node
             bool menu = windows.GetChildren().OfType<FingerMenu>().Any(m => m.Visible);
             Note($"a long press on a ware: {(menu ? "a menu" : "no menu")}");
             Check(menu, "a long press on a ware opens no menu");
+            string said = string.Join(", ", windows.GetChildren().OfType<FingerMenu>().SelectMany(m => m.Shown));
+            Check(said.Length > 0 && !said.Contains("click", StringComparison.OrdinalIgnoreCase) && !said.Contains('$'), $"the long press's menu says \"{said}\"");
+            MenuFitsItsWords();
             Shot("menu");
             yield return 1;
             Check(!((WindowFinger)typeof(PhoneWindows).GetField("finger", Private)!.GetValue(windows)).AnyFinger, "a finger that was lifted with the menu open still counts as down");
@@ -625,6 +710,10 @@ public partial class PhoneWindowsDriver : Node
                 float edge = Mathf.Max(screen.Insets.X, screen.Insets.Z), low = screen.Size.Y - screen.Insets.W;
                 float least = Mathf.Min(7 * mm, own.Kit.M.Button / unit), smallest = float.MaxValue;
                 Check(own.Kit.M.Button / unit >= 6.5f * mm, $"the phone's buttons are {own.Kit.M.Button / unit / mm:F1} mm high");
+                foreach (int f in OtherScreen(OwnTalk)) yield return f;
+                Check(OwnTalk() != null, "the talk is gone with the other screen");
+                if (OwnTalk() is not { } laid) continue;
+                own = laid;
                 int words = 0;
                 own.Settle();
                 foreach (var a in own.Areas.Where(a => !a.Hidden))
@@ -642,6 +731,34 @@ public partial class PhoneWindowsDriver : Node
                 Check(words > 0, "the phone's talk shows no text");
                 Shot("phone-talk");
                 yield return 1;
+                // a window the talk opens stands before it, over the dark talk, and takes the fingers; closed, the talk is back
+                CanvasLayer At(MovieDialog d) { Node n = d; while (n != null && n is not CanvasLayer) n = n.GetParent(); return n as CanvasLayer; }
+                Call("OpenItemEnchantShot");
+                yield return Settle;
+                var enchant = Of<ItemEnchantDialogController>();
+                Check(enchant != null && Talk() != null, "no enchant window with the talk");
+                if (enchant != null && Talk() is { } behind)
+                {
+                    InArea(enchant, "the enchant window of a talk", false);
+                    Check(At(enchant).Layer > At(behind).Layer && enchant.Dimmed, $"the talk (canvas {At(behind).Layer}) lies over the window it opened ({At(enchant).Layer})");
+                    var foot = Box(enchant);
+                    var point = new Vector2(foot.GetCenter().X, foot.End.Y - 6 * mm);
+                    Check(As3View.TopAt(GetViewport(), point, null) == enchant.View, $"a finger at the lower part of the enchant window reaches {As3View.TopAt(GetViewport(), point, null)?.GetParent()}");
+                    Shot("talk-enchant");
+                    yield return 1;
+                    // the window has no cross: the one that shows of the talk behind it leaves it, the dark beside does not
+                    var cross = PartPx(own.Bar, own.Bar.Find("close")).GetCenter();
+                    foreach (var at in new[] { cross - new Vector2(0, 14 * mm), cross })
+                    {
+                        Check(Of<ItemEnchantDialogController>() == enchant, "a tap on the dark closed the enchant window");
+                        Finger(0, at, true);
+                        yield return 2;
+                        Finger(0, at, false);
+                        yield return Settle;
+                    }
+                    Check(Of<ItemEnchantDialogController>() == null, "the cross of the talk behind it does not close the enchant window");
+                    Check(Talk() == behind && At(behind).Layer == UiCanvasOrder.Talk && !behind.Dimmed, "the talk is not back after its window closed");
+                }
                 for (int i = 0; i < 30 && OwnTalk() is { } w; i++)
                 {
                     if (Forward(w) is { } go)
@@ -657,6 +774,8 @@ public partial class PhoneWindowsDriver : Node
             }
             Check(Talk() == null, $"{how} do not end the phone's talk");
         }
+
+        foreach (int f in GuideUnderPages()) yield return f;
 
         // a tablet, told by its size: the two stand beside each other and can be moved
         TouchDisplay.TestDevice = true;
@@ -691,6 +810,70 @@ public partial class PhoneWindowsDriver : Node
             yield return Settle;
         }
         TouchDisplay.TestDevice = false;
+
+        // the engine's own button and text field (the setup, a notice, a file dialog): one tap, one press, with the large windows and with
+        // the touch controls alone
+        foreach (var large in new[] { TouchOptions.Mode.On, TouchOptions.Mode.Off })
+        {
+            Settings.TouchWindows = large;
+            yield return Settle;
+            Check(PhoneWindows.Active == (large == TouchOptions.Mode.On), "the large windows did not follow the option");
+            string with = large == TouchOptions.Mode.On ? "with the large windows" : "with the touch controls alone";
+            int pressed = 0;
+            var over = new CanvasLayer { Layer = 100 };
+            var button = new Button { Position = screen.Size / 2 - new Vector2(20, 5) * mm, Size = new Vector2(40, 10) * mm };
+            var entry = new LineEdit { Position = button.Position + new Vector2(0, 14 * mm), Size = button.Size };
+            button.Pressed += () => pressed++;
+            over.AddChild(button);
+            over.AddChild(entry);
+            GetTree().Root.AddChild(over);
+            yield return Settle;
+            for (int i = 1; i <= 2; i++)
+            {
+                Finger(0, button.GetGlobalRect().GetCenter(), true);
+                yield return 3;
+                Finger(0, button.GetGlobalRect().GetCenter(), false);
+                yield return Settle;
+                Check(pressed == i, $"{with}: {i} taps on a button pressed it {pressed} times");
+            }
+            Finger(0, entry.GetGlobalRect().GetCenter(), true);
+            yield return 3;
+            Finger(0, entry.GetGlobalRect().GetCenter(), false);
+            yield return Settle;
+            Check(GetViewport().GuiGetFocusOwner() == entry, $"{with}: a tap on a text field did not focus it");
+            // a phone has no second window: the engine's lists are drawn in the first, which closes them at any press beside them
+            bool embeds = GetTree().Root.GuiEmbedSubwindows;
+            GetTree().Root.GuiEmbedSubwindows = true;
+            var list = new OptionButton { Position = button.Position - new Vector2(0, 14 * mm), Size = button.Size };
+            for (int i = 0; i < 3; i++) list.AddItem($"{i}");
+            over.AddChild(list);
+            yield return Settle;
+            var open = list.GetPopup();
+            foreach (var (at, shown, what) in new[] {
+                (list.GetGlobalRect().GetCenter(), true, "a tap on a list's button left it shut"),
+                (new Vector2(2, 2) * mm, false, "a tap beside the open list left it open"),
+                (list.GetGlobalRect().GetCenter(), true, "a tap on the button of a list closed before left it shut") })
+            {
+                Finger(0, at, true);
+                yield return 3;
+                Finger(0, at, false);
+                yield return Settle;
+                Check(open.Visible == shown, $"{with}: {what}");
+            }
+            if (open.Visible)
+            {
+                var item = open.Position + new Vector2(open.Size.X / 2f, open.Size.Y / 2f);
+                Finger(0, item, true);
+                yield return 3;
+                Finger(0, item, false);
+                yield return Settle;
+                Check(!open.Visible && list.Selected == 1, $"{with}: a tap on the second entry chose {list.Selected}");
+            }
+            open.Hide();
+            GetTree().Root.GuiEmbedSubwindows = embeds;
+            over.QueueFree();
+            yield return Settle;
+        }
 
         // turned off with a large window open: it stays as it is and closes as one, and nothing of it is left for the next
         Settings.TouchWindows = TouchOptions.Mode.On;
@@ -731,6 +914,77 @@ public partial class PhoneWindowsDriver : Node
         yield return Settle;
         options = Of<GameOptionController>();
         Check(options is { Fitted: null, Dimmed: false, Host.Controller.DragTaken: null } && Box(options) == pc, "turned off, the options are not as at a desktop");
+    }
+
+    /// <summary>A guide's text tip is up and each of a phone's pages opens over it: nothing of the guide is over the page, the first back
+    /// key closes the page and not the unseen tip, and the tip is back after it. The quests in the corner lie under every page.</summary>
+    IEnumerable<int> GuideUnderPages()
+    {
+        const int Tip = 10080;
+        object Of(string name) => typeof(HudScene).GetField(name, Private)!.GetValue(hud);
+        static int LayerOf(Node n) { while (n != null && n is not CanvasLayer) n = n.GetParent(); return (n as CanvasLayer)?.Layer ?? 0; }
+        // of one canvas the later node is drawn over the earlier one
+        static bool Over(Node a, Node b) => LayerOf(a) != LayerOf(b) ? LayerOf(a) > LayerOf(b) : a.IsGreaterThan(b);
+        bool MenuOpen() => Of("popupMenu") is PopupMenuController { IsClosed: false };
+        // no session here: the window over an empty bank, as in a banker's talk (out of one it asks before it closes)
+        void OpenBank()
+        {
+            var tables = ((Ms2.Ui.UiModel)Of("hudModel")).Tables;
+            var book = new StorageBook { MaxExtended = () => tables.StoreExpandMaxSlotCount, MaxStackOf = _ => 1000 };
+            book.Apply(new StorageMessage.Begin(0, 0));
+            Call("ShowStoreWindow", new StoreDialogController { Book = book, IsTalking = () => true, Sender = new StorageSender(book) { Send = _ => { } } });
+        }
+        void OpenMenu()
+        {
+            var c = (PopupMenuController)Call("EnsurePopupMenu");
+            c.Party ??= new Ms2.Net.Packets.PartyBook();
+            c.WorldToMovie = _ => (900, 500);
+            c.PlayerInField = _ => true;
+            c.OpenOnFieldPc(77, 2, new PopupMenuTarget { Name = "Archer", CharacterId = 4002, Alive = true });
+        }
+        if (Of("guideEvent") is not MovieDialog guide || hud.GuideEvent is not { Loaded: true } tips) { Check(false, "no guide"); yield break; }
+        while (tips.SkipTextTip()) yield return 1;
+        yield return 80;
+        tips.QueueOrShowTextTip(Tip, Tip);
+        yield return 5;
+        Check(tips.IsTextTipShowing && !guide.Folded, "the guide's tip does not show with no page open");
+        foreach (var (name, open) in new (string, Action)[]
+        {
+            ("the bag", () => Call("OpenInventory")), ("the shop", () => Call("OpenShop")), ("the bank", OpenBank),
+            ("the enchant window", () => Call("OpenItemEnchantShot")), ("the skills", () => Call("OpenSkillBook")),
+            ("the quests", () => Call("ToggleQuestLog")), ("the map", () => Call("ToggleWorldMap")), ("the player menu", OpenMenu),
+        })
+        {
+            open();
+            yield return Settle;
+            bool menu = MenuOpen();
+            Check(menu ? name == "the player menu" : PhoneWindows.HasScreen, $"{name} is not open over the guide");
+            Check(guide.Folded && !tips.IsTextTipShowing, $"{name}: the guide's tip lies over it (folded {guide.Folded}, showing {tips.IsTextTipShowing})");
+            var front = menu ? (MovieDialog)Of("popupMovie") : MovieDialog.Open.Last(d => d.Phone is { Shown: true } p && (p.Own || p.Form == WindowForm.Phone));
+            var list = Of("questGuide") as MovieDialog;
+            Check(list != null && Over(front, list), $"{name} (canvas {LayerOf(front)}) is not over the quests in the corner ({LayerOf(list)})");
+            Shot("guide-" + name.Replace("the ", "").Replace(' ', '-'));
+            yield return 1;
+            // one that comes meanwhile waits behind it
+            tips.QueueOrShowTextTip(Tip + 1, Tip + 1);
+            yield return 5;
+            Check(!tips.IsTextTipShowing, $"{name}: a tip that comes meanwhile shows");
+            tips.AdvanceTextTip(Tip + 1);
+            // the enchant window passes the key on (the end of its talk closes it), and the shop and the bank opened the bag beside them
+            if (name == "the enchant window") front.Host.Controller.Close(); else Back();
+            yield return Settle;
+            if (name is "the shop" or "the bank" && PhoneWindows.HasScreen)
+            {
+                Check(front.Released || front.Host.Controller.IsClosed, $"{name}: the first back key closes nothing");
+                Back();
+                yield return Settle;
+            }
+            Check(!MenuOpen() && !PhoneWindows.HasScreen, $"{name}: the first back key does not close it");
+            for (int i = 0; i < 40 && !tips.IsTextTipShowing; i++) yield return 5;
+            Check(tips.IsTextTipShowing && !guide.Folded, $"{name}: the tip is not back after it");
+        }
+        Check(MovieDialog.Open.All(d => d.Host?.Controller is not SystemMenuController { IsClosed: false }), "a back key went on to the game menu");
+        while (tips.SkipTextTip()) yield return 1;
     }
 
     MovieDialog OpenMap()

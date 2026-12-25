@@ -19,7 +19,7 @@ public sealed class EnchantInfo
     public string ItemName;
     /// <summary>The chance, with a second line while a rate event runs.</summary>
     public string Prop;
-    public string Desc;
+    public string Desc;                // what a failure does to an item that can break; neither data set has words for it, so the drawn windows leave it out
     public long? Uid;
     public string Frame;
     public string SaleDesc;

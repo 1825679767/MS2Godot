@@ -33,6 +33,17 @@ public static class ItemOptionReader
     /// <summary>A GMS2 record: nine groups with rates of their own.</summary>
     public static bool IsGlobal(ItemOptions o) => o != null && o.Stat.Length > 5;
 
+    /// <summary>Feature 0xcc, "EnchantReformation01" (0xe1 in the global client).</summary>
+    public const int EnchantReformation = 0xcc;
+    /// <summary>
+    /// The enchant broke the item, so its level does not count until it is restored (CItemEnchantInfo::FUN_14058c8a0): in the global client
+    /// (@0x140360840) without <see cref="EnchantReformation"/> an item whose enchant history has an item id, in the Korean one (@0x14058c8a0) never.
+    /// </summary>
+    public static bool IsDamaged(EquipItem rec, UiModel model) => MayBeDamaged(rec) && !model.IsFeatureEnabled(EnchantReformation);
+    /// <inheritdoc cref="IsDamaged(EquipItem, UiModel)"/>
+    public static bool IsDamaged(EquipItem rec, Func<int, bool> featureOn) => MayBeDamaged(rec) && !featureOn(EnchantReformation);
+    static bool MayBeDamaged(EquipItem rec) => rec?.Enchant is { HistoryItemId: not 0 } && IsGlobal(rec.Options);
+
     /// <summary>The option of a stat in a group; null when the group has none.</summary>
     public static OptionValue? Stat(ItemOptions o, int group, int stat) => o == null ? null : Read(o.Stat, o.StatRate, group, stat, IsGlobal(o));
     /// <summary>The option of a special ability in a group; null when the group has none.</summary>

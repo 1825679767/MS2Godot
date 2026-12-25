@@ -229,8 +229,11 @@ public sealed class ItemRemakeOptionDialogController : UiController, IDragSlotOw
         if (FirstItem == 0 || State is 0 or 3 || Host?.Entity == null || closing) return;
         long uid = FirstItem;
         FirstItem = 0;
+        picked = uid;
         SendChangeAttributesMode4(uid);
     }
+
+    long picked;    // the item given from outside, until it stands in the slot
 
     /// <summary>vfunc_67 (@0x14129d870, :302): the message boxes close, the bag and the slot keys go, the state is reset. Only
     /// this window's boxes: the client's FUN_14151f460(1) closes every one, also another window's or an invitation's, which
@@ -570,6 +573,7 @@ public sealed class ItemRemakeOptionDialogController : UiController, IDragSlotOw
         switch (name.ToLowerInvariant())
         {
             case "onselectitem":
+                picked = 0;         // the movie marks what is chosen in it by itself
                 if (args.Length > 0) SendChangeAttributesMode4(ParseUid(args[0]));
                 return true;
             case "onclickremake":
@@ -946,7 +950,13 @@ public sealed class ItemRemakeOptionDialogController : UiController, IDragSlotOw
         m.EnableLock = CanLockOptions(item, Model.Tables.ItemModels, Model.IsFeatureEnabled);
         OptionCount = count;
         m.OptionCount = (uint)count;
-        if (Native != null) Native.Show(m); else Host.Invoke(Ani, "playEnchant", m.ToAs(Host));
+        if (Native != null) Native.Show(m);
+        else
+        {
+            Host.Invoke(Ani, "playEnchant", m.ToAs(Host));
+            if (picked == item.Uid) ItemEnchantDialogController.ChooseShown(Host, Ani);
+        }
+        picked = 0;
         TalkModify?.Invoke(100);
         PlaySound?.Invoke("Enchant_ItemChoice");
         if (Native == null && Host.Child("remakeOptionInfo", Ani) is { } info)

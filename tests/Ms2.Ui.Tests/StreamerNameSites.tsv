@@ -36,6 +36,7 @@ game/ui/HudScene.cs	target	-	game data
 game/ui/MessageBoxLayer.cs	name	1	the name the user typed: the refused name in the rename box
 game/ui/PadRadialView.cs	name	-	game data
 game/ui/create/CharacterCreateController.cs	s.Name ?? ""	-	game data
+game/ui/native/MapPainter.cs	f.Name	-	game data
 game/ui/native/NGameMenu.cs	name	-	game data
 game/ui/native/NMenuButton.cs	(Big ? "export_common_menu_big_" : "export_common_menu_") + name	-	game data
 game/ui/native/PhoneChatCanvas.cs	target	1	not drawn: the layer the chosen target's label is drawn on
@@ -211,6 +212,8 @@ src/Ms2.Ui/Hud/LapenshardSystemController.cs	tabs[i].Name	-	game data
 src/Ms2.Ui/Hud/LapenshardUpgradePanels.cs	name	-	game data
 src/Ms2.Ui/Hud/LearningQuestController.cs	Table.ChapterText(chapter)?.Name ?? ""	-	game data
 src/Ms2.Ui/Hud/LoginNoticeController.cs	target	-	game data
+src/Ms2.Ui/Hud/MainBarView.cs	name	2	masked where it is drawn: the value is the shown name; the other place is the job's name
+src/Ms2.Ui/Hud/MainBarView.cs	s.Name	1	masked where it is drawn: the value is the shown name
 src/Ms2.Ui/Hud/MaidDialogController.cs	d.OwnerName	1	free text a player wrote: the maid's profile
 src/Ms2.Ui/Hud/MaidDialogController.cs	p.OwnerName	1	free text a player wrote: the maid's profile
 src/Ms2.Ui/Hud/MailListController.cs	m.AdName	-	game data
@@ -296,6 +299,7 @@ src/Ms2.Ui/Hud/PhoneBagWindow.cs	name	-	game data
 src/Ms2.Ui/Hud/PhoneChat.cs	[g.Header.Name]	2	masked where it is drawn: the value is the shown name, the controller finds the real one
 src/Ms2.Ui/Hud/PhoneChat.cs	group.Member(index).Name	1	masked where it is drawn: the value is the shown name, the controller finds the real one
 src/Ms2.Ui/Hud/PhoneChatPage.cs	name	1	not drawn: the name of a callback of the window
+src/Ms2.Ui/Hud/PhoneMapWindow.cs	name	-	game data
 src/Ms2.Ui/Hud/PhoneQuestWindow.cs	name	-	game data
 src/Ms2.Ui/Hud/PhotoStudioMenuDialogController.cs	name	-	game data
 src/Ms2.Ui/Hud/PlayInstrumentDialogController.cs	target	-	game data
@@ -392,6 +396,8 @@ src/Ms2.Ui/Hud/WhisperNotifyController.cs	name	-	game data
 src/Ms2.Ui/Hud/WorldMapController.cs	info.Name	-	game data
 src/Ms2.Ui/Hud/WorldMapController.cs	name	-	game data
 src/Ms2.Ui/Hud/WorldMapController.cs	showName	-	game data
+src/Ms2.Ui/Hud/WorldMapState.cs	name	1	not a name: what the map asks for
+src/Ms2.Ui/Hud/WorldMapState.cs	f.Name	-	game data
 src/Ms2.Ui/Hud/WriteMusicDialogController.cs	target	-	game data
 src/Ms2.Ui/InvalidNameRename.cs	name	1	the name the user typed: the refused name in the rename box
 src/Ms2.Ui/InvalidNameRename.cs	name ?? ""	3	the name the user typed: the refused name in the rename box

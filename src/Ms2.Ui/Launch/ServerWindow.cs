@@ -3,7 +3,7 @@ using Ms2.Ui.Hud;
 namespace Ms2.Ui.Launch;
 
 /// <summary>A part of the server window that can be pressed.</summary>
-public enum ServerSpot { None, Row, Bar, Add, Edit, Remove, Refresh, Single, Connect, Options, Quit, Close, Name, Address, Yes, No }
+public enum ServerSpot { None, Row, Bar, Add, Edit, Remove, Refresh, Single, Connect, Options, Quit, Close, Name, Address, Files, FilesSet, Also, Yes, No }
 
 public readonly record struct ServerBox(double X, double Y, double W, double H)
 {
@@ -33,7 +33,7 @@ public sealed class ServerWindow : IDrawn
     /// <summary>The corner buttons of the login screen.</summary>
     public const double CornerWidth = 82, CornerHeight = 84, CornerGap = 8, CornerSide = 12;
 
-    public const double AskWidth = 440, FieldX = 146, FieldHeight = 30, FieldStep = 42, FieldTop = 60, ErrorHeight = 44, AskMargin = 7, AskButtonGap = 8;
+    public const double AskWidth = 500, FieldX = 146, FieldHeight = 30, FieldStep = 42, FieldTop = 60, ErrorHeight = 44, AskMargin = 7, AskButtonGap = 8, FilesSetWidth = ButtonWidth, FilesGap = 6;
     public const double AskTitle = 37, AskFoot = 58;
 
     public readonly ServerBrowser List;
@@ -89,7 +89,7 @@ public sealed class ServerWindow : IDrawn
     void Asked()
     {
         (Pressed, Hover) = (default, default);
-        if (Asking) { if (!askedBefore) (before, countBefore) = (Focus, List.Count); Focus = List.HasFields ? ServerSpot.Name : ServerSpot.No; }
+        if (Asking) { if (!askedBefore) (before, countBefore) = (Focus, List.Count); Focus = List.AtFiles ? ServerSpot.FilesSet : List.HasFields ? ServerSpot.Name : ServerSpot.No; }
         // a new server is chosen: Enter connects to it
         else if (askedBefore) Focus = List.Count > countBefore ? ServerSpot.Row : List.Count == 0 && !Enabled(before) || before == ServerSpot.Row && List.Count == 0 ? ServerSpot.Add : before;
         askedBefore = Asking;
@@ -126,7 +126,7 @@ public sealed class ServerWindow : IDrawn
     public double ShownRowWidth => HasBar ? RowWidth - BarWidth - BarGap : RowWidth;
     public ServerBox RowBox(int shown) => new(RowX, ListY + shown * RowHeight, ShownRowWidth, RowHeight - RowGap);
 
-    public double AskHeight => List.HasFields ? FieldTop + 2 * FieldStep + ErrorHeight + AskFoot + 4 : 190;
+    public double AskHeight => List.HasFields ? FieldTop + 3 * FieldStep + ErrorHeight + AskFoot + 4 : 190;
     public ServerBox AskBox
     {
         get { double h = AskHeight; return new(Math.Round((Width - AskWidth) / 2), Math.Round((Height - h) / 2), AskWidth, h); }
@@ -135,7 +135,8 @@ public sealed class ServerWindow : IDrawn
     public ServerBox BoxOf(ServerSpot part)
     {
         var ask = AskBox;
-        double yes = ask.X + (ask.W - 2 * ButtonWidth - AskButtonGap) / 2, y = ask.Bottom - AskFoot + 6;
+        int answers = HasAlso ? 3 : 2;
+        double first = ask.X + (ask.W - answers * ButtonWidth - (answers - 1) * AskButtonGap) / 2, yes = first + (answers - 2) * (ButtonWidth + AskButtonGap), y = ask.Bottom - AskFoot + 6;
         return part switch
         {
             ServerSpot.Add or ServerSpot.Edit or ServerSpot.Remove or ServerSpot.Refresh =>
@@ -147,6 +148,9 @@ public sealed class ServerWindow : IDrawn
                 : new(Screen.X + CornerSide + CornerWidth + CornerGap, Screen.Bottom - CornerSide - CornerHeight, CornerWidth, CornerHeight),
             ServerSpot.Close => new(Width - 12 - 26, (TitleHeight - 27) / 2, 26, 27),
             ServerSpot.Name or ServerSpot.Address => new(ask.X + FieldX, ask.Y + FieldTop + (part - ServerSpot.Name) * FieldStep, AskWidth - FieldX - 26, FieldHeight),
+            ServerSpot.Files => new(ask.X + FieldX, ask.Y + FieldTop + 2 * FieldStep, AskWidth - FieldX - 26 - FilesSetWidth - FilesGap, FieldHeight),
+            ServerSpot.FilesSet => new(ask.Right - 26 - FilesSetWidth, ask.Y + FieldTop + 2 * FieldStep + (FieldHeight - ButtonHeight) / 2, FilesSetWidth, ButtonHeight),
+            ServerSpot.Also => new(first, y, ButtonWidth, ButtonHeight),
             ServerSpot.Yes => new(yes, y, ButtonWidth, ButtonHeight),
             ServerSpot.No => new(yes + ButtonWidth + AskButtonGap, y, ButtonWidth, ButtonHeight),
             ServerSpot.Row => List.Chosen >= Scroll.First && List.Chosen < Scroll.First + ShownRows ? RowBox(List.Chosen - Scroll.First) : RowBox(0),
@@ -162,9 +166,12 @@ public sealed class ServerWindow : IDrawn
     };
 
     static readonly ServerSpot[] Page = { ServerSpot.Row, ServerSpot.Connect, ServerSpot.Single, ServerSpot.Add, ServerSpot.Edit, ServerSpot.Remove, ServerSpot.Refresh, ServerSpot.Options, ServerSpot.Quit };
-    static readonly ServerSpot[] FieldParts = { ServerSpot.Name, ServerSpot.Address, ServerSpot.Yes, ServerSpot.No }, YesNo = { ServerSpot.Yes, ServerSpot.No };
+    static readonly ServerSpot[] FieldParts = { ServerSpot.Name, ServerSpot.Address, ServerSpot.Files, ServerSpot.FilesSet, ServerSpot.Yes, ServerSpot.No },
+        YesNo = { ServerSpot.Yes, ServerSpot.No }, Three = { ServerSpot.Also, ServerSpot.Yes, ServerSpot.No };
+    /// <summary>The question has a third answer.</summary>
+    public bool HasAlso => List.AlsoText.Length > 0;
     /// <summary>The parts that take a press now, in the order Tab goes through them.</summary>
-    public IReadOnlyList<ServerSpot> Parts => !Asking ? Page : List.HasFields ? FieldParts : YesNo;
+    public IReadOnlyList<ServerSpot> Parts => !Asking ? Page : List.HasFields ? FieldParts : HasAlso ? Three : YesNo;
 
     public (ServerSpot Part, int Row) At(double x, double y)
     {
@@ -326,6 +333,9 @@ public sealed class ServerWindow : IDrawn
             case ServerSpot.Connect: List.Connect(); break;
             case ServerSpot.Options: List.OpenOptions(); break;
             case ServerSpot.Quit or ServerSpot.Close: List.AskQuit(); break;
+            case ServerSpot.Files: List.ChooseFiles(); break;
+            case ServerSpot.FilesSet: List.PressFiles(); break;
+            case ServerSpot.Also: List.Also(); break;
             case ServerSpot.Yes: List.Yes(); break;
             case ServerSpot.No: List.No(); break;
             case ServerSpot.Name or ServerSpot.Address: FieldsChanged?.Invoke(); break;
