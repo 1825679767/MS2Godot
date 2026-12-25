@@ -122,7 +122,7 @@ public partial class EnchantWindowDriver : Node
         book.Send = p =>
         {
             if (p is ItemEnchantSelectRequest r) picked = r.Uid;
-            if (p is ItemEnchantFailStackRequest c) Callable.From(() => book.Apply(new ItemEnchantMessage.FailStackInfo(0, c.FailStack, book.FailStackUids, book.Rates))).CallDeferred();
+            if (p is ItemEnchantFailStackRequest c) Callable.From(() => book.Apply(new ItemEnchantMessage.FailStackInfo(c.FailStack, book.FailStackCount, book.FailStackUids, book.Rates))).CallDeferred();
             asked.Add($"sent {p}");
         };
         book.AskSign = () => () => true;   // what a step leaves unanswered was refused without a word
