@@ -26,6 +26,8 @@ public class NativeWindowSoundTests
         [nameof(MailWindow)] = new[] { "None", "Body", "DragBar", "Paper", "TextTrack", "Slot", "Link" },
         [nameof(MailSendWindow)] = new[] { "None", "Body", "DragBar", "Receiver", "Title", "Content", "TextTrack" },
         [nameof(TradeWindow)] = new[] { "None", "Body", "DragBar", "Slot", "Meso" },
+        [nameof(PartySearchWindow)] = new[] { "None", "Body", "DragBar", "Search", "Row", "Leader" },
+        [nameof(PartyRegisterWindow)] = new[] { "None", "Body", "DragBar", "Title" },
         [nameof(TalkWindow)] = new[] { "None", "Panel", "Item", "ScrollTrack" },
         [nameof(MessageBoxWindow)] = new[] { "None", "Panel", "Slot", "Needed", "ScrollTrack", "Input" },
         [nameof(WorldMapWindow)] = new[] { "None", "Body", "Panel", "DragBar", "Map", "ListTrack", "Search", "Tickets", "Attack", "MissionPanel", "RewardSlot" },

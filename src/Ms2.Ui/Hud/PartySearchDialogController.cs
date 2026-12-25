@@ -40,6 +40,23 @@ public sealed class PartySearchDialogController : UiController, IMessageBoxListe
         book.RecruitShown += OnRecruitShown;
         book.SearchTextCleared += ClearSearchText;
         book.Applied += OnPartyApplied;
+        book.SearchRefused += OnRefused;
+    }
+
+    /// <summary>The window drawn by the engine; null while the movie shows the listings.</summary>
+    public IPartySearchWindow Native { get; set; }
+    public override AsObject FindEntity() => Native != null ? Native.Open(Host) : base.FindEntity();
+    public override bool CoversStage => Native is { CoversStage: true };
+    public override bool EscapeKey() => !IsClosed && Native?.StepBack() == true || base.EscapeKey();
+
+    protected override bool AlignEntity(double stageW, double stageH)
+    {
+        if (Native == null) return base.AlignEntity(stageW, stageH);
+        if (CoversStage) return true;
+        var (w, h) = Native.CentredSize;
+        Host.Set(Host.Entity, "x", (stageW - w) / 2);
+        Host.Set(Host.Entity, "y", (stageH - h) / 2);
+        return true;
     }
 
     /// <summary>Drops the book subscriptions (the HUD's teardown).</summary>
@@ -49,13 +66,16 @@ public sealed class PartySearchDialogController : UiController, IMessageBoxListe
         book.RecruitShown -= OnRecruitShown;
         book.SearchTextCleared -= ClearSearchText;
         book.Applied -= OnPartyApplied;
+        book.SearchRefused -= OnRefused;
     }
 
     /// <summary>vfunc_79 (@0x140f8c6b0, uipartysearchdialog.cpp:343): with the movie loaded, a Party packet of mode 0 (the party
     /// result message) runs ForceClickRefresh.</summary>
     void OnPartyApplied(PartyMessage message)
     {
-        if (message is PartyResult && Host?.Entity != null && !IsClosed) Host.Invoke("forceClickRefresh");
+        if (message is not PartyResult || Host?.Entity == null || IsClosed) return;
+        if (Native != null) { JoinAnswered(); Refresh(); }
+        else Host.Invoke("forceClickRefresh");
     }
 
     /// <summary>m_180: the search condition, made by the first InitSearchCondition.</summary>
@@ -83,6 +103,8 @@ public sealed class PartySearchDialogController : UiController, IMessageBoxListe
     /// <summary>CUIService::CloseDialog(0x4edb).</summary>
     public Action CloseRegister = () => { };
     public Action<MessageBoxData> ShowBox = MessageBoxQueue.Show;
+    /// <summary>FUN_14151f200: the answered box goes and the next one that waits is shown.</summary>
+    public Action NextBox = MessageBoxQueue.Next;
 
     /// <summary>
     /// OnLoadComplete (@0x140f8c740): UIDialog's, BindCloseButton("m_closeButton"), InitSearchCondition, initData, then
@@ -92,6 +114,7 @@ public sealed class PartySearchDialogController : UiController, IMessageBoxListe
     public override void OnLoadComplete()
     {
         base.OnLoadComplete();
+        if (Native != null) { ShowNative(); return; }
         BindCloseButton("m_closeButton");
         InitSearchCondition();
         Host.Invoke("initData");
@@ -109,32 +132,142 @@ public sealed class PartySearchDialogController : UiController, IMessageBoxListe
         base.Close();
         lastSearchMs = 0;
         SearchQueued = false;
+        joinId = 0;
         CloseRegister();
+    }
+
+    // ---- our own window: one search at a time, so that no answer is taken for another's
+
+    /// <summary>How long a search's or a join's answer is waited for, in ms.</summary>
+    public const uint AnswerMs = 5000;
+    bool searchOut;
+    uint searchOutMs;
+    long joinId;
+    uint joinMs;
+
+    void ShowNative()
+    {
+        bool again = shownAgain;
+        shownAgain = false;
+        if (!again)
+        {
+            InitSearchCondition();
+            // the last window's search can be on its way still
+            if (searchOut = book.SearchPending) searchOutMs = TickMs();
+        }
+        else if (Condition == null) InitSearchCondition();
+        Native.SetSorts([.. Sorts.Select(s => Common(s.Label) ?? "")], Math.Max(0, Array.FindIndex(Sorts, s => s.Sort == Condition.Kind)));
+        Native.SetListed(!book.Recruitment.IsEmpty);
+        Native.SearchText = Condition.Text ?? "";
+        if (again && !SearchQueued && !book.SearchPending) ShowResults(true);
+        else QueueSearch(1);
+        TellSearching();
+    }
+
+    bool shownAgain;
+    /// <summary>The open window is drawn in another form: its search, sort and listings go on in it.</summary>
+    public void ShowAgain() => shownAgain = true;
+
+    void TellSearching() => Native?.SetSearching(SearchQueued || searchOut);
+
+    void Refresh()
+    {
+        QueueSearch(1);
+        TellSearching();
+    }
+
+    /// <summary>The listings from <paramref name="start"/> on for our own window.</summary>
+    public IReadOnlyList<PartyRow> RowsFrom(int start, int count)
+    {
+        var list = book.Results;
+        var rows = new List<PartyRow>(count);
+        long me = PlayerCharId();
+        for (int i = Math.Max(0, start); i < Math.Min(start + count, list.Count); i++)
+        {
+            var r = list[i];
+            bool mine = me == r.LeaderCharacterId;
+            rows.Add(new(r.Id, r.Title ?? "", $"{r.MemberCount}/{r.MaxMembers}", ShownName(r.LeaderName, mine) ?? "", r.AutoJoin, mine, r.Id == joinId));
+        }
+        return rows;
+    }
+
+    /// <summary>Queues the search of a page after those the list holds; false while another search is out.</summary>
+    public bool AskPage(int page)
+    {
+        if (Condition == null || SearchQueued || searchOut) return false;
+        QueueSearch(page);
+        TellSearching();
+        return true;
+    }
+
+    void ShowResults(bool first)
+    {
+        int total = book.Results.Count;
+        Native.SetNotice(total > 0 ? "" : string.IsNullOrEmpty(Condition.Text) ? Host.Player.Translate?.Invoke("$s_partysearch_notice_search_empty") ?? ""
+            : ClientFormat.Format(Common(0xb32) ?? "", Condition.Text));
+        Native.ShowResults(total, first);
+    }
+
+    /// <summary>A search or a join was refused: a listing that is gone leaves the list.</summary>
+    void OnRefused(int type)
+    {
+        if (Native == null || Host?.Entity == null || IsClosed) return;
+        if (type == 1) { JoinAnswered(); Refresh(); }
+        else if (type == 2) { searchOut = false; TellSearching(); }
+    }
+
+    void JoinAnswered()
+    {
+        if (joinId == 0) return;
+        joinId = 0;
+        Native?.RowsChanged();
+    }
+
+    void Join(PartyRecruit recruit)
+    {
+        if (Native != null)
+        {
+            if (joinId == recruit.Id) return;
+            (joinId, joinMs) = (recruit.Id, TickMs());
+        }
+        book.JoinRecruit(recruit, PlayerName() ?? "");
+        Native?.RowsChanged();
+    }
+
+    void TickNative()
+    {
+        if (joinId != 0 && TickMs() - joinMs >= AnswerMs) JoinAnswered();
+        if (searchOut && TickMs() - searchOutMs >= AnswerMs) { searchOut = false; TellSearching(); }
     }
 
     /// <summary>vfunc_15 (@0x140f8c9c0): a queued search goes out once the delay has passed
     /// (CPartyManager::SendMatchPartyMode2), stamping m_17c.</summary>
     public void Tick()
     {
-        if (!SearchQueued || !IsSearchDelayElapsed() || Condition == null) return;
+        if (Native != null) TickNative();
+        if (searchOut && Native != null || !SearchQueued || !IsSearchDelayElapsed() || Condition == null) return;
         book.Search(Condition);
         lastSearchMs = TickMs();
         SearchQueued = false;
+        if (Native != null) (searchOut, searchOutMs) = (true, lastSearchMs);
     }
 
     /// <summary>vfunc_13 (@0x140f8ca80): Enter goes to the movie's onProcessKey("onEnterKey"); true when the movie took it.</summary>
-    public bool EnterKey() => Host?.Entity != null && Rt.ToBoolean(Host.Invoke("onProcessKey", (object)"onEnterKey"));
+    public bool EnterKey() => Native != null ? !IsClosed && Native.EnterKey() : Host?.Entity != null && Rt.ToBoolean(Host.Invoke("onProcessKey", (object)"onEnterKey"));
+
+    static readonly (int Label, int Sort)[] Sorts = { (0xb29, 0xc), (0xb2a, 0xb), (0xb2b, 0x16), (0xb2c, 0x15) };
+    /// <summary>The kind the server knows a sort's row by.</summary>
+    public static int SortKind(int row) => Sorts[row].Sort;
 
     /// <summary>The sort rows (FUN_140f8ef30): {label = common string, sortValue}; <paramref name="index"/> gets the row of
     /// <paramref name="kind"/>.</summary>
     List<object> SortRows(int kind, ref int index)
     {
-        (int Label, int Sort)[] sorts = { (0xb29, 0xc), (0xb2a, 0xb), (0xb2b, 0x16), (0xb2c, 0x15) };
-        var rows = new List<object>(sorts.Length);
-        for (int i = 0; i < sorts.Length; i++)
+        var rows = new List<object>(Sorts.Length);
+        for (int i = 0; i < Sorts.Length; i++)
         {
-            rows.Add(Host.Obj(("label", Common(sorts[i].Label) ?? ""), ("sortValue", sorts[i].Sort)));
-            if (kind == sorts[i].Sort) index = i;
+            rows.Add(Host.Obj(("label", Common(Sorts[i].Label) ?? ""), ("sortValue", Sorts[i].Sort)));
+            if (kind == Sorts[i].Sort) index = i;
         }
         return rows;
     }
@@ -163,6 +296,7 @@ public sealed class PartySearchDialogController : UiController, IMessageBoxListe
     /// <summary>The leaders' names of the rows the list holds, drawn again; the page and the search stay.</summary>
     public override void OnStreamerModeChanged()
     {
+        if (Native != null) { Native.RowsChanged(); return; }
         if (Host?.Entity == null || Host.Child("m_itemList") is not { } list || Host.Get(list, "dataProvider") is not { } rows) return;
         long me = PlayerCharId();
         int count = Rt.ToInt32(Host.Get(rows, "length"));
@@ -180,6 +314,15 @@ public sealed class PartySearchDialogController : UiController, IMessageBoxListe
     /// text for no listing, else "").</summary>
     void OnResults(IReadOnlyList<PartyRecruit> list, int start)
     {
+        if (Native != null)
+        {
+            searchOut = false;
+            if (Host?.Entity == null || IsClosed || Condition == null) return;
+            // an answer to a search that another one follows already shows nothing
+            if (!SearchQueued) ShowResults(start == 0);
+            TellSearching();
+            return;
+        }
         SearchQueued = false;
         if (Host?.Entity == null || IsClosed || Condition == null) return;
         var rows = new List<object>();
@@ -194,6 +337,12 @@ public sealed class PartySearchDialogController : UiController, IMessageBoxListe
     void OnRecruitShown(PartyRecruit own, bool refresh)
     {
         if (Host?.Entity == null || IsClosed) return;
+        if (Native != null)
+        {
+            Native.SetListed(!own.IsEmpty);
+            if (refresh) Refresh();
+            return;
+        }
         Host.Invoke("updateDataTo", Host.Obj(("alreadyRegisterMemberSearch", !own.IsEmpty)));
         if (refresh) Host.Invoke("forceClickRefresh");
     }
@@ -201,7 +350,8 @@ public sealed class PartySearchDialogController : UiController, IMessageBoxListe
     /// <summary>ClearSearchText (@0x140f8dde0): m_inputSearch's text and the condition's text emptied.</summary>
     public void ClearSearchText()
     {
-        if (Host?.Entity != null && !IsClosed && Host.Child("m_inputSearch") is { } input) Host.Set(input, "text", "");
+        if (Native != null) Native.SearchText = "";
+        else if (Host?.Entity != null && !IsClosed && Host.Child("m_inputSearch") is { } input) Host.Set(input, "text", "");
         if (Condition != null) Condition.Text = "";
     }
 
@@ -222,7 +372,8 @@ public sealed class PartySearchDialogController : UiController, IMessageBoxListe
     {
         var bad = CheckSearchText(text ?? "");
         if (bad == null) { Condition.Text = text ?? ""; return true; }
-        Host.Invoke("updateNoticeText", (object)ClientFormat.Format(Common(0xb33) ?? "", bad));
+        string said = ClientFormat.Format(Common(0xb33) ?? "", bad);
+        if (Native != null) Native.SetNotice(said); else Host.Invoke("updateNoticeText", (object)said);
         return false;
     }
 
@@ -240,6 +391,7 @@ public sealed class PartySearchDialogController : UiController, IMessageBoxListe
         static bool Is(string a, string b) => string.Equals(a, b, StringComparison.OrdinalIgnoreCase);
         object Arg(int i) => args != null && i < args.Length ? args[i] : null;
         if (Condition == null) InitSearchCondition();
+        if (Native != null && (Is(name, "onChangePage") || Is(name, "OnChangeList"))) return true;     // our window turns its pages itself
         if (Is(name, "onChangeIndexDungeonList"))
         {
             Condition.FieldId = 0; Condition.Category = 0; Condition.Page = 1; Condition.Text = "";
@@ -250,7 +402,7 @@ public sealed class PartySearchDialogController : UiController, IMessageBoxListe
         if (Is(name, "onChangeSortMemeberSearch"))
         {
             Condition.Kind = Rt.ToInt32(Arg(0));
-            if (ValidateSearchText(Rt.ToString(Arg(1)))) QueueSearch(1);
+            if (ValidateSearchText(Rt.ToString(Arg(1)))) Refresh();
             return true;
         }
         if (Is(name, "onChangePage"))
@@ -281,7 +433,7 @@ public sealed class PartySearchDialogController : UiController, IMessageBoxListe
         if (Is(name, "onClickRegisterMemeberSearchModify")) { OnClickRegisterModify(); return true; }
         if (Is(name, "onClickRefresh") || Is(name, "onClickSearch"))
         {
-            if (ValidateSearchText(Rt.ToString(Arg(0)))) QueueSearch(1);
+            if (ValidateSearchText(Rt.ToString(Arg(0)))) Refresh();
             return true;
         }
         if (Is(name, "onClickPartyInvite")) { OnInvite(RealName(Rt.ToString(Arg(0)))); return true; }
@@ -361,7 +513,7 @@ public sealed class PartySearchDialogController : UiController, IMessageBoxListe
             if (book.IsInParty) { Box(0xb36, 0, null, ""); return; }
             if (!book.Recruitment.IsEmpty) { Box(0xb31, 1, this, AskJoinTag + "," + id); return; }
         }
-        book.JoinRecruit(recruit, PlayerName() ?? "");
+        Join(recruit);
     }
 
     /// <summary>OnClickRegisterMemeberSearch (@0x140f8eab0): in a party and not its leader, box 0xb3a; a register pending, box
@@ -393,10 +545,11 @@ public sealed class PartySearchDialogController : UiController, IMessageBoxListe
     /// is still found and set.</summary>
     public bool OnMessageBox(MessageBoxController sender, int button, string tag)
     {
+        NextBox();
         if (button != 0 || tag == null || !tag.StartsWith(AskJoinTag, StringComparison.Ordinal)) return true;
         var parts = tag.Split(',', 2);
         if (parts.Length < 2 || !ulong.TryParse(parts[1], out var id)) return true;
-        if (book.FindRecruit((long)id) is { IsEmpty: false } recruit) book.JoinRecruit(recruit, PlayerName() ?? "");
+        if (book.FindRecruit((long)id) is { IsEmpty: false } recruit) Join(recruit);
         return true;
     }
 

@@ -7062,6 +7062,7 @@ public partial class HudScene : Node, IUiStageHost
         PrepareStoreArt();
         PrepareMailArt();
         PrepareTradeArt();
+        PreparePartySearchArt();
         PrepareGroupWindowArt();
         PreparePartyWindowArt();
         World.NpcTalk.PrepareArt(assets);

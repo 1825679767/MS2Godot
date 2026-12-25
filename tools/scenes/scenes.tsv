@@ -28,6 +28,7 @@ character_window	-		--options-file @OPTS@ --window-ui=native --part open ;; --op
 quest_window	-		--options-file @OPTS@ ;; --options-file @OPTS@ --part align,texts,life	420
 mail_window	-		--options-file @OPTS@ --window-ui=native ;; --options-file @OPTS@ --window-ui=native --text 150	420
 trade_window	-		--options-file @OPTS@ --window-ui=native ;; --options-file @OPTS@ --window-ui=native --text 150	300
+party_search_window	-		--options-file @OPTS@ --window-ui=native ;; --options-file @OPTS@ --window-ui=native --text 150	300
 talk_window	-		--size 1280x720		--fixed-fps 60
 front_end_options	-		--options-file @OPTS@
 music_route	-		--options-file @OPTS@
