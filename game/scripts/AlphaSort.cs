@@ -377,6 +377,7 @@ public static class CharacterAlphaSort
     /// </summary>
     static Aabb[] VertexBoxes(ModelMesh m)
     {
+        if (NativeMeshes.BindBoxes(m, out var read)) return read;
         var joints = ModelBuilder.JointMap(m)?.Compact ?? m.Joints;
         var w = m.Weights;
         var p = m.Positions;

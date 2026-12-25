@@ -76,11 +76,9 @@ public sealed partial class AnimBake
         for (int i = 0; i < Meshes.Length; i++)
         {
             if (JointEntries(i) is not { } map || Data.Meshes[i].Geometry == null) continue;
-            lock (EngineCalls.Gate)
-            {
-                if (EngineCalls.Closed) return;
-                Meshes[i] = NativeMeshes.Make(Data.Meshes[i], map, ModelBuilder.DetailOnUv2(Data.Meshes[i]));
-            }
+            if (!EngineCalls.Enter()) return;
+            try { Meshes[i] = NativeMeshes.Make(Data.Meshes[i], map, ModelBuilder.DetailOnUv2(Data.Meshes[i])); }
+            finally { EngineCalls.Leave(); }
         }
     }
 

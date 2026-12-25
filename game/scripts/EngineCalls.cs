@@ -22,6 +22,23 @@ public static class EngineCalls
     /// quit while it closes; a worker checks <see cref="Closed"/> under it, so no such call runs into the engine's teardown.</summary>
     public static readonly object Gate = new();
 
+    static int working;
+
+    /// <summary>A worker starts engine work of its own that takes a while (pixels decoded, a texture or mesh handed to the renderer).
+    /// Unlike <see cref="Gate"/> it keeps nobody waiting: several workers may be in it at once, the main thread takes the gate
+    /// meanwhile, and only the quit waits for them. False: the quit has closed the engine calls, so make none and do not call
+    /// <see cref="Leave"/>.</summary>
+    public static bool Enter()
+    {
+        System.Threading.Interlocked.Increment(ref working);
+        if (!closed) return true;
+        System.Threading.Interlocked.Decrement(ref working);
+        return false;
+    }
+
+    /// <summary>The end of <see cref="Enter"/>'s work.</summary>
+    public static void Leave() => System.Threading.Interlocked.Decrement(ref working);
+
     /// <summary>The quit has closed the engine calls (read under <see cref="Gate"/>).</summary>
     public static bool Closed => closed;
 
@@ -76,5 +93,8 @@ public static class EngineCalls
             Drain();
             closed = true;
         }
+        // outside the gate: work that started before may take it to hand over what it made
+        System.Threading.Interlocked.MemoryBarrier();
+        while (System.Threading.Volatile.Read(ref working) > 0) System.Threading.Thread.Yield();
     }
 }

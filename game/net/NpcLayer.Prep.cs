@@ -164,6 +164,7 @@ public sealed partial class NpcLayer
             p.KfmEntry = kfmEntry; p.Folder = folder; p.Kfm = kfm; p.NifEntry = nif; p.Textures = textures;
             p.Data = md;
             var read = ReadClips(kfmEntry, folder, md, kfm, null, p.Live = NativePoses.On ? AnimBake.MakeLive(md, kfm.Root) : null);
+            if (p.Live is not { Refused: null }) NativeMeshes.Ahead(md);   // a body that plays in the engine has meshes of its own form
             p.CompanionEntry = read.CompanionEntry; p.Companion = read.Companion;
             p.Clips = read.Clips;
             p.Free = read.Free; p.FreeReach = read.FreeReach;
@@ -227,7 +228,7 @@ public sealed partial class NpcLayer
         foreach (var (key, archive, entry) in p.ToDecode)
         {
             if (prepDropped || p.Dropped) break;
-            if (mb.DecodeOffThread(archive, entry) is { } img) images.Add((key, img));
+            if (mb.DecodeOffThread(archive, entry, true) is { } img) images.Add((key, img));
         }
         lock (EngineCalls.Gate)
         {

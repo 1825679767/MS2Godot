@@ -740,7 +740,7 @@ public sealed class ModelBuilder
     {
         // the character form of a mesh the engine read itself is made there, with no array of it here
         var mesh = m.Geometry != null && !instanceColor && !vertexColor && effectMorph == null
-            ? NativeMeshes.Make(m, m.Skinned && skin ? NativeMeshes.JointMapOf(m, null) : null, uv2) : null;
+            ? NativeMeshes.Take(m, skin, uv2) : null;
         if (mesh == null)
         {
             var arrays = MeshArrays(m, out ulong format, skin, instanceColor, uv2, vertexColor, effectMorph, fieldColor);
@@ -2762,8 +2762,7 @@ public sealed class ModelBuilder
             // worker decoded for it (Stage) are taken in place of a read and decode here
             if (!staged.Remove(key, out var img)) { img = Decode(archive, entry); Decodes++; DecodedKeys?.Add(key); }
             SpawnCost.Enter(SpawnCost.Part.Texture);
-            Texture2D made;
-            using (img) made = img == null ? null : ImageTexture.CreateFromImage(img);
+            Texture2D made = img == null ? null : TextureOf(img);
             SpawnCost.Leave();
             return made;
         });
@@ -2835,7 +2834,7 @@ public sealed class ModelBuilder
         }
         if (string.IsNullOrEmpty(entry) || !packs.Exists(archive, entry)) return true;
         if (preloads.Count >= PreloadSweepAt) SweepPreloads();
-        preloads[key] = System.Threading.Tasks.Task.Run(() => DecodeOffThread(archive, entry));
+        preloads[key] = System.Threading.Tasks.Task.Run(() => DecodeOffThread(archive, entry, true));
         Preloads++;
         return false;
     }
@@ -2901,12 +2900,35 @@ public sealed class ModelBuilder
         FindQuiet(fileName) is { Entry: not null } at ? DecodeOffThread(at.Archive, at.Entry) : null;
 
     /// <summary>A texture entry's pixels decoded on a worker, as <see cref="Dds"/> decodes them: the read off the gate, the
-    /// Image built under <see cref="EngineCalls.Gate"/> while the quit has not closed it (null then, or when it fails).</summary>
-    internal Image DecodeOffThread(string archive, string entry)
+    /// Image built under <see cref="EngineCalls.Gate"/> while the quit has not closed it (null then, or when it fails).
+    /// <paramref name="texture"/>: the pixels are drawn as a texture of their own (not a flipbook's frame); with
+    /// <see cref="NativeMeshes.On"/> the worker then makes that texture too and <see cref="Dds"/> finds it made.</summary>
+    internal Image DecodeOffThread(string archive, string entry, bool texture = false)
     {
         var bytes = packs.ReadRented(archive, entry, out int length, out bool rented);
-        try { lock (EngineCalls.Gate) return EngineCalls.Closed ? null : Decode(bytes.AsSpan(0, length), entry); }
+        try
+        {
+            if (!NativeMeshes.On) { lock (EngineCalls.Gate) return EngineCalls.Closed ? null : Decode(bytes.AsSpan(0, length), entry); }
+            if (!EngineCalls.Enter()) return null;
+            try
+            {
+                var img = Decode(bytes.AsSpan(0, length), entry);
+                if (img != null && texture) uploaded.AddOrUpdate(img, ImageTexture.CreateFromImage(img));
+                return img;
+            }
+            finally { EngineCalls.Leave(); }
+        }
         finally { if (rented) PackSet.Return(bytes); }
+    }
+
+    /// <summary>The textures workers made of the pixels they decoded (<see cref="DecodeOffThread"/>), for as long as the pixels wait.</summary>
+    static readonly System.Runtime.CompilerServices.ConditionalWeakTable<Image, ImageTexture> uploaded = new();
+
+    /// <summary>The texture of decoded pixels, which are let go: the one a worker made of them already, or a new one.</summary>
+    static ImageTexture TextureOf(Image img)
+    {
+        using (img)
+            return uploaded.TryGetValue(img, out var made) && uploaded.Remove(img) ? made : ImageTexture.CreateFromImage(img);
     }
 
     Image Decode(string archive, string entry)

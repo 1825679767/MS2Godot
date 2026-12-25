@@ -135,6 +135,8 @@ public static unsafe class NativeMeshes
         readonly Info info;
         readonly long bytes;
         public readonly nint At;
+        /// <summary>The engine mesh a worker made ahead of its first use (<see cref="Ahead"/>), until <see cref="NativeMeshes.Take"/> has it.</summary>
+        public ArrayMesh Made;
 
         public Held(nint at, Info info)
         {
@@ -171,6 +173,31 @@ public static unsafe class NativeMeshes
         return made;
     }
 
+    /// <summary>On the worker that read <paramref name="md"/>: the engine meshes its bodies will draw with, in the form
+    /// <see cref="ModelBuilder.SharedMesh"/> makes, so that the main thread only gives them their materials.</summary>
+    public static void Ahead(ModelData md)
+    {
+        if (!On) return;
+        foreach (var m in md.Meshes)
+        {
+            if (m.Geometry is not Held { Made: null } h || m.Shimmer || m.Lines) continue;
+            if (!EngineCalls.Enter()) return;
+            try { h.Made = Make(m, m.Skinned ? JointMapOf(m, null) : null, ModelBuilder.DetailOnUv2(m)); System.Threading.Interlocked.Increment(ref MadeAhead); }
+            finally { EngineCalls.Leave(); }
+        }
+    }
+
+    /// <summary>The meshes <see cref="Ahead"/> made and those a build took (checks).</summary>
+    internal static int MadeAhead, TakenAhead;
+
+    /// <summary>The engine mesh of <paramref name="m"/> with the skin's own list of bones: the one made ahead, or a new one (null as
+    /// <see cref="Make"/>). Main thread.</summary>
+    public static ArrayMesh Take(ModelMesh m, bool skin, bool uv2)
+    {
+        if (m.Geometry is Held { Made: { } made } h && (skin || !m.Skinned) && uv2 == ModelBuilder.DetailOnUv2(m)) { h.Made = null; TakenAhead++; return made; }
+        return Make(m, m.Skinned && skin ? JointMapOf(m, null) : null, uv2);
+    }
+
     /// <summary>Grows the boxes (6 floats each: lowest, highest) of the entries <paramref name="m"/>'s vertices move with, by the map
     /// <see cref="Make"/> takes; false when the engine does not hold its arrays.</summary>
     public static bool Boxes(ModelMesh m, int[] jointMap, float[] boxes, byte[] any)
@@ -178,6 +205,29 @@ public static unsafe class NativeMeshes
         if (m.Geometry is not Held h) return false;
         fixed (int* j = jointMap) fixed (float* b = boxes) fixed (byte* a = any) core->MeshBoxes(h.At, j, jointMap.Length, b, a);
         GC.KeepAlive(h);
+        return true;
+    }
+
+    /// <summary>Each skin bind's box of the vertices weighted to it, as <see cref="CharacterAlphaSort"/> has them (an unused bind's size
+    /// -1; null for a mesh with none), without taking an array out; false when the engine does not hold its arrays.</summary>
+    public static bool BindBoxes(ModelMesh m, out Aabb[] boxes)
+    {
+        boxes = null;
+        if (m.Geometry is not Held || !m.Skinned || m.SkinJoints is not { } map) return false;
+        var raw = new float[map.Used.Length * 6];
+        var any = new byte[map.Used.Length];
+        if (!Boxes(m, JointMapOf(m, null), raw, any)) return false;
+        int n = any.Length;
+        while (n > 0 && any[n - 1] == 0) n--;
+        if (n == 0) return true;
+        boxes = new Aabb[n];
+        for (int b = 0; b < n; b++)
+        {
+            if (any[b] == 0) { boxes[b].Size = new Vector3(-1, -1, -1); continue; }
+            var lo = new Vector3(raw[b * 6], raw[b * 6 + 1], raw[b * 6 + 2]);
+            var size = new Vector3(raw[b * 6 + 3], raw[b * 6 + 4], raw[b * 6 + 5]) - lo;
+            boxes[b] = new Aabb(lo, size.Max(new Vector3(1e-5f, 1e-5f, 1e-5f)));
+        }
         return true;
     }
 
