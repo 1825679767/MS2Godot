@@ -3553,6 +3553,7 @@ public partial class HudScene : Node, IUiStageHost
         CubePaletteBackspaceKey(e);
         if (CubePaletteEnterKey(e)) { if (IsInstanceValid(vp)) vp.SetInputAsHandled(); return; }   // ahead of the chat's Return (HudScene.CubePalette)
         if (StoreEnterKey(e)) { if (IsInstanceValid(vp)) vp.SetInputAsHandled(); return; }   // ahead of the chat's Return (HudScene.Storage)
+        if (TradeEnterKey(e)) { if (IsInstanceValid(vp)) vp.SetInputAsHandled(); return; }   // the same for the mesos typed into the trade window
         if (QuestSearchEnterKey(e)) { if (IsInstanceValid(vp)) vp.SetInputAsHandled(); return; }   // the same for the quest journal's search
         if (WorldMapEnterKey(e)) { if (IsInstanceValid(vp)) vp.SetInputAsHandled(); return; }   // and for the world map's
         // the talk's number keys pick a choice (NpcTalk.ChoiceKey) ahead of the quick slots, never while text is typed
@@ -7057,6 +7058,7 @@ public partial class HudScene : Node, IUiStageHost
         if (shopArt == null && shopArtStarted == null) PrepareShopArt();
         PrepareStoreArt();
         PrepareMailArt();
+        PrepareTradeArt();
         PrepareGroupWindowArt();
         PreparePartyWindowArt();
         World.NpcTalk.PrepareArt(assets);
