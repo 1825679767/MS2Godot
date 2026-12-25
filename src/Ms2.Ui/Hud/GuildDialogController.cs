@@ -149,6 +149,22 @@ public sealed class GuildDialogController : UiController, IMessageBoxListener
         ShowBox(box);
     }
 
+    /// <summary>Asks before something is paid for. The request names no price and the server takes the one of that moment, so a yes to
+    /// a price that changed while the question was open (somebody else raised the skill, a sale ended) asks again with the new one.
+    /// The original sends it.</summary>
+    void AskPrice(Func<MessageBoxData> question, Action pay)
+    {
+        if (question() is not { } box) return;
+        box.Callback = (n, _) =>
+        {
+            if (n != 0) return true;
+            if (question() is { } now && now.Msg != box.Msg) AskPrice(question, pay);
+            else pay();
+            return true;
+        };
+        AskInGuild(box);
+    }
+
     /// <summary>The character is in a guild now, and not in the one given.</summary>
     bool InOtherGuild(long guild) => Book.InGuild && Book.GuildId != guild;
 
@@ -2382,14 +2398,21 @@ public sealed class GuildDialogController : UiController, IMessageBoxListener
 
     string SkillName(Ms2.Formats.World.GuildSkillTable.Skill s) => EffectText((uint)s.AdditionalEffectId, (ushort)s.AdditionalEffectLevel, "name");
 
-    /// <summary>OnExtendCapacity of the global client (@0x140d66680 there), in the older guilds only: the question of common 0x3f0 with the
-    /// price and the places of the next step, or 0x3f1 when there is none.</summary>
+    /// <summary>OnExtendCapacity of the global client (@0x140d66680 there), in the older guilds only: the question with the price
+    /// and the places of the next step, or the refusal when there is none. The texts are by key: that client's ids (0x3f0, 0x3f1) are other
+    /// texts here.</summary>
     void ExtendCapacityBox()
     {
         if (!Book.OldLevels) return;
-        int next = OldGuildLevels.NextPlaces(Book.Capacity), price = OldGuildLevels.NextPlacesPrice(Book.Capacity);
-        if (next <= 0 || price <= 0 || !Book.CanExtendCapacity) ShowBox(MessageBoxQueue.Create(0, Common(0x3f1), null, ""));
-        else AskInGuild(MessageBoxQueue.Create(1, ClientFormat.Format(Common(0x3f0), price, next), this, "extendCapacity"));
+        if (Question() == null) ShowBox(MessageBoxQueue.Create(0, CommonByKey("s_guild_ui_extend_max"), null, ""));
+        else AskPrice(Question, () => Book.ExtendCapacity());
+
+        MessageBoxData Question()
+        {
+            int next = OldGuildLevels.NextPlaces(Book.Capacity), price = OldGuildLevels.NextPlacesPrice(Book.Capacity);
+            return next <= 0 || price <= 0 || !Book.CanExtendCapacity ? null
+                : MessageBoxQueue.Create(1, ClientFormat.Format(CommonByKey("s_guild_ui_extend_member"), price, next), null, "");
+        }
     }
 
     /// <summary>OnGuildSkillUse (uiguilddialog.cpp:1084): a type 0x1f box of s_guild_ui_skill_use_skill (the _event text for an event
@@ -2398,8 +2421,15 @@ public sealed class GuildDialogController : UiController, IMessageBoxListener
     /// (<see cref="NextBox"/>) closes the open box first.</summary>
     void GuildSkillUseBox(int id)
     {
+        if (GuildSkillUseQuestion(id) == null) return;
+        NextBox();
+        AskPrice(() => GuildSkillUseQuestion(id), () => Book.UseSkill(id));
+    }
+
+    MessageBoxData GuildSkillUseQuestion(int id)
+    {
         int level = Book.SkillLevel(id);
-        if (Book.SkillTable?.Get(id, level) is not { } s) return;
+        if (Book.SkillTable?.Get(id, level) is not { } s) return null;
         string cost = GroupText(Book.SkillCostWithEventDiscount(s.Id, s.Level));
         string msg = ClientFormat.Format(CommonByKey(Book.FromEventFund(s) ? "s_guild_ui_skill_use_skill_event" : "s_guild_ui_skill_use_skill"), cost, SkillName(s));
         var box = new MessageBoxData(0x1f) { Msg = ReplaceValueWords(msg) };
@@ -2407,56 +2437,57 @@ public sealed class GuildDialogController : UiController, IMessageBoxListener
         box.Append(id);
         box.SetCheckbox0(CommonByKey("s_guild_ui_skill_use_skill_term_agree"), false);
         box.SetAgreement(false);
-        box.Callback = (n, b) => { if (n == 0) Book.UseSkill(b.ArgInt(0, 0)); return true; };
-        NextBox();
-        AskInGuild(box);
+        return box;
     }
 
     /// <summary>OnGuildMemberSkillUse (:1115): a yes / no box (type 1) of s_guild_ui_skill_use_personal_skill with the discounted
     /// cost and the name, for a personal skill only; yes (FUN_141974bf0) is <see cref="GuildBook.UsePersonalSkill"/>.</summary>
-    void PersonalSkillUseBox(int id)
+    void PersonalSkillUseBox(int id) => AskPrice(() => PersonalSkillUseQuestion(id), () => Book.UsePersonalSkill(id));
+
+    MessageBoxData PersonalSkillUseQuestion(int id)
     {
         int level = Book.SkillLevel(id);
-        if (Book.SkillTable?.Get(id, level) is not { IsPersonal: true } s) return;
+        if (Book.SkillTable?.Get(id, level) is not { IsPersonal: true } s) return null;
         string msg = ClientFormat.Format(CommonByKey("s_guild_ui_skill_use_personal_skill"),
             GroupText(Book.PersonalSkillDiscountedCost(id, level)), SkillName(s));
         var box = MessageBoxQueue.Create(1, ReplaceValueWords(msg), null, "");
         box.Append(id);
-        box.Callback = (n, b) => { if (n == 0) Book.UsePersonalSkill(b.ArgInt(0, 0)); return true; };
-        AskInGuild(box);
+        return box;
     }
 
     /// <summary>OnGuildSkillUpgrade / OnGuildMemberSkillUpgrade (:1141): a yes / no box (type 1) of
     /// s_guild_ui_event_skill_upgrade_popup (s_guild_ui_skill_upgrade_popup) with the next level's upgrade cost, the name and the
     /// next level; both rows must exist. Yes (OnUpgradeSkillConfirm @0x141974c40) is <see cref="GuildBook.UpgradeSkill"/>.</summary>
-    void SkillUpgradeBox(int id)
+    void SkillUpgradeBox(int id) => AskPrice(() => SkillUpgradeQuestion(id), () => Book.UpgradeSkill(id));
+
+    MessageBoxData SkillUpgradeQuestion(int id)
     {
         int level = Book.SkillLevel(id);
-        if (Book.SkillTable?.Get(id, level) is not { } cur || Book.SkillTable.Get(id, level + 1) is not { } next) return;
+        if (Book.SkillTable?.Get(id, level) is not { } cur || Book.SkillTable.Get(id, level + 1) is not { } next) return null;
         string msg = ClientFormat.Format(CommonByKey(Book.FromEventFund(next) ? "s_guild_ui_event_skill_upgrade_popup" : "s_guild_ui_skill_upgrade_popup"),
             GroupText(next.UpgradeCost), SkillName(cur), level + 1);
         var box = MessageBoxQueue.Create(1, msg, null, "");
         box.Append(id);
-        box.Callback = (n, b) => { if (n == 0) Book.UpgradeSkill(b.ArgInt(0, 0)); return true; };
-        AskInGuild(box);
+        return box;
     }
 
     /// <summary>OnUpgradeNpc (uiguilddialog.cpp:1187-1206): the next level's npc row must exist; a yes / no box (FUN_140d73f20(text, 1))
     /// of s_guild_ui_house_npc_upgrade_popup with the row's cost (FUN_1409404f0), its name (string table 0x3f) and the next level, or at
     /// level 0 of s_guild_ui_house_npc_upgrade_popup_first with the name. Yes (OnUpgradeNpcConfirm @0x141974c90) is
     /// <see cref="GuildBook.UpgradeNpc"/> of the kind kept in the box.</summary>
-    void NpcUpgradeBox(int kind)
+    void NpcUpgradeBox(int kind) => AskPrice(() => NpcUpgradeQuestion(kind), () => Book.UpgradeNpc(kind));
+
+    MessageBoxData NpcUpgradeQuestion(int kind)
     {
         int level = Book.NpcLevel(kind);
-        if (Book.Npcs?.Get(kind, level + 1) is not { } npc) return;
+        if (Book.Npcs?.Get(kind, level + 1) is not { } npc) return null;
         string name = StringTableText(0x3f, npc.StringKey);
         string msg = level == 0
             ? ClientFormat.Format(CommonByKey("s_guild_ui_house_npc_upgrade_popup_first"), name)
             : ClientFormat.Format(CommonByKey("s_guild_ui_house_npc_upgrade_popup"), GroupText(npc.UpgradeCost), name, level + 1);
         var box = MessageBoxQueue.Create(1, msg, null, "");
         box.Append(kind);
-        box.Callback = (n, b) => { if (n == 0) Book.UpgradeNpc(b.ArgInt(0, 0)); return true; };
-        AskInGuild(box);
+        return box;
     }
 
     /// <summary>FUN_141974ed0 (@0x141974ed0, :3022) and OnSendMail's read: m_guildMail's m_title and m_content texts; null without
@@ -2539,7 +2570,6 @@ public sealed class GuildDialogController : UiController, IMessageBoxListener
                 else if (tag.StartsWith("leaveGuild", StringComparison.Ordinal)) Book.Leave();       // SendGuildMode7
                 else if (tag.StartsWith("expelMember", StringComparison.Ordinal)) { Book.Expel(expelTarget); expelTarget = ""; }      // SendGuildMode8(m_strDesc)
                 else if (tag.StartsWith("changeMaster", StringComparison.Ordinal)) { Book.ChangeMaster(masterTarget); masterTarget = ""; }   // SendGuildMode63(m_strName)
-                else if (tag.StartsWith("extendCapacity", StringComparison.Ordinal)) Book.ExtendCapacity();
                 else if (tag.StartsWith("sendMail", StringComparison.Ordinal)) SendMail();                 // OnSendMail
                 else if (tag.StartsWith("unregistPvP", StringComparison.Ordinal)) Book.SendPvp(2);       // SendOp::Pvp u8 2
             }

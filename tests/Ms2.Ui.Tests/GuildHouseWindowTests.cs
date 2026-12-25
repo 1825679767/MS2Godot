@@ -164,6 +164,21 @@ public class GuildHouseWindowTests
             }
     }
 
+    /// <summary>A theme's price is one of the house's level: a yes given after the house was raised changes nothing.</summary>
+    [Test, GameData]
+    public void AThemeAskedForAtAnotherLevelIsNotBought()
+    {
+        foreach (bool phone in Forms)
+        {
+            var b = new Bench(phone);
+            b.Level(2); b.Theme(2);
+            b.Buy();
+            Have(b.Book, 3, 1);
+            b.Say(0);
+            Assert.That(b.Sent, Is.Empty, "phone " + phone);
+        }
+    }
+
     [Test, GameData]
     public void OnlyTheMasterBuys()
     {

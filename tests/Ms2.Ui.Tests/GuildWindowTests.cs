@@ -3,6 +3,7 @@ using Ms2.Formats.Pack;
 using Ms2.Formats.World;
 using Ms2.Net.Packets;
 using Ms2.Net.Wire;
+using Ms2.Quest;
 using Ms2.Ui.Hud;
 using NUnit.Framework;
 
@@ -523,8 +524,62 @@ public class GuildWindowTests
         b.Answer(new GuildMessage(0x42) { Value = OldGuildLevels.MostPlaces });
         b.Boxes.Clear();
         b.Click(GuildSpot.Capacity);
-        Assert.That(b.Boxes.Single().Msg, Is.EqualTo("c3f1"));
+        Assert.That(b.Boxes.Single().Msg, Is.EqualTo("s_guild_ui_extend_max"));
         Assert.That(b.Sent, Is.Empty);
+    }
+
+    /// <summary>The question for more places is the global client's: the price first, then the places.</summary>
+    [Test, GameData("gms2")]
+    public void TheQuestionForMorePlacesNamesThePriceAndThePlaces()
+    {
+        var tables = GameTables.Shared(TestData.Packs(DataSets.Dir()), "en");
+        var b = new Box(Guild(true), features: OldGuilds, before: c => { c.CommonByKey = k => tables.Common(k) ?? ""; c.Common = tables.Common; });
+        b.Book.OldLevels = true;
+        b.Click(GuildSpot.Capacity);
+        string asked = b.Boxes.Single().Msg;
+        Assert.That(asked, Does.Contain(OldGuildLevels.NextPlacesPrice(50).ToString()).And.Contain(OldGuildLevels.NextPlaces(50).ToString()));
+        Assert.That(asked, Is.EqualTo(ClientFormat.Format(tables.Common("s_guild_ui_extend_member"), OldGuildLevels.NextPlacesPrice(50), OldGuildLevels.NextPlaces(50))));
+    }
+
+    /// <summary>What a question names a price for is paid at that price: when it changed meanwhile, yes asks again and pays nothing yet.</summary>
+    [Test, GameData]
+    public void AChangedPriceIsAskedAboutAgain()
+    {
+        var cases = new (string What, bool Old, GuildPage Page, GuildSpot Spot, Action<Box> Change)[]
+        {
+            ("use a skill", false, GuildPage.Skill, GuildSpot.UseSkill, static b => b.Book.GuildSkillSaleRate = () => 5000),
+            ("raise a skill", false, GuildPage.Skill, GuildSpot.UpgradeSkill, Raised),
+            ("use a skill of one's own", false, GuildPage.MemberSkill, GuildSpot.UseSkill, static b => b.Book.GuildPersonalSkillSaleRate = () => 5000),
+            ("raise a skill of one's own", false, GuildPage.MemberSkill, GuildSpot.UpgradeSkill, Raised),
+            ("raise a helper", false, GuildPage.House, GuildSpot.Npc, static b => { b.Book.Info.HouseLevel = 99; for (int kind = 0; kind < 20; kind++) b.Book.Info.Npcs.Add(new(kind, 1)); }),
+            ("more places", true, GuildPage.Info, GuildSpot.Capacity, static b => b.Book.Info.MaxMembers = 60),
+        };
+        foreach (var (what, old, page, spot, change) in cases)
+        {
+            var guild = old ? Guild(true) : RichGuild();
+            guild.OldLevels = old;
+            uint tick = 10_000;
+            guild.TickMs = () => tick;
+            var b = new Box(guild, features: old ? OldGuilds : null, before: c =>
+            {
+                c.EffectIcon = (_, _) => "x.png"; c.EffectText = (_, _, part) => part; c.FieldCapacity = _ => 50; c.Events = guild.Events;
+                c.CommonByKey = static k => k + " {0} {1} {2}";
+            });
+            if (b.W.Page != page) b.Tab(page);
+            if (page == GuildPage.House) b.W.PickInner(1);
+            First(b, spot);
+            string asked = b.Boxes.Single().Msg;
+            change(b);
+            b.Say(0);
+            Assert.That((b.Sent.Count, b.Boxes.Count), Is.EqualTo((0, 1)), what + ": asks again");
+            Assert.That(b.Boxes[0].Msg, Is.Not.EqualTo(asked), what);
+            b.Say(1);
+            Assert.That(b.Sent, Is.Empty, what + ": no");
+            First(b, spot);
+            b.Say(0);
+            Assert.That((b.Sent.Count, b.Boxes.Count), Is.EqualTo((1, 0)), what + ": the price is as asked");
+        }
+        static void Raised(Box b) { var s = b.Book.Info.Skills; for (int i = 0; i < s.Count; i++) s[i] = s[i] with { Level = 2 }; }
     }
 
     /// <summary>The order by raid points comes with the raids; whoever has the most is first, and those who are away stay behind.</summary>

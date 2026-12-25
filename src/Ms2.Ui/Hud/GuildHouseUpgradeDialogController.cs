@@ -214,7 +214,8 @@ public sealed class GuildHouseUpgradeDialogController : UiController
         {
             box = MessageBoxQueue.Create(1, ClientFormat.Format(CommonByKey("s_guild_ui_skill_use_change_theme"), GroupText(house.RethemeCost), name), null, "");
             box.Append(theme);
-            box.Callback = (n, b) => { if (n == 0) Book.ChangeHouseTheme(b.ArgInt(0, 0)); return true; };
+            // the theme's price is one of the house's level: a house raised since the question asks another one (the original pays that)
+            box.Callback = (n, b) => { if (n == 0 && Book.HouseLevel == houseLevel) Book.ChangeHouseTheme(b.ArgInt(0, 0)); return true; };
         }
         else
         {
