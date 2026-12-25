@@ -129,9 +129,9 @@ public class Gms2QuestTests
         Assert.That(bad, Is.Empty, "quest files without a creatable quest: " + string.Join(",", bad.Take(5)));
     }
 
-    /// <summary>LoadQuestFile (@0x14042c5b0): with every feature on, exactly the files with an environment of no locale or of the
-    /// client's own are quests. The other regions' files and the ones that write a content name as the locale are not; a file with
-    /// both kinds is one.</summary>
+    /// <summary>LoadQuestFile (@0x14042c5b0): exactly the files with an environment of no locale or of the client's own, whose
+    /// feature the data turns on, are quests. The other regions' files and the ones that write a content name as the locale are not;
+    /// a file with both kinds is one.</summary>
     [Test]
     [GameData("gms2")]
     public void AGms2QuestIsAFileWithAnEnvironmentForThisRegion()
@@ -143,9 +143,10 @@ public class Gms2QuestTests
         foreach (var n in packs.List("Xml").Where(n => n.StartsWith("quest/") && n.EndsWith(".xml")))
         {
             if (!int.TryParse(n[6..^4], out int id)) continue;
-            var locales = System.Xml.Linq.XDocument.Parse(System.Text.Encoding.UTF8.GetString(packs.Read("Xml", n))).Root.Elements("environment")
-                .Select(e => (string)e.Attribute("locale") ?? "").ToList();
-            bool ours = locales.Any(l => l is "" or "NA");
+            var environments = XDocument.Parse(Ms2.Formats.Text.PackXml.Text(packs.Read("Xml", n))).Root.Elements("environment")
+                .Select(e => (Locale: (string)e.Attribute("locale") ?? "", Feature: (string)e.Attribute("feature") ?? "")).ToList();
+            var locales = environments.Select(e => e.Locale).ToList();
+            bool ours = environments.Any(e => e.Locale is "" or "NA" && Ms2.Ui.FeatureElements.IsAvailable(packs, "", e.Feature));
             if (ours && locales.Any(l => l is not ("" or "NA"))) mixed++;
             if (locales.Any(l => l is not ("" or "NA" or "KR" or "CN" or "JP" or "TH" or "TW"))) named++;
             if (ours != (t.Quest(id) != null)) (ours ? missing : extra).Add(id);
