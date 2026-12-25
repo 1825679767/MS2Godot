@@ -24,7 +24,8 @@ public class ReservedWordsSharedTablesTests
     {
         using var packs = new PackSet(DataSets.Dir());
         GameTables.Shared(packs, "en");
-        var npcs = new NpcTable(packs, "en");   // the field's npc table: the npc names and titles
+        var npcs = new NpcTable(packs, "en");   // the field's npc table
+        Assert.That(npcs.Rows.First(), Is.Not.Null);   // the first npc a field loads reads the npc names, titles and function names
         var before = Names.ToDictionary(n => n, n => GameStrings.Reads(packs, n));
         var scripts = new NpcScriptTable(packs, new GameStrings(packs, "en"), e => FeatureElements.IsAvailable(packs, e));
         int texts = 0, words = 0;
