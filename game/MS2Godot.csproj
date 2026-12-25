@@ -21,6 +21,11 @@
   <PropertyGroup Condition="'$(Configuration)' != 'ExportRelease' Or '$(Ms2TestHooks)' == 'true'">
     <DefineConstants>$(DefineConstants);MS2_TESTHOOKS</DefineConstants>
   </PropertyGroup>
+  <!-- An exported game never reloads its assemblies, so it needs no code that saves and restores every field for that (the
+       editor's hot reload keeps it). For HudScene alone it was the largest method of the client, with a stack frame to match. -->
+  <PropertyGroup Condition="'$(Configuration)' == 'ExportRelease' Or '$(Configuration)' == 'ExportDebug'">
+    <GodotDisabledSourceGenerators>ScriptSerialization</GodotDisabledSourceGenerators>
+  </PropertyGroup>
   <!-- The release export has no test scenes' scripts either (the presets leave tests/ out of the pack). tools/perfgate/census.sh
        exports with Ms2TestHooks=true (an environment variable or -p:Ms2TestHooks=true) when it needs them. -->
   <ItemGroup Condition="'$(Configuration)' == 'ExportRelease' And '$(Ms2TestHooks)' != 'true'">
