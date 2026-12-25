@@ -1,5 +1,6 @@
 using System.Xml.Linq;
 using Ms2.Formats.Pack;
+using Ms2.Formats.Text;
 
 namespace Ms2.Ui;
 
@@ -33,6 +34,23 @@ public static class FeatureElements
         }
         return best;
     }
+
+    /// <summary><see cref="SelectEnvironment(PackSet, XElement)"/> of an element read from the file's bytes; default when none is available.</summary>
+    public static TableXml.Node SelectEnvironment(PackSet packs, TableXml.Node parent)
+    {
+        TableXml.Node best = default;
+        foreach (var e in parent.Elements("environment"))
+        {
+            if (!IsAvailable(packs, e)) continue;
+            best = !best.Exists ? e : Fold(packs, best, e, FeatureOf, LocaleOf);
+        }
+        return best;
+    }
+
+    /// <summary>IsElementAvailable of an element read from the file's bytes.</summary>
+    public static bool IsAvailable(PackSet packs, TableXml.Node e) => IsAvailable(packs, LocaleOf(e), FeatureOf(e));
+
+    static readonly Func<TableXml.Node, string> LocaleOf = e => e["locale"] ?? "", FeatureOf = e => e["feature"] ?? "";
 
     /// <summary>
     /// FUN_14028faa0 (commonutil.cpp:1748): the available <paramref name="child"/> elements, one per value of
