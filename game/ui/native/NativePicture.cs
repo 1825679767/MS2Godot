@@ -414,7 +414,8 @@ public sealed partial class NativePictures
 
     /// <summary>One child of the symbol's frame alone, made as large as <paramref name="size"/> through its own grid, from the
     /// picture's corner: what a window does that sets the child's width and height. The last sizes stay made.</summary>
-    public NativePicture Fitted(string symbol, string child, int frame, Vector2 size)
+    /// <param name="within">The child whose own child it is; it is then drawn where the symbol's first frame has that one.</param>
+    public NativePicture Fitted(string symbol, string child, int frame, Vector2 size, string within = null)
     {
         stretched.TryGetValue(symbol, out var last);
         NativePicture p = null;
@@ -422,7 +423,7 @@ public sealed partial class NativePictures
         if (p == null)
         {
             if (stretchedCount >= MaxStretched) { stretched.Clear(); stretchedCount = 0; last = null; }
-            p = Flatten(symbol, frame, Transform2D.Identity, 0, (n, _) => n == child, null, int.MinValue, int.MaxValue, size);
+            p = Flatten(symbol, frame, Transform2D.Identity, 0, (n, _) => n == child, within, int.MinValue, int.MaxValue, size);
             stretched[symbol] = new Stretched(child, frame, size.X, size.Y, p, last);
             stretchedCount++;
         }
@@ -609,7 +610,7 @@ public sealed partial class NativePictures
                 }
                 var cs = image == null ? childScope.Read(id) : null;
                 if (cs == null && image == null && (image = childScope.AtlasPiece(id)) == null) continue;
-                if (depth == 0 && Fit is { } fit && cs != null && NativeArt.Box(cs.Bounds) is var natural && natural.HasArea())
+                if (depth == (Within == null ? 0 : 1) && Fit is { } fit && cs != null && NativeArt.Box(cs.Bounds) is var natural && natural.HasArea())
                 {
                     var k = fit / natural.Size;
                     m = new Transform2D(new Vector2(k.X, 0), new Vector2(0, k.Y), -natural.Position * k);
