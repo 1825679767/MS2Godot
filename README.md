@@ -61,6 +61,9 @@ MS2Godot reads a client you own. It does not ship game data.
 |---|---|
 | KMS2 (Korean) | the [riyukuro/Maple2](https://github.com/riyukuro/Maple2) `kms2525` fork |
 | GMS2 (global) | upstream Maple2 |
+| CMS2 (Chinese) | the same servers as KMS2: the texts are Chinese, the server speaks the Korean protocol |
+
+No server with the Chinese version's own protocol is supported. More: [Chinese client files](https://github.com/riyukuro/MS2Godot/wiki/Chinese-Client-Files).
 
 The client picks the protocol from the version in the server's hello: 2525 is KMS2, 12 is GMS2. Any other version is
 refused. The client data and the server must match. Other Maple2-based servers that speak one of these protocols work
@@ -73,7 +76,7 @@ exactly the original client's packets. See [docs/server-extensions.md](docs/serv
 ## Download
 
 Test builds for Linux and Windows are on [Releases](https://github.com/riyukuro/MS2Godot/releases) as pre-releases
-named `client-<commit>`; the newest 5 are kept. They need your own KMS2 or GMS2 game install. The builds run on the
+named `client-<commit>`; the newest 5 are kept. They need your own KMS2, GMS2 or CMS2 game install. The builds run on the
 patched engine and on the Satori garbage collector ([docs/satori-gc.md](docs/satori-gc.md)). See
 [docs/client-builds.md](docs/client-builds.md).
 
@@ -175,7 +178,7 @@ On a touch device a stick and skill buttons show on the screen; they can be trie
 dotnet test MS2Godot.sln -c Release
 ```
 
-Tests that need game data skip without it. Point `MS2_DATA` at a `Data` folder (and `MS2_GMS2_DATA` at a GMS2 one) to run
+Tests that need game data skip without it. Point `MS2_DATA` at a `Data` folder (and `MS2_GMS2_DATA` at a GMS2 one, `MS2_CMS2_DATA` at a CMS2 one) to run
 them. CI (`.github/workflows/ci.yml`) builds on .NET 8 and 10 and runs the suites. More: [Testing](https://github.com/riyukuro/MS2Godot/wiki/Testing).
 
 ## Repo layout

@@ -33,7 +33,7 @@ public class TermTagTooltipTests
             var tip = new ItemTooltip(model, 0x200);
             tip.Fill(Item.Create(model.Tables.Items, id, 1));
             var t = Ms2.Net.MsTime.LocalTm(end);
-            Assert.That((string) tip.Data["itemUsePeriod"], Does.Contain($"{t.Month}/{t.Day}/{t.Year}"));
+            Assert.That((string) tip.Data["itemUsePeriod"], Does.Contain(DataSets.Name == "cms2" ? $"{t.Year}\u5e74{t.Month}\u6708{t.Day}\u65e5" : $"{t.Month}/{t.Day}/{t.Year}"));
         }
         finally { store.Clear(); }
     }

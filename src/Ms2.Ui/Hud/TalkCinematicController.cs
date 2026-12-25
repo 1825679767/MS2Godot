@@ -1435,7 +1435,7 @@ public sealed class TalkCinematicController : UiController
         // :692: the choice rewards with an item that suits the player's job group (FUN_140748050, ItemLimit::IsJobRecommended; the
         // global client, GMS2 @0x1408fc490, asks only for the rows of its job list),
         // then the guild coins (:697) as the coin item with its rank as the rarity (GetItemRank) and the coins as the count
-        var items = r.ChoiceRewards.Where((x, i) => x.ItemId != 0 && Model.Tables.Items.Get(x.ItemId) is { } d
+        var items = r.ChoiceRewards.Where((x, i) => x.ItemId != 0 && Model.Tables.Items.Reward(x.ItemId) is { } d
                                                     && (i < r.ForEveryone || d.IsJobRecommended(Model.Player.JobGroup))).ToList();
         if (r.GuildCoin != 0) items.Add((GuildCoinItem, Model.Tables.Items.Get(GuildCoinItem)?.Rank ?? 0, r.GuildCoin));
         for (int i = 0; i < items.Count; i++)      // FillRewardItems (:333)

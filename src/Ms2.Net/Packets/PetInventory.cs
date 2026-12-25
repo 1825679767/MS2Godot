@@ -15,7 +15,7 @@ public abstract record PetInventoryMessage {
     public sealed record Reset : PetInventoryMessage;
     /// <summary>Mode 4: u16 n item records, each added (AddItem) with its new mark cleared.</summary>
     public sealed record Load(IReadOnlyList<EquipItem> Items) : PetInventoryMessage;
-    /// <summary>Mode 0: one item record, added. Null when the id is unknown.</summary>
+    /// <summary>Mode 0: one item record, added.</summary>
     public sealed record Add(EquipItem Item) : PetInventoryMessage;
     /// <summary>Mode 1: i64 uid, taken out.</summary>
     public sealed record Remove(long Uid) : PetInventoryMessage;
@@ -37,16 +37,11 @@ public abstract record PetInventoryMessage {
             case 4: {
                 int n = (ushort) r.ReadShort();
                 var l = new List<EquipItem>(n);
-                for (int i = 0; i < n; i++) {
-                    var it = ItemReader.ReadInventory(r, profile, false);
-                    if (it == null) return new Load(l);
-                    l.Add(it);
-                }
+                for (int i = 0; i < n; i++) l.Add(ItemReader.ReadInventory(r, profile, false));
                 m = new Load(l); break;
             }
             case 0: {
-                var it = ItemReader.ReadInventory(r, profile, true);
-                m = new Add(it); if (it == null) return m; break;
+                m = new Add(ItemReader.ReadInventory(r, profile, true)); break;
             }
             case 1: m = new Remove(r.ReadLong()); break;
             case 2: m = new Update(r.ReadLong(), r.ReadInt()); break;

@@ -72,7 +72,7 @@ public class ExportedImagePlacementTests
         TestContext.Out.WriteLine($"{read} movies, {images} names of images, {nothing.Count} names of nothing");
         Assert.That(read, Is.GreaterThan(100));
         // the badge every list and tab uses, and images whose names have no file ending
-        Assert.That(lines, Has.Some.StartsWith("component_v1: icon_new.png 35x14 "));
+        Assert.That(lines, Has.Some.StartsWith(DataSets.Name == "cms2" ? "component_v1: icon_new" : "component_v1: icon_new.png 35x14 "));
         Assert.That(lines, Has.Some.StartsWith("uipetsystemdialog: export_common_peticon_rare 30x30 "));
         Assert.That(images, Is.GreaterThan(50));
         // the one name no movie of the data exports: the original adds nothing for it either

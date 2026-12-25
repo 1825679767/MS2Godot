@@ -486,8 +486,10 @@ public sealed partial class CharacterWindow : ICharacterWindow, IDrawnWindow
     /// <summary>
     /// The movie's stat page has this many lines a group and shows no stat beyond them, named or not (seen by filling it with other rows).
     /// </summary>
-    static readonly int[] StatLines = { 9, 24, 18 };
-    static bool HasLine(CharacterStat s) => s.Group < StatLines.Length && s.Index < StatLines[s.Group];
+    static readonly int[] StatLines = { 9, 24, 18 }, StatLinesCn = { 9, 25, 18 };
+    /// <summary>The movie of the Chinese files has one line more in the second group.</summary>
+    public Func<bool> ChineseStatPage = () => false;
+    bool HasLine(CharacterStat s) => (ChineseStatPage() ? StatLinesCn : StatLines) is var lines && s.Group < lines.Length && s.Index < lines[s.Group];
 
     void ICharacterWindow.SetStats(IReadOnlyList<CharacterStat> list)
     {

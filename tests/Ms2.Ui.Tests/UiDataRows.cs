@@ -19,6 +19,9 @@ static class UiDataRows
         return TablePath.Region(e => packs.Exists("Xml", e)) == "kr";
     }
 
+    /// <summary>True when the pack's region folder is "na" (the GMS2 data).</summary>
+    public static bool IsNa(PackSet packs) => TablePath.Region(e => packs.Exists("Xml", e)) == "na";
+
     /// <summary>The item's raw XML row (KMS &lt;item&gt;, GMS2 the file's selected environment); null when absent.</summary>
     public static XElement Item(PackSet packs, int id) => new ItemFiles(packs).Item(id);
 

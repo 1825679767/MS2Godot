@@ -78,8 +78,7 @@ public sealed class NpcBakes
         string build = BuildPart;
         try
         {
-            var pack = Path.Combine(packs.DataDir, "Resource", "Model", archive + ".m2d");
-            string config = UiCode.Stamps.Hash(pack) + "," + UiCode.Stamps.Hash(Path.ChangeExtension(pack, ".m2h"))
+            string config = string.Join(",", packs.FilesOf("Resource/Model/" + archive).Select(f => UiCode.Stamps.Hash(f)))
                             + $",bake{AnimBake.Version},tol{AnimBake.MidTolerance},track{BoneTrackCodec.Budget}/{BoneTrackCodec.AngleCap}"
                             // the nif.xml the readers follow (another file can read the same bytes as other values)
                             + ",nif" + (spec?.Source is { } nif ? UiCode.Stamps.Hash(nif) : "");

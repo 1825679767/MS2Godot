@@ -60,6 +60,10 @@ public partial class TalkCinematicTests
     /// <summary>The talk type of a choice test's button set: the pick talk (set 5) lists the job and the talk choice (flags 1, 2, 8).</summary>
     static void TalkFlags(TalkCinematicController x, int set) { if (set == 5) x.Flags = 1 | 2 | 8; }
 
+    /// <summary>The first word of a button: the English one, or the common string's own on the Chinese data.</summary>
+    static string Label(string english, string key) =>
+        DataSets.Name == "cms2" ? GameTables.Shared(Packs(), "en").Common(key).Split(new[] { "\\n", "\n", "|" }, StringSplitOptions.None)[0] : english;
+
     /// <summary>The TalkScript itself (TalkCinematic.script), which holds the choice list.</summary>
     static object Panel(UiHost h) => h.Get(h.Entity, "script");
 
@@ -93,8 +97,8 @@ public partial class TalkCinematicTests
         var end = h.Get(buttons, "m_end"); var next = h.Get(buttons, "m_next");
         Assert.That(Rt.ToBoolean(h.Get(end, "visible")) && Rt.ToBoolean(h.Get(next, "visible")), Is.True);
         TestContext.WriteLine($"buttons: [{Rt.ToString(h.Get(next, "label"))}] [{Rt.ToString(h.Get(end, "label"))}]");
-        Assert.That(Rt.ToString(h.Get(next, "label")), Does.StartWith("Next"));
-        Assert.That(Rt.ToString(h.Get(end, "label")), Does.StartWith("Close"));
+        Assert.That(Rt.ToString(h.Get(next, "label")), Does.StartWith(Label("Next", "s_quest_talk_progress")));
+        Assert.That(Rt.ToString(h.Get(end, "label")), Does.StartWith(Label("Close", "s_quest_talk_end")));
         // the illust: lNpc is the talk npc's, speaking (setNpcMovie keeps it in the clip's illust)
         var left = h.FindNamed("m_lNpc");
         Assert.That(Rt.ToString(h.Get(left, "illust")), Is.EqualTo("./Data/Resource/Image/Quest/illust/guard_normal.dds"));
@@ -366,7 +370,7 @@ public partial class TalkCinematicTests
         Assert.That(c.OnServerPage(new() { Script = "The last page." }, 3), Is.True);
         var buttons = h.Get(Script(h), "m_buttons");
         Assert.That(Rt.ToBoolean(h.Get(h.Get(buttons, "m_end"), "visible")), Is.False);
-        Assert.That(Rt.ToString(h.Get(h.Get(buttons, "m_next"), "label")), Does.StartWith("Close"));
+        Assert.That(Rt.ToString(h.Get(h.Get(buttons, "m_next"), "label")), Does.StartWith(Label("Close", "s_quest_talk_end")));
         c.Key(TalkCinematicController.TalkKey.Next);
         Assert.That(requests, Is.EqualTo(2));
     }
@@ -444,7 +448,7 @@ public partial class TalkCinematicTests
         c.SendNext += i => next = i;
         var buttons = h.Get(Script(h), "m_buttons");
         TestContext.WriteLine($"buttons: [{Rt.ToString(h.Get(h.Get(buttons, "m_next"), "label"))}] [{Rt.ToString(h.Get(h.Get(buttons, "m_end"), "label"))}]");
-        Assert.That(Rt.ToString(h.Get(h.Get(buttons, "m_next"), "label")), Does.StartWith("Accept"), "s_quest_talk_accept (0x5d3)");
+        Assert.That(Rt.ToString(h.Get(h.Get(buttons, "m_next"), "label")), Does.StartWith(Label("Accept", "s_quest_talk_accept")), "s_quest_talk_accept (0x5d3)");
         c.Key(TalkCinematicController.TalkKey.Next);
         Assert.That(accepted, Is.EqualTo(new[] { (Quest, Guard) }), "Quest mode 2 (quest, talk npc)");
         Assert.That(next, Is.EqualTo(0), "then NpcTalk mode 2 with 0");
@@ -762,7 +766,7 @@ public partial class TalkCinematicTests
         // $script:0831180104000004$ is in string/en/scriptquest_*.xml, the text of the capture's complete page
         var npcs = new Ms2.Formats.World.NpcScriptTable(Packs(), new Ms2.Formats.World.GameStrings(Packs(), "en"));
         Assert.That(npcs.Resolve(complete.Contents[0].Text, "Solo"),
-                    Does.StartWith("Solo, you completed your job advancement! Congratulations!"));
+                    DataSets.Name == "cms2" ? Does.Contain("Solo") : Does.StartWith("Solo, you completed your job advancement! Congratulations!"));
     }
 
     [Test]
@@ -798,6 +802,21 @@ public partial class TalkCinematicTests
         Assert.That(c.Model.ItemSlots.ContainsKey("TalkCinematic_2"), Is.False);
     }
 
+    /// <summary>A reward the files have no row for (two quests of the Chinese files) is on the page like any other.</summary>
+    [Test]
+    [GameData]
+    public void TheCompletePageShowsARewardWithoutData()
+    {
+        const int NoRow = 20109999;
+        var (h, c, p, rt) = Load(new() { Script = "Well done.", QuestId = Quest }, 7, x =>
+        {
+            x.QuestOf = q => q == Quest ? new("A New Path", 10, "_epic") : null;
+            x.QuestRewardOf = q => q == Quest ? new() { ChoiceRewards = { (NoRow, 1, 3) } } : null;
+        });
+        Assert.That(c.Model.ItemSlots.TryGetValue("TalkCinematic_0", out var slot), Is.True);
+        Assert.That((slot.Item.ItemId, slot.Item.Count), Is.EqualTo((NoRow, 3u)));
+    }
+
     [Test]
     [GameData]
     public void TheCompletePageShowsTheQuestRewardAndCompletes()
@@ -808,7 +827,7 @@ public partial class TalkCinematicTests
             x.QuestRewardOf = q => q == Quest ? NewPathReward() : null;
         });
         var buttons = h.Get(Script(h), "m_buttons");
-        Assert.That(Rt.ToString(h.Get(h.Get(buttons, "m_next"), "label")), Does.StartWith("Complete"), "s_quest_talk_complete (0x5d4)");
+        Assert.That(Rt.ToString(h.Get(h.Get(buttons, "m_next"), "label")), Does.StartWith(Label("Complete", "s_quest_talk_complete")), "s_quest_talk_complete (0x5d4)");
         Assert.That(c.Model.ItemSlots.ContainsKey("TalkCinematic_0"), Is.True, "FillRewardItems: slot <type name>_0 for the first item");
         Assert.That(c.Model.ItemSlots["TalkCinematic_0"].Item.Count, Is.EqualTo(10u));
         var item1 = h.FindNamed("m_rewardItem1");
@@ -908,7 +927,9 @@ public partial class TalkCinematicTests
         Assert.That(d1, Is.Not.Null, "the talk choice follows it");
         string t0 = Rt.ToString(h.Get(d0, "label")), t1 = Rt.ToString(h.Get(d1, "label"));
         TestContext.WriteLine($"choices: [{t0}] [{t1}]");
-        Assert.That(t0, Is.Not.Empty.And.Not.EqualTo(t1), "the npc's action name or common 0x62d, not the talk text");
+        Assert.That(t0, Is.Not.Empty);
+        // both texts are the same word in the Chinese string table
+        if (DataSets.Name != "cms2") Assert.That(t0, Is.Not.EqualTo(t1), "the npc's action name or common 0x62d, not the talk text");
         int picked = -1;
         c.SendNext += i => picked = i;
         c.Key(TalkCinematicController.TalkKey.Next);

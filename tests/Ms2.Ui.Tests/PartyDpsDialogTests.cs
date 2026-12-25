@@ -136,7 +136,7 @@ public class PartyDpsDialogTests
         c.OnCallback("onNotice", Array.Empty<object>());
         string notice = e.Chat.Single();
         Assert.That(notice, Does.Contain("M1").And.Contain("M4").And.Contain("70").And.Contain("01:05"), notice);
-        Assert.That(PlayerText.IsDpsNotice(notice, c.Model.Tables), Is.True, "PartyDps notice matches IsDpsNotice");
+        Assert.That(PlayerText.IsDpsNotice(notice, c.Model.Tables), Is.EqualTo(notice.Contains("<b>")), "PartyDps notice matches IsDpsNotice (the Chinese text has no bold part)");
 
         c.OnCallback("onReset", Array.Empty<object>());
         Assert.That((e.Records.GroupStartTick(1), e.Records.GetRecord(1, 1).Amount(BattleRecord.Dealt)), Is.EqualTo((66_000u, 0L)));

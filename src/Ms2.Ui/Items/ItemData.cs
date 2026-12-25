@@ -269,6 +269,24 @@ public sealed class ItemData
         MusicFileName = ms["fileName"] ?? "";
     }
 
+    /// <summary>Ours: the server named this item and the player's files have no row for it (<see cref="ItemDataTable.NoteFromServer"/>);
+    /// only the id is real.</summary>
+    public bool StandIn { get; private init; }
+
+    /// <summary>The slotMax cap: a stand-in's amount is shown as the server sent it.</summary>
+    public const uint StandInSlotMax = 99999;
+
+    /// <summary>The icon of a stand-in without an icon file of its own: the plain white hexagon all sets of files hold.</summary>
+    public const string StandInIcon = "default_market";
+
+    /// <summary>What the windows show for an item without data: its icon file when the pack holds one, else a neutral one; every other
+    /// field is empty, and the server alone says no to a sale. A gem's id tells its type (<see cref="Ms2.Net.Packets.ItemReader.UnlistedExtra"/>).</summary>
+    internal static ItemData StandInFor(int id, bool hasIcon) => new()
+    {
+        Id = id, StandIn = true, SlotMax = StandInSlotMax, ShopSell = true, SlotIcon = hasIcon ? "" : StandInIcon,
+        Type = Ms2.Net.Packets.ItemReader.UnlistedExtra(id) == Ms2.Net.Packets.ItemExtra.Gem ? 7 : 0,
+    };
+
     public static ItemData Load(int id, TableXml.Node env, bool globalTransferType = false)
     {
         var d = new ItemData { Id = id };
@@ -1008,7 +1026,30 @@ public sealed class ItemDataTable
     /// one without a model preset (not worn); else CItem::FUN_14052a170 (item.cpp:1629) without a variant: 1 for a skin
     /// item, else 0 (property flag08's layer 3 is never loaded).
     /// </summary>
-    public int? WornLayer(int itemId) => Get(itemId) is { ItemPreset: not 0 } d ? (d.HasSkinType ? 1 : 0) : null;
+    public int? WornLayer(int itemId) => Get(itemId) is { } d && (d.ItemPreset != 0 || d.StandIn) ? (d.HasSkinType ? 1 : 0) : null;
+
+    readonly System.Collections.Concurrent.ConcurrentDictionary<int, ItemData> standIns = new();
+
+    /// <summary>
+    /// Ours: the server named an item these files have no row for. From here on <see cref="Get"/> answers it with a stand-in, so every
+    /// window shows the item (its number as the name, a neutral icon) where the client skips it. An id no packet named stays null,
+    /// so what the tables alone list is as before.
+    /// </summary>
+    public void NoteFromServer(int id)
+    {
+        if (packs == null || id <= 0 || standIns.ContainsKey(id) || Get(id) != null) return;
+        standIns.TryAdd(id, ItemData.StandInFor(id, packs.Exists("Resource/Image", $"item/icon/{id}.png")));
+    }
+
+    /// <summary>The data of a quest's reward item: the quest gives it, so an id without a row is shown as one the server named.</summary>
+    public ItemData Reward(int id)
+    {
+        NoteFromServer(id);
+        return Get(id);
+    }
+
+    /// <summary>Whether the files have a row for the item (a stand-in is none).</summary>
+    public bool Listed(int id) => Get(id) is { StandIn: false };
 
     readonly PackSet packs;
     volatile bool hasItemdata;
@@ -1042,7 +1083,8 @@ public sealed class ItemDataTable
         return rows;
     }
 
-    /// <summary>FUN_14053f870: the item's data, null when unknown.</summary>
+    /// <summary>FUN_14053f870: the item's data, null when unknown; a stand-in for an unknown one the server named
+    /// (<see cref="NoteFromServer"/>).</summary>
     public ItemData Get(int id)
     {
         if (packs == null || id <= 0) return null;
@@ -1052,7 +1094,7 @@ public sealed class ItemDataTable
         if (rows.Get(id) is { } d) return d;
         // a KMS miss: itemdata/ exists, so no per-item entries. The file's own presence was asked when it was read above and
         // folded into hasItemdata, so it is not asked again on each miss (a new entry name and pack lookup per call).
-        return hasItemdata ? null : PerItem(id);
+        return (hasItemdata ? null : PerItem(id)) ?? (standIns.TryGetValue(id, out var shown) ? shown : null);
     }
 
     /// <summary>LoadItemDataFile: the rows of itemdata/&lt;file&gt;.xml, empty when the pack has no such file.</summary>

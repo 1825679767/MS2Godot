@@ -31,7 +31,7 @@ public sealed class GuideStrings
     {
         var s = new GuideStrings();
         if (packs == null) return s;
-        var path = new[] { $"String/{language}/stringGuide.xml", "String/stringGuide.xml" }.FirstOrDefault(p => packs.Exists("Xml", p));
+        var path = new[] { $"String/{GameStrings.Folder(packs, language)}/stringGuide.xml", "String/stringGuide.xml" }.FirstOrDefault(p => packs.Exists("Xml", p));
         if (path == null) return s;
         TableXml.Node root;
         try { root = TableXml.Read(packs, "Xml", path).Root; }

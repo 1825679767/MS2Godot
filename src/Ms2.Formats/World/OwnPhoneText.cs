@@ -2,7 +2,8 @@ namespace Ms2.Formats.World;
 
 /// <summary>
 /// Our own texts of the phone pages of the npc shop, the black market, the trade, the party search and the guild, of the menu after a held finger and of the windows used with a gamepad, in the languages beside English
-/// (<see cref="GameStrings.OwnFlashText"/>) and Korean (<see cref="OwnKoreanText"/>), by string folder. A language's table takes them
+/// (<see cref="GameStrings.OwnFlashText"/>) and Korean (<see cref="OwnKoreanText"/>), by string folder; Chinese has every text of ours
+/// (<see cref="OwnChineseText"/>). A language's table takes them
 /// where neither its data nor a translation file has the key.
 /// </summary>
 public static class OwnPhoneText
@@ -90,8 +91,8 @@ public static class OwnPhoneText
             "Retira primero tu anuncio para cambiarlo.",
             "Elige algo de la lista.", "Aquí todavía no hay nada.", "Tu rango en el gremio no lo permite.", "Mi nota",
             "Un momento, la última petición aún no tiene respuesta.", "Esta es la primera página.", "Esta es la última página."),
-        ["cn"] = Rows(
-            "梅瑞特", "更多", "请选择道具", "此道具", "已装备",
+        ["cn"] = Rows(OwnChineseText.Rows,
+            "蘑菇币", "更多", "请选择道具", "此道具", "已装备",
             "仅限已装备的道具", "预览", "发送到聊天", "指南", "主要操作",
             "其他操作", "现在无法进行。", "请稍候。", "价格已变更，请重新确认。",
             "价格", "合计", "获得", "持有", "确定",
@@ -123,6 +124,13 @@ public static class OwnPhoneText
             "リストから選んでください。", "まだ何もありません。", "ギルドでの階級ではできません。", "自分のメモ",
             "少々お待ちください。前の操作の返事がまだ届いていません。", "最初のページです。", "最後のページです。"),
     };
+
+    static Dictionary<string, string> Rows(IReadOnlyDictionary<string, string> more, params string[] words)
+    {
+        var rows = Rows(words);
+        foreach (var (key, text) in more) rows.Add(key, text);
+        return rows;
+    }
 
     static Dictionary<string, string> Rows(params string[] words)
     {

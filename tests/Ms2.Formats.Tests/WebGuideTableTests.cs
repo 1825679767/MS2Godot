@@ -49,6 +49,7 @@ public class WebGuideTableTests
             Assert.That(t.Find("ItemLulluBoxDialog"), Is.Not.Null);
             Assert.That(t.Find("ShopDialog"), Is.Not.Null);
         }
+        else if (DataSets.Name == "cms2") Assert.That(t.Count, Is.EqualTo(16));
         else Assert.That(t.Count, Is.EqualTo(0), "the KMS data has no web guide page");
     }
 }

@@ -191,7 +191,7 @@ public partial class HudScene : Node, IUiStageHost
         PreparePartyArt();
         PrepareQuestGuideArt();
 
-        xblock = World.FieldContents.PendingXBlock ?? ArgField() ?? Field.StartField;   // as Field picks it; the field scene consumes the move
+        xblock = World.FieldContents.PendingXBlock ?? ArgField() ?? Field.StartFieldOf(assets.Packs);   // as Field picks it; the field scene consumes the move
         xblockFieldId = XblockFieldId();
         worldMapTrail.Entered(xblockFieldId, null);
         ApplyPlayerScale();          // before the field's load builds its loading screen
@@ -6470,6 +6470,7 @@ public partial class HudScene : Node, IUiStageHost
             ItemTab = id => live?.Inventory?.TabOfItem(id) ?? -1,
             InventoryTabName = InventoryTabName,
             Categories = UgcItemCategories,
+            RegionCn = GameOptions.RegionCn,
             EditItem = editItem,
             SendItemUpload = Ugc().SendItemUpload,   // CUgcManager::SendItemUpload (@0x141881b90, ugcmanager_4.cpp:1110)
             AddGuideTrigger = t => Ms2.Ui.Guide.GuideManager.Current?.AddTrigger(t, 0, 0),

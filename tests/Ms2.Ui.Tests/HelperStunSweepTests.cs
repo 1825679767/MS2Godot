@@ -18,6 +18,7 @@ public class HelperStunSweepTests
 {
     [GameData]
     [DataCase("MS2_DATA", 358, 270, "1 258, 2 19, 3 28, 4 6, 5 2, 6 9, 7 12, 8 2, 99 22")]
+    [DataCase("MS2_CMS2_DATA", 361, 273, "1 258, 2 21, 3 28, 4 6, 5 2, 6 9, 7 13, 8 2, 99 22")]
     [DataCase("MS2_GMS2_DATA", 355, 268, "1 255, 2 19, 3 28, 4 6, 5 2, 6 9, 7 12, 8 2, 99 22")]
     public void EveryStunLevelShutsTheMountsAndTheGuidesKeys(string variable, int levels, int effects, string byValue)
     {

@@ -195,7 +195,8 @@ public class CutSceneMovieUsmPaneTests
         var files = packs.List("Xml").Where(n => n.StartsWith("string/", StringComparison.OrdinalIgnoreCase) && n.EndsWith("/usmsubtitletext.xml", StringComparison.OrdinalIgnoreCase)).ToList();
         // the cue keys of the movies: the kr folder's list (the client's folder), else the en one; another folder's list names its own
         // movie variants (KiliansTruth_cn_caption*), which no movie of this data cues
-        var cueFile = files.FirstOrDefault(f => f.StartsWith("string/kr/", StringComparison.OrdinalIgnoreCase)) ?? files.FirstOrDefault(f => f.StartsWith("string/en/", StringComparison.OrdinalIgnoreCase));
+        var cueFile = files.FirstOrDefault(f => f.StartsWith("string/kr/", StringComparison.OrdinalIgnoreCase)) ?? files.FirstOrDefault(f => f.StartsWith("string/en/", StringComparison.OrdinalIgnoreCase))
+            ?? files.FirstOrDefault(f => f.StartsWith("string/cn/", StringComparison.OrdinalIgnoreCase));
         Assert.That(cueFile, Is.Not.Null, "a usmSubtitleText.xml in the kr or en string folder");
         var cues = new SortedSet<string>(Ms2.Formats.World.GameStrings.FlashKeys(packs.Read("Xml", cueFile), locale, "name").Keys.Where(k => k.Length > 0), StringComparer.Ordinal);
         var languages = files.Select(f => f.Split('/')[1].ToLowerInvariant()).Distinct().OrderBy(l => l, StringComparer.Ordinal).ToList();

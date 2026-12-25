@@ -13,20 +13,21 @@ namespace Ms2.Formats.Tests;
 /// </summary>
 public class TableFormTests
 {
-    // ---- layouts: Ms2.Swf but the AS3 translator, decompiler and font writer (it names no other library of ours), keyed by
+    // ---- layouts: Ms2.Swf but the AS3 translator, decompiler, font writer and font table (it names no other library of ours), keyed by
     // Ms2.Swf.LayoutCodec.Version ----
     const int LayoutRecordedVersion = 4;
     const string LayoutRecordedHash = "3bc79290d0d2fae2";
     const string LayoutCacheFile = "game/scripts/LayoutCache.cs";
     const string SwfFolder = "src/Ms2.Swf";
 
-    /// <summary>The files of Ms2.Swf no layout byte comes from: the AS3 to C# translator, the decompiler and the font writer
-    /// (the UI generator's and the font import's code). <see cref="LayoutSkipsOnlyCodeTheLayoutsDoNotReach"/> holds that the
+    /// <summary>The files of Ms2.Swf no layout byte comes from: the AS3 to C# translator, the decompiler, the font writer and the
+    /// client's font table (the UI generator's and the font import's code). <see cref="LayoutSkipsOnlyCodeTheLayoutsDoNotReach"/> holds that the
     /// hashed files never name their types; every other file of the library, a new one included, is hashed.</summary>
     static readonly string[] LayoutSkipped =
     {
         "src/Ms2.Swf/Abc/Decompiler.cs",
         "src/Ms2.Swf/Abc/Translator.cs",
+        "src/Ms2.Swf/FontConfig.cs",
         "src/Ms2.Swf/TtfWriter.cs",
     };
 

@@ -103,12 +103,19 @@ public class RcPetResponseTests {
         Assert.That(m.Value, Is.EqualTo(8));
     }
 
+    /// <summary>Reads a pet whose item body has no pet block (<see cref="ItemReader.WriteEmptyBody"/>): without item data its id would say it has one.</summary>
+    static PetResponse WithoutPetBlock(Func<PetResponse> read) {
+        var old = ItemReader.ExtraOf;
+        ItemReader.ExtraOf = _ => ItemExtra.None;
+        try { return read(); } finally { ItemReader.ExtraOf = old; }
+    }
+
     [Test] public void SummonedItemReadsHeadAndBody() {
-        var m = PetResponse.Read(R(w => {
+        var m = WithoutPetBlock(() => PetResponse.Read(R(w => {
             w.WriteByte(0); w.WriteInt(7); w.WriteInt(8); w.WriteBool(true);
             w.WriteInt(61000001); w.WriteLong(0x77L); w.WriteInt(4);
             ItemReader.WriteEmptyBody(w, 1);
-        }), ProtocolProfile.Kms2525);
+        }), ProtocolProfile.Kms2525));
         Assert.That(m.Item.ItemId, Is.EqualTo(61000001));
         Assert.That(m.Item.Uid, Is.EqualTo(0x77L));
         Assert.That(m.Item.Item, Is.Not.Null);
@@ -117,10 +124,10 @@ public class RcPetResponseTests {
     /// <summary>OnPetItemDataUpdate (petmanager.cpp:954-975): the byte is the item's new rarity (item.cpp:273), then its body.</summary>
     [Test] public void ItemDataUpdateGivesTheFoundItemItsNewRarityAndBody() {
         var held = new EquipItem { Id = 61000001, Uid = 5, Rarity = 3, Amount = 1 };
-        var m = PetResponse.Read(R(w => {
+        var m = WithoutPetBlock(() => PetResponse.Read(R(w => {
             w.WriteByte(0x11); w.WriteInt(7); w.WriteLong(5); w.WriteByte(4);
             ItemReader.WriteEmptyBody(w, 2);
-        }), ProtocolProfile.Kms2525, uid => uid == 5 ? held : null);
+        }), ProtocolProfile.Kms2525, uid => uid == 5 ? held : null));
         Assert.That(m.Item.Item, Is.SameAs(held));
         Assert.That((held.Rarity, held.Amount, m.Item.Rarity), Is.EqualTo((4, 2, 4)));
     }
@@ -132,7 +139,7 @@ public class RcPetResponseTests {
         var body = R(w => { w.WriteByte(0x11); w.WriteInt(7); w.WriteLong(5); w.WriteByte(4); ItemReader.WriteEmptyBody(w, 2); }).Buffer;
         var held = new EquipItem { Id = 61000001, Uid = 5, Rarity = 3, Amount = 1 };
         System.Array.Resize(ref body, body.Length + extra);
-        Assert.Catch(() => PetResponse.Read(new ByteReader(body), ProtocolProfile.Kms2525, uid => uid == 5 ? held : null));
+        Assert.Catch(() => WithoutPetBlock(() => PetResponse.Read(new ByteReader(body), ProtocolProfile.Kms2525, uid => uid == 5 ? held : null)));
         Assert.That((held.Rarity, held.Amount), Is.EqualTo((3, 1)));
     }
 

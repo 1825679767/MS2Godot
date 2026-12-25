@@ -225,8 +225,8 @@ public sealed record ChatMessage(long AccountId, long CharacterId, string Name, 
 /// Inbound 0x1E, the items chat lines link (UIMessengerBrowser::vfunc_85 @0x141a22cd0, uimessenger.cpp:2963, the handler
 /// of RecvOp 0x1e its ctor registers at :2699): u32 count, then per item i64 uid, i32 item id, i32 rarity and the body
 /// CItem::ReadFromStream reads into the item FUN_140523c40 made. For an id the item data does not know the client makes no
-/// item and reads no body, and its next loop reads the body's bytes as the next record; this reader stops there instead
-/// (<see cref="ItemReader.Known"/>).
+/// item and reads no body, and its next loop reads the body's bytes as the next record; this reader reads the item
+/// and goes on (<see cref="ItemReader.Known"/>).
 /// </summary>
 public sealed record ChatItemLinks(IReadOnlyList<EquipItem> Items) {
     public static ChatItemLinks Read(ByteReader r) => Read(r, ProtocolProfile.Kms2525);
@@ -238,7 +238,6 @@ public sealed record ChatItemLinks(IReadOnlyList<EquipItem> Items) {
         for (uint i = 0; i < count; i++) {
             long uid = r.ReadLong();
             int id = r.ReadInt(), rarity = r.ReadInt();
-            if (ItemReader.Known != null && !ItemReader.Known(id)) break;
             var it = ItemReader.ReadItem(r, id, rarity, profile);
             it.Uid = uid;                                   // SetItemUid before ReadFromStream
             items.Add(it);

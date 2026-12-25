@@ -44,7 +44,8 @@ For each key the client takes the first of:
 1. the folder's own string tables (`korflash.xml`, `usmsubtitletext.xml`, `stringmovie.xml`) from the data;
 2. this folder's `ms2godot.xml`; for `kr`, when its tables are in Korean, then our own Korean texts of the phone windows and the gamepad
    (`src/Ms2.Formats/World/OwnKoreanText.cs`); for the other languages our own texts of the npc shop's phone page and of the
-   menu after a held finger and of the gamepad (`src/Ms2.Formats/World/OwnPhoneText.cs`);
+   menu after a held finger and of the gamepad (`src/Ms2.Formats/World/OwnPhoneText.cs`), and for `cn` all our own texts
+   (`src/Ms2.Formats/World/OwnChineseText.cs`). These are machine written: corrections are welcome;
 3. the `kr` folder's tables (rows in Korean are skipped outside the `kr` folder), or for `kr` the `en` folder's;
 4. the built-in English text below.
 
@@ -64,6 +65,21 @@ these keys (the KMS data has the Limit Break rows, for example) keeps its own te
 | `$s_unlimited_enchant_dialog_enchant` | Limit Break dialog button |
 | `$s_unlimited_enchant_dialog_retry` | Limit Break dialog retry button |
 | `$s_ms2godot_language_next_scene` | Notice after a language change in the field: the new language applies from the next visit to character select |
+| `$s_ms2godot_setup_checking` | Start screen, status line: the UI code of this install is checked |
+| `$s_ms2godot_setup_ui` | Start screen, status line: first launch with these files, before the first step is known |
+| `$s_ms2godot_setup_movies` | Start screen, status line: the UI movies are read |
+| `$s_ms2godot_setup_translating` | Start screen, status line: their code is translated |
+| `$s_ms2godot_setup_compiling` | Start screen, status line: that code is compiled |
+| `$s_ms2godot_setup_machine` | Start screen, status line: it is compiled for this processor |
+| `$s_ms2godot_setup_layouts` | Start screen, status line: the UI layouts are read |
+| `$s_ms2godot_setup_images` | Start screen, status line: the UI images are read |
+| `$s_ms2godot_setup_npcs` | Start screen, status line: the npc animations are prepared |
+| `$s_ms2godot_setup_players` | Start screen, status line: the character animations are prepared |
+| `$s_ms2godot_setup_lamps` | Start screen, status line: the street lamps' lights are read |
+| `$s_ms2godot_setup_done` | Start screen, status line: the UI code is ready |
+| `$s_ms2godot_setup_graphics` | Cover over the first field after an install, first line: the graphics are prepared (the seconds so far follow it) |
+| `$s_ms2godot_setup_field` | The same cover, second line: the field loads |
+| `$s_ms2godot_setup_frames` | The same cover, second line after that: `{0}` = the frames drawn while the graphics compile |
 | `$s_ms2godot_language_preparing` | Line at the top of the window while the texts of a language chosen at login or character select are prepared |
 | `$s_ms2godot_options_next_map` | Notice on OK / Apply in the options when a changed setting takes effect on the next map |
 | `$s_ms2godot_pad_ok` | Windows used with a gamepad: "OK", confirm on a button or tab |
@@ -331,6 +347,8 @@ these keys (the KMS data has the Limit Break rows, for example) keeps its own te
 | `$s_ms2godot_server_signal` | Column head: how well a server can be reached |
 | `$s_ms2godot_server_korean` | A server of the Korean version |
 | `$s_ms2godot_server_global` | A server of the global version |
+| `$s_ms2godot_server_chinese` | Name of the Chinese game files; no server runs that version here |
+| `$s_ms2godot_server_files_chinese` | Under the list, while Chinese game files are used: which servers they work with |
 | `$s_ms2godot_server_checking` | State of a server that has not answered yet |
 | `$s_ms2godot_server_up` | State of a server that answers |
 | `$s_ms2godot_server_down` | State of a server that does not answer |
@@ -358,14 +376,16 @@ these keys (the KMS data has the Limit Break rows, for example) keeps its own te
 | `$s_ms2godot_server_files_own` | In the list while streaming, instead of the folder: the server has its own game files |
 | `$s_ms2godot_server_files_hint` | In the dialog after a folder was chosen |
 | `$s_ms2godot_server_files_checking` | Under the list and in the dialog, while a folder is read |
-| `$s_ms2godot_server_files_of` | Under the list, {0} is one of the next five texts: why the folder of a server cannot be used |
+| `$s_ms2godot_server_files_of` | Under the list, {0} is one of the next six texts: why the folder of a server cannot be used |
 | `$s_ms2godot_server_files_none` | Why a folder of game files cannot be used; the setup screen says it too |
 | `$s_ms2godot_server_files_gone` | The same |
 | `$s_ms2godot_server_files_no_xml` | The same |
 | `$s_ms2godot_server_files_no_model` | The same |
 | `$s_ms2godot_server_files_unread` | The same |
+| `$s_ms2godot_server_files_part` | The same: an archive that is split into parts lacks one |
 | `$s_ms2godot_server_ask_global` | Question before connecting with game files of the other version, {0} is the server's name |
 | `$s_ms2godot_server_ask_korean` | The same |
+| `$s_ms2godot_server_ask_chinese` | The same: Chinese files on a global server |
 | `$s_ms2godot_server_restarting` | Under the list, while the game starts itself again, {0} is the server's name |
 | `$s_ms2godot_server_ask_close` | Question where the game cannot start itself again, {0} is the server's name |
 | `$s_ms2godot_server_close` | The button of that question that ends the program |

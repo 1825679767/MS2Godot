@@ -67,14 +67,14 @@ public class TradePacketTests {
         Assert.That((TradeMessage.Read(r), r.Available), Is.EqualTo((new TradeMessage(13), 0)));
     }
 
-    [Test]
-    public void AnUnknownItemIdLeavesTheBodyUnread() {
+    [Test, NonParallelizable]
+    public void AnItemWithoutDataIsPutOnTheTable() {
         var keep = ItemReader.Known;
         try {
             ItemReader.Known = _ => false;
-            var r = R(w => { w.WriteByte(8); w.WriteByte(1); w.WriteInt(1); w.WriteLong(11); w.WriteInt(1); w.WriteInt(4); w.WriteInt(2); w.WriteInt(3); });
+            var r = R(w => Item8(w, 1, true));
             var m = TradeMessage.Read(r);
-            Assert.That((m.Flag, m.Id, m.TradeSlot, m.Item, r.Available), Is.EqualTo(((byte)1, 11L, 3, (EquipItem)null, 0)));
+            Assert.That((m.Flag, m.Id, m.TradeSlot, m.Item?.Id, m.Item?.Amount, r.Available), Is.EqualTo(((byte)1, 11L, 3, (int?)1, (int?)2, 0)));
         } finally { ItemReader.Known = keep; }
     }
     static void Item8(ByteWriter w, int id, bool body) {
@@ -103,13 +103,6 @@ public class TradePacketTests {
             Action<ByteWriter> write = c == 8 ? w => Item8(w, 20000001, true) : w => { w.WriteByte(c); body(w); };
             Assert.That(() => TradeMessage.Read(R(w => { write(w); w.WriteByte(0); })), Throws.TypeOf<PacketLayoutException>(), $"code {c}");
         }
-        var keep = ItemReader.Known;
-        try {
-            ItemReader.Known = _ => false;
-            var r = R(w => Item8(w, 1, true));
-            Assert.That(TradeMessage.Read(r).Item, Is.Null);
-            Assert.That(r.Available, Is.GreaterThan(0), "an unknown item's body stays unread, with no end check");
-        } finally { ItemReader.Known = keep; }
         Assert.That(TradeMessage.Read(R(w => { w.WriteByte(0x30); w.WriteByte(0); })).Code, Is.EqualTo((byte)0x30), "another code is not read on");
     }
 

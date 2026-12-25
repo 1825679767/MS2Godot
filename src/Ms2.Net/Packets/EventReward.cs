@@ -129,11 +129,11 @@ public sealed record EventRewardGrant(byte Mode, IReadOnlyList<(int ItemId, int 
             case 0: case 1: case 9: case 12: case 13: case 0x17:
             {
                 int count = r.ReadInt();
-                for (int i = 0; i < count && i < 4096; i++) items.Add((r.ReadInt(), (ushort)r.ReadShort()));
+                for (int i = 0; i < count && i < 4096; i++) items.Add((ItemReader.Name(r.ReadInt()), (ushort)r.ReadShort()));
                 break;
             }
             case 3: case 4:
-                items.Add((r.ReadInt(), (ushort)r.ReadShort()));
+                items.Add((ItemReader.Name(r.ReadInt()), (ushort)r.ReadShort()));
                 break;
             case 7: case 8:                      // the gallery's card opened / card quest reward claimed: the card's index
                 index = r.ReadByte();

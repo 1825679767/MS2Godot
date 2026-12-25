@@ -115,7 +115,9 @@ public partial class EffectDarkDecalCheck : Node3D
             foreach (var em in sc.Meshes)
             {
                 var what = em.Master ? "master" : "mesh";
-                Want(what, em, "dark", "dark"); Want(what, em, "decal0", "decal");
+                // MS2ShimmerMaterial leaves the dark map out (EffectInstance.BuildMeshState)
+                if (!em.Mesh.Shimmer) Want(what, em, "dark", "dark");
+                Want(what, em, "decal0", "decal");
             }
             foreach (var d in sc.Systems)
                 if (d.Emitters.Count > 0 && d.Material?.Mesh != null) { Want("system", d.Material, "dark", "dark"); Want("system", d.Material, "decal0", "decal"); }

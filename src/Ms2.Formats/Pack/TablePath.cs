@@ -10,7 +10,7 @@ namespace Ms2.Formats.Pack;
 public static class TablePath
 {
     /// <summary>The region folders the data uses, in the order they are tried.</summary>
-    public static readonly string[] RegionFolders = { "kr", "na" };
+    public static readonly string[] RegionFolders = { "kr", "na", "cn" };
 
     /// <summary>The region folder the data is the client's own: the first of <see cref="RegionFolders"/> whose table/&lt;r&gt;/multicontrol.xml the pack holds, "kr" when none (plain tables only). Only multicontrol.xml decides: a pack without it is read as KR.</summary>
     public static string Region(Func<string, bool> exists)
