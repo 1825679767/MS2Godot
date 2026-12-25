@@ -15,6 +15,7 @@ public sealed class PhoneScroll
     readonly double[] ys = new double[Kept], ts = new double[Kept];
     int count;
     double from, held, target, exact;
+    bool arriving;
 
     /// <summary>How far the list can move, and the height of a row with its gap (0 = it may rest anywhere).</summary>
     public int Max { get; private set; }
@@ -34,10 +35,12 @@ public sealed class PhoneScroll
         if (target > Max) target = Max;
     }
 
-    /// <summary>A finger comes down. True when it stopped a moving list: that press chooses nothing.</summary>
+    /// <summary>A finger comes down. True when it stopped a moving list: that press chooses nothing. The last piece of the way, a tenth
+    /// of a row, takes longer than all before it and looks like rest: a press then chooses what it is on.</summary>
     public bool Press(double y, double time)
     {
-        bool stopped = Running;
+        bool stopped = Running && Math.Abs(target - exact) > Row * 0.1;
+        arriving = Running && !stopped;
         Running = false;
         Held = true;
         (from, held, count) = (y, exact, 0);
@@ -62,16 +65,19 @@ public sealed class PhoneScroll
     {
         if (!Held) return;
         Held = false;
+        if (arriving && exact == held) { MoveTo(target); return; }   // only a tap: it goes the rest of its way
         double speed = 0;
         int last = count - 1, first = last;
         while (first > 0 && count - first < Kept && time - ts[(first - 1) % Kept] <= Recent) first--;
+        // a slow frame's one step is longer than that: it still tells the speed when the finger left right after it
+        if (first == last && first > 0 && time - ts[last % Kept] <= Recent) first--;
         if (first < last && ts[last % Kept] > ts[first % Kept])
             speed = (ys[first % Kept] - ys[last % Kept]) / Math.Max(0.004, time - ts[first % Kept]);
         MoveTo(Rest(exact + speed * Glide, speed));
     }
 
     /// <summary>The finger is gone without letting go (the window lost it): the list rests where the next row is.</summary>
-    public void Cancel() { if (Held) { Held = false; MoveTo(Rest(exact, 0)); } }
+    public void Cancel() { if (Held) { Held = false; MoveTo(arriving && exact == held ? target : Rest(exact, 0)); } }
 
     double Rest(double to, double speed)
     {

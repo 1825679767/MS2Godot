@@ -15,8 +15,8 @@ namespace Ms2.Ui;
 /// <item>The edited cube's removal (FUN_141230df0, functioncubeobject.cpp:2682-2689) closes the dialog; any other cube's
 /// refreshes its install list.</item>
 /// </list>
-/// <para>The dialog itself is not ported, so nothing closes it from the screen. Stand-in: the flag clear of the edited
-/// cube's own use (the server's 2 to 1 toggle, the second action key press) closes it here, without the close packet (the
+/// <para>The window is TriggerEditorDialogController, which follows this state. Ours: the flag clear of the edited
+/// cube's own use (the server's 2 to 1 toggle, the second action key press) closes it too, without the close packet (the
 /// server released the cube already). The field leave and the character leave drop it without a packet: the UI goes with the
 /// field, and the server's field leave releases the cube.</para>
 /// </summary>

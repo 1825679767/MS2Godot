@@ -44,20 +44,28 @@ public static class EventFadeIn
 
     /// <summary>
     /// The 16-bit little-endian PCM bytes of <paramref name="pcm"/> with a fade-in of <paramref name="fadeInMs"/>, and the loop
-    /// range in frames. Without a fade these are the plain bytes, and a loop runs over the whole sound. A one-shot is faded
+    /// range in frames. Without a fade these are the sound's bytes, and a loop runs over the whole sound. A one-shot is faded
     /// in place. A loop gets the faded first pass plus one more unfaded pass: its first n frames are faded, then the loop runs
     /// over frames [n, n + frames). That range is the sound rotated to start at n, so every pass after the first is heard
-    /// unfaded, and the cost is n extra frames.
+    /// unfaded, and the cost is n extra frames. Every loop's bytes end with the frame after its end, a copy of the loop's first
+    /// one, for the engine's mixer (<see cref="LoopTail"/>); the loop range does not count it.
     /// </summary>
     public static byte[] Bytes(Pcm16 pcm, int fadeInMs, bool loops, out int loopBegin, out int loopEnd)
     {
         int frames = pcm.Frames, ch = pcm.Channels, n = Frames(fadeInMs, pcm.Rate);
         loopBegin = 0;
         loopEnd = frames;
-        if (n <= 0 || frames == 0) return pcm.ToBytes();
-        int total = loops ? n + frames : frames;
+        if (frames == 0 || n <= 0 && !loops) return pcm.ToBytes();
+        int total = loops ? n + frames + 1 : frames;   // a loop's last frame is frame n again (LoopTail)
         var s = pcm.Samples;
         var b = new byte[total * ch * 2];
+        if (n <= 0)
+        {
+            var plain = MemoryMarshal.AsBytes(s.AsSpan(0, frames * ch));
+            plain.CopyTo(b);
+            plain[..(ch * 2)].CopyTo(b.AsSpan(plain.Length));
+            return b;
+        }
         for (int i = 0; i < total; i++)
         {
             int src = (i % frames) * ch, o = i * ch * 2;
@@ -76,7 +84,7 @@ public static class EventFadeIn
     /// <summary>
     /// <see cref="Bytes"/> made in place, with no array of its own: <paramref name="b"/> holds the sound's
     /// <paramref name="frames"/> frames of 16-bit little-endian PCM (<paramref name="channels"/> channels at
-    /// <paramref name="rate"/>) at its start, and room for the fade-in's <see cref="Frames"/> more when it
+    /// <paramref name="rate"/>) at its start, and room for the fade-in's <see cref="Frames"/> and one more when it
     /// <paramref name="loops"/>. Its first returned bytes are then <see cref="Bytes"/>'s bytes, with the same loop range.
     /// </summary>
     public static int BakeInPlace(Span<byte> b, int frames, int channels, int rate, int fadeInMs, bool loops, out int loopBegin, out int loopEnd)
@@ -84,8 +92,8 @@ public static class EventFadeIn
         int n = Frames(fadeInMs, rate), frameBytes = channels * 2;
         loopBegin = 0;
         loopEnd = frames;
-        if (n <= 0 || frames == 0) return frames * frameBytes;
-        int total = loops ? n + frames : frames;
+        if (frames == 0 || n <= 0 && !loops) return frames * frameBytes;
+        int total = loops ? n + frames + 1 : frames;   // a loop's last frame is frame n again (LoopTail)
         // a loop's frame i is the sound's frame i % frames: the sound goes on with its own start, n more frames, copied
         // from what is already there one sound length back
         for (int at = frames; at < total;)

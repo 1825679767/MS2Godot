@@ -37,6 +37,7 @@ public static class TradeSummary
     public const string NothingLine = "Nothing";
     public const string ChangedWarning = "The other side changed its offer since you first locked.";
     public const string GetNothingWarning = "You get nothing in this trade.";
+    public const string NoRoomWarning = "Your bag is too full for all of this. What does not fit may be lost.";
     public const string NewTag = "(new)";
     public const string RemovedHeader = "No longer offered:";
 
@@ -84,9 +85,10 @@ public static class TradeSummary
     /// that do not fit end their side in one "and N more" row (the trade window holds them all), so a long offer, the
     /// longest names or a scammer's add and take back churn never push the box's buttons off the screen.
     /// <paramref name="feeNote"/> follows the fee as the window's fee text has it (s_vip_reduce_fee for a VIP), when given.
+    /// <paramref name="noRoom"/>: the own bag does not take all of it (<see cref="TradeBagRoom"/>).
     /// </summary>
     public static string Text(Offer give, Offer get, Offer getAtLock, long getFee, Func<Entry, string> name,
-        Func<int, uint> rarityColor = null, string feeNote = null)
+        Func<int, uint> rarityColor = null, string feeNote = null, bool noRoom = false)
     {
         give ??= Offer.Empty;
         get ??= Offer.Empty;
@@ -102,9 +104,10 @@ public static class TradeSummary
         bool giveNothing = give.IsEmpty, getNothing = get.IsEmpty && mesoWas == null;
         string removedLine = removed.Count > 0 ? RemovedLine(Stack(removed.Select(e => (e, false))), name) : null;
         var tail = new List<string>();
-        if (changed || get.IsEmpty) tail.Add("");
+        if (changed || get.IsEmpty || noRoom) tail.Add("");
         if (changed) tail.Add(Color(ChangedWarning, WarnColor));
         if (get.IsEmpty) tail.Add(Color(GetNothingWarning, WarnColor));
+        if (noRoom) tail.Add(Color(NoRoomWarning, WarnColor));
 
         // what the item rows may take: the budget less every other line
         int budget = MaxLines - Lines(Title) - Lines(GiveHeader) - Lines(GetHeader)

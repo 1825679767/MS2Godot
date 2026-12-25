@@ -190,7 +190,7 @@ public sealed partial class PipelineWarmup : Node
                 loadMs = System.Diagnostics.Stopwatch.GetElapsedTime(since).TotalMilliseconds;
                 settleSince = System.Diagnostics.Stopwatch.GetTimestamp();
                 Field.SetupCover = null;
-                backdrop.SetProgress(double.NaN);   // how many pipelines the field needs is known only at the end
+                backdrop.SetProgress(-1);   // how many pipelines the field needs is known only at the end
                 labelAt = 0;
             }
             else if (System.Diagnostics.Stopwatch.GetElapsedTime(movedAt).TotalMilliseconds >= LoadCapMs)

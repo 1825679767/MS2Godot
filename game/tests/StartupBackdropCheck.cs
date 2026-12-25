@@ -82,6 +82,10 @@ public partial class StartupBackdropCheck : Control
 
         Check(primary.BottomBand.Visible, "bottom band visible during UI build");
         Check(!primary.ProgressBar.Indeterminate, "UI build bar is determinate");
+        primary.SetProgress(-1);
+        Check(primary.ProgressBar.Indeterminate && !primary.ProgressBar.ShowPercentage, "a step without a known part shows no percentage");
+        primary.SetProgress(0.45);
+        Check(!primary.ProgressBar.Indeterminate && primary.ProgressBar.ShowPercentage && primary.ProgressBar.Value > 0.4, "the next step's part is shown again");
         Check(primary.TipLabel.Visible && !string.IsNullOrEmpty(primary.TipLabel.Text), "tip shown when packs are present");
         Check(primary.IsProcessing(), "tip rotation processing active when packs are present");
         if (DisplayServer.GetName() != "headless")
@@ -116,7 +120,7 @@ public partial class StartupBackdropCheck : Control
         Check(!PipelineWarmup.LabelText.Contains("computer"), "the warm-up's text fits a phone too");
         warmup.SetProgress(0.3);
         Check(!warmup.ProgressBar.Indeterminate && warmup.ProgressBar.ShowPercentage && Math.Abs(warmup.ProgressBar.Value - 0.3) < 0.001, "a known part fills the bar");
-        warmup.SetProgress(double.NaN);
+        warmup.SetProgress(-1);
         Check(warmup.ProgressBar.Indeterminate && !warmup.ProgressBar.ShowPercentage, "a step that cannot tell its part leaves the bar running");
         Check(warmup.TipLabel.Visible && !string.IsNullOrEmpty(warmup.TipLabel.Text), "warmup shows tip when packs are present");
         if (DisplayServer.GetName() != "headless")

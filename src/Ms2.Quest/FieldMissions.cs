@@ -1,8 +1,6 @@
 using Ms2.Formats.Text;
 using System.Globalization;
 using System.Text;
-using System.Xml.Linq;
-using Ms2.Formats.Cache;
 using Ms2.Formats.Pack;
 
 namespace Ms2.Quest;
@@ -48,14 +46,20 @@ public sealed class FieldMissions
     {
         var m = new FieldMissions(locale, featureOn);
         var names = packs.List("Xml").ToList();
-        foreach (var entry in names.Where(n => n.StartsWith("quest/", StringComparison.OrdinalIgnoreCase)
-                                            && n.EndsWith(".xml", StringComparison.OrdinalIgnoreCase)))
+        // only field missions are indexed; the marker is ASCII, so it is in the bytes exactly when it is in the UTF-8 text
+        var files = names.Where(n => n.StartsWith("quest/", StringComparison.OrdinalIgnoreCase) && n.EndsWith(".xml", StringComparison.OrdinalIgnoreCase)).ToArray();
+        var found = new TableXml[files.Length];
+        Ms2.Formats.World.PerFileTable.ForEach(files.Length, i =>
         {
-            // only field missions are indexed; the marker is ASCII, so it is in the bytes exactly when it is in the UTF-8 text
-            var bytes = packs.Read("Xml", entry);
-            if (bytes.AsSpan().IndexOf(QuestType4) < 0) continue;
-            try { m.AddQuests(Parse(Encoding.UTF8.GetString(bytes)), packs); } catch (System.Xml.XmlException) { }
-        }
+            try
+            {
+                var bytes = packs.Read("Xml", files[i]);
+                if (bytes.AsSpan().IndexOf(QuestType4) >= 0) found[i] = TableXml.Read(bytes);
+            }
+            catch (Exception bad) when (TableXml.Unreadable(bad)) { }
+        });
+        foreach (var file in found)
+            if (file != null) using (file) m.AddQuests(file, packs);
         m.BuildIndex();
 
         var wanted = new HashSet<int>(m.quests.Keys);
@@ -66,9 +70,7 @@ public sealed class FieldMissions
             foreach (var entry in names.Where(n => n.StartsWith(start, StringComparison.OrdinalIgnoreCase)
                                                 && n.EndsWith(".xml", StringComparison.OrdinalIgnoreCase)).OrderBy(n => n, StringComparer.Ordinal))
             {
-                XDocument doc;
-                try { doc = Parse(PackXml.Text(packs.Read("Xml", entry))); } catch (System.Xml.XmlException) { continue; }
-                m.AddDescriptions(doc, rows, wanted);
+                try { using var doc = TableXml.Read(packs, "Xml", entry); m.AddDescriptions(doc, rows, wanted); } catch (Exception bad) when (TableXml.Unreadable(bad)) { }
             }
             foreach (var (id, d) in rows)
             {
@@ -78,80 +80,37 @@ public sealed class FieldMissions
         }
         m.ClearMarkers();
 
-        if (words != null) m.Words.ShareTables(words);
-        else
-            foreach (var (table, file) in ReservedWords.Tables)
-                foreach (var lang in languages)
-                {
-                    string entry = $"string/{lang}/{file}.xml";
-                    if (!packs.Exists("Xml", entry)) continue;
-                    m.Words.AddTable(table, packs.Read("Xml", entry), m.Available, fillOnly: true);
-                }
-        if (words == null) { m.Words.AddGameStringTables(packs, languages); m.Words.BuildPlurals(languages); m.Words.ResolveTables(); }
+        if (words != null) m.Words.ShareTables(words); else m.Words.ReadTables(packs, languages, m.Available);
 
         foreach (var lang in languages)
         {
             string entry = $"string/{lang}/stringcommon.xml";
             if (!packs.Exists("Xml", entry)) continue;
             // the first such key (Descendants, FirstOrDefault); the whole file is read, so a malformed one throws as the parse did
-            bool found = false;
+            bool any = false;
             string value = null;
-            foreach (var k in Ms2.Formats.Text.XmlRows.Elements(packs.Read("Xml", entry), "key"))
-                if (!found && k.GetAttribute("id") == "s_quest_desc_with_count") { found = true; value = k.GetAttribute("value"); }
-            if (found) { m.CountFormat = value?.Replace("\\n", "\n"); break; }
+            foreach (var k in Ms2.Formats.Text.XmlRows.Elements(packs, "Xml", entry, "key"))
+                if (!any && k["id"] == "s_quest_desc_with_count") { any = true; value = k["value"]; }
+            if (any) { m.CountFormat = value?.Replace("\\n", "\n"); break; }
         }
         return m;
     }
 
     /// <summary>
-    /// <see cref="Load(PackSet, string[], string, Func{string, bool}, ReservedWords)"/> with the features named in
-    /// <paramref name="featuresOff"/> off and the quest table's <paramref name="words"/>, from the install's cache when it holds
-    /// this load (<see cref="CacheStore.Of"/>; else parsed, and cached). The file holds no word tables: they are the quest
-    /// table's, shared after the read as the parse shares them.
-    /// </summary>
-    public static FieldMissions Load(PackSet packs, string[] languages, string locale, IReadOnlyCollection<string> featuresOff, ReservedWords words)
-    {
-        var featureOn = QuestTable.FeatureOn(featuresOff);
-        if (words == null) return Load(packs, languages, locale, featureOn);
-        var m = CacheStore.Load(packs, "missions", QuestTable.CacheConfig(languages, locale, featuresOff), QuestTable.CacheBuild,
-                                () => Load(packs, languages, locale, featureOn, new ReservedWords()), t => t.featureOn = featureOn);
-        m.Words.ShareTables(words);
-        return m;
-    }
-
-    /// <summary>Writes the cache file of this load when it is missing (the setup step).</summary>
-    public static bool BuildCache(PackSet packs, string[] languages, string locale, IReadOnlyCollection<string> featuresOff, CacheStore cache) =>
-        cache.Ensure("missions", QuestTable.CacheConfig(languages, locale, featuresOff), QuestTable.CacheBuild,
-                     () => Load(packs, languages, locale, QuestTable.FeatureOn(featuresOff), new ReservedWords()));
-
-    /// <summary>
     /// <see cref="Load(PackSet, string[], string, Func{string, bool}, ReservedWords)"/> with only the features named in
     /// <paramref name="featuresOn"/> on (CFeatureManager::IsFeatureEnabledByName, featuremanager.cpp:832) and the quest
-    /// table's <paramref name="words"/>, from the install's cache when it holds this load (<see cref="CacheStore.Of"/>; else
-    /// parsed, and cached).
+    /// table's <paramref name="words"/>.
     /// </summary>
-    public static FieldMissions LoadEnabled(PackSet packs, string[] languages, string locale, IReadOnlyCollection<string> featuresOn, ReservedWords words)
-    {
-        var featureOn = QuestTable.FeatureIn(featuresOn);
-        if (words == null) return Load(packs, languages, locale, featureOn);
-        var m = CacheStore.Load(packs, "missions", QuestTable.CacheConfigEnabled(languages, locale, featuresOn), QuestTable.CacheBuild,
-                                () => Load(packs, languages, locale, featureOn, new ReservedWords()), t => t.featureOn = featureOn);
-        m.Words.ShareTables(words);
-        return m;
-    }
-
-    /// <summary>Writes the cache file of an enabled-feature load when it is missing (the setup step).</summary>
-    public static bool BuildCacheEnabled(PackSet packs, string[] languages, string locale, IReadOnlyCollection<string> featuresOn, CacheStore cache) =>
-        cache.Ensure("missions", QuestTable.CacheConfigEnabled(languages, locale, featuresOn), QuestTable.CacheBuild,
-                     () => Load(packs, languages, locale, QuestTable.FeatureIn(featuresOn), new ReservedWords()));
+    public static FieldMissions LoadEnabled(PackSet packs, string[] languages, string locale, IReadOnlyCollection<string> featuresOn, ReservedWords words) =>
+        Load(packs, languages, locale, QuestTable.FeatureIn(featuresOn), words);
 
     /// <summary>
     /// IsElementAvailable (commonutil.cpp): a non-empty locale other than the client's skips the element, as does a
     /// feature that is off.
     /// </summary>
-    public bool Available(XElement e) => Available((string)e.Attribute("locale"), (string)e.Attribute("feature"));
+    public bool Available(TableXml.Node e) => Available(e["locale"], e["feature"]);
 
-    /// <summary><see cref="Available(XElement)"/> on the element's locale and feature attributes (null when missing).</summary>
+    /// <summary><see cref="Available(TableXml.Node)"/> on the element's locale and feature attributes (null when missing).</summary>
     public bool Available(string loc, string feature)
     {
         if (!string.IsNullOrEmpty(loc) && !string.Equals(loc, locale, StringComparison.OrdinalIgnoreCase)) return false;
@@ -166,33 +125,31 @@ public sealed class FieldMissions
     /// missions use is a known one. <paramref name="packs"/> gives the feature levels when two blocks name different
     /// features (null: every feature is level 0).
     /// </summary>
-    public void AddQuests(XDocument doc, PackSet packs = null)
+    public void AddQuests(TableXml doc, PackSet packs = null)
     {
         var root = doc.Root;
-        if (root == null) return;
-        XElement picked = null;
+        TableXml.Node picked = default;
         bool hasEnvironment = false;
         foreach (var e in root.Elements("environment"))
         {
             hasEnvironment = true;
-            if (Available(e)) picked = picked == null ? e : PickEnvironment(packs, picked, e);
+            if (Available(e)) picked = !picked.Exists ? e : PickEnvironment(packs, picked, e);
         }
-        var blocks = !hasEnvironment ? new[] { root } : picked == null ? Array.Empty<XElement>() : new[] { picked };
-        foreach (var env in blocks)
-            foreach (var q in env.Elements("quest"))
-            {
-                if (!Available(q)) continue;
-                var basic = q.Element("basic");
-                int id = Int((string)basic?.Attribute("questID"));
-                if (id == 0 || Int((string)basic.Attribute("questType")) != 4 || quests.ContainsKey(id)) continue;
-                var conds = q.Elements("condition")
-                    .Select(c => ((string)c.Attribute("type") ?? "", Goal((string)c.Attribute("value"))))
-                    .Where(c => c.Item1.Length > 0).ToArray();
-                var fields = Tokens((string)q.Element("progressMap")?.Attribute("progressMap"), ",").Select(Int).ToArray();
-                quests[id] = new Mission(id, conds);
-                firstField[id] = fields.Length > 0 ? fields[0] : 0;
-                hasField[id] = fields.Length > 0;
-            }
+        var env = !hasEnvironment ? root : picked;
+        foreach (var q in env.Elements("quest"))
+        {
+            if (!Available(q)) continue;
+            var basic = q.Element("basic");
+            int id = Int(basic["questID"]);
+            if (id == 0 || Int(basic["questType"]) != 4 || quests.ContainsKey(id)) continue;
+            var conds = q.Elements("condition").ToList()
+                .Select(c => (c["type"] ?? "", Goal(c["value"])))
+                .Where(c => c.Item1.Length > 0).ToArray();
+            var fields = Tokens(q.Element("progressMap")["progressMap"], ",").Select(Int).ToArray();
+            quests[id] = new Mission(id, conds);
+            firstField[id] = fields.Length > 0 ? fields[0] : 0;
+            hasField[id] = fields.Length > 0;
+        }
     }
 
     /// <summary>
@@ -200,15 +157,15 @@ public sealed class FieldMissions
     /// higher level wins (equal levels: the ordinally greater name, SelectHigherLevelFeatureName); of one feature the
     /// client's locale wins, else the empty one, else the kept block <paramref name="a"/>.
     /// </summary>
-    XElement PickEnvironment(PackSet packs, XElement a, XElement b)
+    TableXml.Node PickEnvironment(PackSet packs, TableXml.Node a, TableXml.Node b)
     {
-        string fa = (string)a.Attribute("feature") ?? "", fb = (string)b.Attribute("feature") ?? "";
+        string fa = a["feature"] ?? "", fb = b["feature"] ?? "";
         if (fa != fb)
         {
             int la = packs == null ? 0 : Ms2.Ui.LobbyFeatures.LevelOf(packs, fa), lb = packs == null ? 0 : Ms2.Ui.LobbyFeatures.LevelOf(packs, fb);
             return la > lb || (la == lb && string.CompareOrdinal(fa, fb) > 0) ? a : b;
         }
-        string xa = (string)a.Attribute("locale") ?? "", xb = (string)b.Attribute("locale") ?? "";
+        string xa = a["locale"] ?? "", xb = b["locale"] ?? "";
         if (string.Equals(xa, xb, StringComparison.OrdinalIgnoreCase)) return a;
         if (string.Equals(xa, locale, StringComparison.OrdinalIgnoreCase)) return a;
         if (string.Equals(xb, locale, StringComparison.OrdinalIgnoreCase)) return b;
@@ -237,20 +194,20 @@ public sealed class FieldMissions
     /// locale (string/kr/questdescription_final.xml has no other locale's rows), so the split files' rows of another
     /// locale are skipped too.
     /// </summary>
-    public void AddDescriptions(XDocument doc, Dictionary<int, Description> into, ISet<int> wanted = null)
+    public void AddDescriptions(TableXml doc, Dictionary<int, Description> into, ISet<int> wanted = null)
     {
-        foreach (var q in doc.Root?.Elements("quest") ?? Enumerable.Empty<XElement>())
+        foreach (var q in doc.Root.Elements("quest"))
         {
             if (!Available(q)) continue;
-            int id = Int((string)q.Attribute("questID"));
+            int id = Int(q["questID"]);
             if (wanted != null && !wanted.Contains(id)) continue;
-            var manual = Tokens((string)q.Attribute("manual"), "|").Select(s => s.TrimEnd()).ToArray();
-            var counts = Tokens((string)q.Attribute("count"), "|").Select(Int).ToArray();
+            var manual = Tokens(q["manual"], "|").Select(s => s.TrimEnd()).ToArray();
+            var counts = Tokens(q["count"], "|").Select(Int).ToArray();
             into[id] = new Description(manual, counts);
         }
     }
 
-    public void AddDescriptions(XDocument doc)
+    public void AddDescriptions(TableXml doc)
     {
         AddDescriptions(doc, descriptions);
         ClearMarkers();
@@ -325,8 +282,6 @@ public sealed class FieldMissions
 
     static readonly byte[] QuestType4 = Encoding.ASCII.GetBytes("questType=\"4\"");
 
-    static XDocument Parse(string text) => XDocument.Parse(text.TrimStart('﻿'));
-
     /// <summary>CString::Tokenize: the parts between any of the separator characters, empty parts dropped.</summary>
     public static string[] Tokens(string s, string separators) =>
         (s ?? "").Split(separators.ToCharArray(), StringSplitOptions.RemoveEmptyEntries);
@@ -393,12 +348,31 @@ public sealed partial class ReservedWords
         (SpecialQuestType, "specialquesttype"),
     };
 
+    /// <summary>Every table the words read, of the client data: <see cref="Tables"/> in the languages' order (side by side, a table
+    /// each), then <see cref="GameStringTables"/>, the plurals and the words within the names.</summary>
+    internal void ReadTables(Ms2.Formats.Pack.PackSet packs, string[] languages, Func<string, string, bool> available)
+    {
+        foreach (var (table, _) in Tables) tables.TryAdd(table, new Dictionary<long, string>());
+        Parallel.ForEach(System.Collections.Concurrent.Partitioner.Create(Tables, System.Collections.Concurrent.EnumerablePartitionerOptions.NoBuffering), t =>
+        {
+            foreach (var lang in languages)
+            {
+                string entry = $"string/{lang}/{t.File}.xml";
+                if (packs.Exists("Xml", entry)) AddTable(t.Table, packs.Read("Xml", entry), available, fillOnly: true);
+            }
+        });
+        foreach (var (table, _) in Tables) if (tables[table].Count == 0) tables.Remove(table);
+        AddGameStringTables(packs, languages);
+        BuildPlurals(languages);
+        ResolveTables();
+    }
+
     /// <summary>
     /// Reads <see cref="GameStringTables"/> into this table (the rows of the preferred language first, as GameStrings.Table gives
     /// them). The client keeps every available row with text as it stands (LoadNames, FUN_141814310, stringtable.cpp:1076-1106)
     /// from its kr folder, which holds no localisation marker in these tables; a marker row of another folder reads as the next
     /// language's text or none (GameStrings.Table drops it), the rule
-    /// <see cref="AddTable(int, XDocument, Func{XElement, bool}, bool)"/> keeps.
+    /// <see cref="AddTable(int, TableXml, Func{TableXml.Node, bool}, bool)"/> keeps.
     /// </summary>
     public void AddGameStringTables(Ms2.Formats.Pack.PackSet packs, string[] languages)
     {
@@ -455,23 +429,23 @@ public sealed partial class ReservedWords
     /// localisation marker (GameStrings.IsUntranslated) is not kept either, the rule GameStrings.Table follows: a later
     /// language's text fills the id, else it has none, never the raw key.
     /// </summary>
-    public void AddTable(int table, XDocument doc, Func<XElement, bool> available, bool fillOnly = false)
+    public void AddTable(int table, TableXml doc, Func<TableXml.Node, bool> available, bool fillOnly = false)
     {
         if (!tables.TryGetValue(table, out var d)) tables[table] = d = new Dictionary<long, string>();
         var file = new Dictionary<long, string>();
-        foreach (var k in doc.Root?.Elements("key") ?? Enumerable.Empty<XElement>())
+        foreach (var k in doc.Root.Elements("key"))
         {
             if (available != null && !available(k)) continue;
-            string name = (string)k.Attribute("name");
+            string name = k["name"];
             if (string.IsNullOrEmpty(name)) continue;      // stringtable.cpp:1102: a row with no text is not kept
             if (Ms2.Formats.World.GameStrings.IsUntranslated(name)) continue;   // a marker is no text: a later language's text or none
-            file[(uint)FieldMissions.Long((string)k.Attribute("id"))] = name.Replace("\\n", "\n");
+            file[(uint)FieldMissions.Long(k["id"])] = name.Replace("\\n", "\n");
         }
         foreach (var (id, s) in file) if (!fillOnly || !d.ContainsKey(id)) d[id] = s;
     }
 
     /// <summary>
-    /// <see cref="AddTable(int, XDocument, Func{XElement, bool}, bool)"/> on the file's bytes, read as rows (XmlRows) without
+    /// <see cref="AddTable(int, TableXml, Func{TableXml.Node, bool}, bool)"/> on the file's bytes, read as rows (XmlRows) without
     /// building the document; <paramref name="available"/> is IsElementAvailable on a key's locale and feature.
     /// </summary>
     public void AddTable(int table, byte[] xml, Func<string, string, bool> available, bool fillOnly = false)
@@ -480,13 +454,15 @@ public sealed partial class ReservedWords
         var file = new Dictionary<long, string>();
         foreach (var k in Ms2.Formats.Text.XmlRows.Elements(xml, "key", rootChildren: true))
         {
-            if (available != null && !available(k.GetAttribute("locale"), k.GetAttribute("feature"))) continue;
-            string name = k.GetAttribute("name");
+            if (available != null && !available(k["locale"], k["feature"])) continue;
+            long id = (uint)FieldMissions.Long(k["id"]);
+            if (fillOnly && d.ContainsKey(id)) continue;
+            string name = k["name"];
             if (string.IsNullOrEmpty(name)) continue;      // stringtable.cpp:1102: a row with no text is not kept
             if (Ms2.Formats.World.GameStrings.IsUntranslated(name)) continue;   // a marker is no text: a later language's text or none
-            file[(uint)FieldMissions.Long(k.GetAttribute("id"))] = name.Replace("\\n", "\n");
+            file[id] = name.Replace("\\n", "\n");
         }
-        foreach (var (id, s) in file) if (!fillOnly || !d.ContainsKey(id)) d[id] = s;
+        foreach (var (id, s) in file) d[id] = s;
     }
 
     /// <summary>The reserved word tables of <paramref name="from"/>, shared (both read the same files; neither changes them

@@ -99,7 +99,7 @@ public partial class HudScene
         // the atlases the main thread read itself (no reader had got to a named one, or none was named): a broken read-ahead shows here
         ["atlas_main_reads"] = b.AtlasMainReads - a.AtlasMainReads,
         ["atlas_main_unnamed"] = b.AtlasMainUnnamed - a.AtlasMainUnnamed,
-        // the tables parsed and written on first use, on any thread: the setup step builds them all, so the gate allows none
+        // the files made on first use, on any thread: the setup step makes them all, so the gate allows none
         ["cache_parses"] = b.CacheParses - a.CacheParses,
         ["total_bytes"] = b.Total - a.Total,
         ["gc0"] = b.Gc0 - a.Gc0, ["gc1"] = b.Gc1 - a.Gc1, ["gc2"] = b.Gc2 - a.Gc2,

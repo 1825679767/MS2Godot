@@ -1,6 +1,6 @@
 using System.Globalization;
-using System.Xml.Linq;
 using Ms2.Formats.Pack;
+using Ms2.Formats.Text;
 using Ms2.Formats.World;
 
 namespace Ms2.Ui.WorldMap;
@@ -83,21 +83,19 @@ public sealed class WorldMapTable
         return t;
     }
 
-    static XDocument Xml(PackSet packs, string name)
-    {
-        // GetXmlPath("Table", name): the locale folder first
-        return TablePath.Resolve(packs, name) is { } p ? GameStrings.Parse(packs.Read("Xml", p)) : null;
-    }
+    /// <summary>The root of a table's file, not there when the data has none: GetXmlPath("Table", name), the locale folder first.</summary>
+    static TableXml.Node Xml(PackSet packs, string name) =>
+        TablePath.Resolve(packs, name) is { } p ? TableXml.Read(packs, "Xml", p)?.Root ?? default : default;
 
-    static int Int(XElement e, string name, int def = 0) =>
-        int.TryParse(((string)e?.Attribute(name))?.Trim(), NumberStyles.Integer, CultureInfo.InvariantCulture, out int v) ? v : def;
-    static bool Bool(XElement e, string name, bool def = false) =>
-        (string)e?.Attribute(name) is { } s ? s.Trim() is "1" or "true" or "True" : def;
+    static int Int(TableXml.Node e, string name, int def = 0) =>
+        int.TryParse(e[name]?.Trim(), NumberStyles.Integer, CultureInfo.InvariantCulture, out int v) ? v : def;
+    static bool Bool(TableXml.Node e, string name, bool def = false) =>
+        e[name] is { } s ? s.Trim() is "1" or "true" or "True" : def;
 
     /// <summary>CContinentRegionTable (continentregiontable.cpp:48): representWorldmapContinent by continent id.</summary>
     void LoadContinents(PackSet packs)
     {
-        foreach (var c in Xml(packs, "MapContinentTable.xml")?.Root?.Elements("continent") ?? Enumerable.Empty<XElement>())
+        foreach (var c in Xml(packs, "MapContinentTable.xml").Elements("continent"))
         {
             representWorld[Int(c, "id")] = Int(c, "representWorldmapContinent");
             hideOtherWorldQuest[Int(c, "id")] = Int(c, "hideOtherWorldQuest") != 0;
@@ -108,11 +106,10 @@ public sealed class WorldMapTable
     void LoadFields(PackSet packs)
     {
         int noLevel = LobbyFeatures.RegionOf(packs) == 2 ? 1 : 0;   // m_nMapLevel's ctor default: 1 in the global client
-        foreach (var fd in FieldTable(packs)?.Root?.Elements("fieldData") ?? Enumerable.Empty<XElement>())
+        foreach (var (id, _, env) in FieldRows(packs))
         {
-            var env = FeatureElements.SelectEnvironment(packs, fd);
-            if (env == null) continue;
-            var f = new Field { Id = Int(fd, "id") };
+            if (!env.Exists) continue;
+            var f = new Field { Id = id };
             var prop = env.Element("property");
             f.Continent = Int(prop, "continentCode");
             f.MapType = Int(prop, "mapType");
@@ -123,18 +120,21 @@ public sealed class WorldMapTable
             f.CashTaxiNotDeparture = Int(env.Element("cashCall"), "cashTaxiNotDeparture");
             f.EnterAdminLevel = Int(prop, "enterAdminLevel");
             f.ChannelGroupId = Int(prop, "channelGroupID");
-            if (env.Element("indoor") is { } indoor) f.IndoorMask = 1 << Int(indoor, "type");
+            if (env.Element("indoor") is { Exists: true } indoor) f.IndoorMask = 1 << Int(indoor, "type");
             fields[f.Id] = f;
         }
     }
 
-    /// <summary>The field table: GetXmlPath("Table", "fielddata.xml") (the locale folder first), else the per-map files of
-    /// data that has none. When that is the entry <see cref="FieldData"/> reads, its shared parse (read only here), not a
-    /// second parse of the same file.</summary>
-    internal static XDocument FieldTable(PackSet packs)
+    /// <summary>The field table: the rows <see cref="FieldData"/> holds, or those of the locale folder's own copy
+    /// (GetXmlPath("Table", "fielddata.xml")) where the data has one.</summary>
+    internal static IReadOnlyList<FieldData.Row> FieldRows(PackSet packs)
     {
         var path = TablePath.Resolve(packs, "fielddata.xml");
-        return path == null || path == FieldData.Entry ? FieldData.Document(packs) : GameStrings.Parse(packs.Read("Xml", path));
+        if (path == null || path == FieldData.Entry) return FieldData.Rows(packs);
+        var rows = new List<FieldData.Row>();
+        foreach (var fd in TableXml.Read(packs, "Xml", path).Root.Elements("fieldData"))
+            rows.Add(new FieldData.Row(Int(fd, "id"), fd, FeatureElements.SelectEnvironment(packs, fd)));
+        return rows;
     }
 
     public Field FindField(uint id) => fields.TryGetValue((int)id, out var f) ? f : null;
@@ -149,19 +149,21 @@ public sealed class WorldMapTable
     void LoadWorldMapFiles(PackSet packs, int adjustX, int adjustY)
     {
         const string tilePath = "./Data/Resource/Image/Map/Worldmap/";     // CommonResource WORLDMAP_TILE_PATH (+0xd0)
-        var names = (Xml(packs, "worldmap.xml")?.Root?.Elements("xml") ?? Enumerable.Empty<XElement>())
-            .Where(e => FeatureElements.IsAvailable(packs, e)).Select(e => (string)e.Attribute("name"));      // LoadWorldMapNames (:623)
+        var names = new List<string>();                                     // LoadWorldMapNames (:623)
+        foreach (var e in Xml(packs, "worldmap.xml").Elements("xml"))
+            if (FeatureElements.IsAvailable(packs, e)) names.Add(e["name"]);
         var custom = new SortedDictionary<int, List<Tile>>();
         foreach (var name in names)
         {
-            var root = Xml(packs, name)?.Root;
-            if (root == null || root.Name != "ms2worldmap") continue;
+            var root = Xml(packs, name);
+            if (!root.Is("ms2worldmap")) continue;
             var group = FeatureElements.SelectEnvironment(packs, root);
-            if (group == null) continue;
-            foreach (var p in group.Elements("portal").Where(e => FeatureElements.IsAvailable(packs, e)))
-                if (FindField((uint)Int(p, "code")) != null) PortalFields.Add((uint)Int(p, "code"));
-            foreach (var m in group.Elements("map").Where(e => FeatureElements.IsAvailable(packs, e)))
+            if (!group.Exists) continue;
+            foreach (var p in group.Elements("portal"))
+                if (FeatureElements.IsAvailable(packs, p) && FindField((uint)Int(p, "code")) != null) PortalFields.Add((uint)Int(p, "code"));
+            foreach (var m in group.Elements("map"))
             {
+                if (!FeatureElements.IsAvailable(packs, m)) continue;
                 var tile = new Tile { FieldId = (uint)Int(m, "code") };
                 var field = FindField(tile.FieldId);
                 if (field == null) continue;
@@ -171,7 +173,7 @@ public sealed class WorldMapTable
                 bool isDefault = Bool(m, "default");
                 tile.TileType = Int(m, "tileType");
                 tile.Dungeon = (uint)Int(m, "dungeon"); tile.Quest = (uint)Int(m, "quest");
-                tile.CustomContinent = (string)m.Attribute("customContinent") ?? "";
+                tile.CustomContinent = m["customContinent"] ?? "";
                 // the shadow gate (m_54/m_58, worldmapmanager.cpp:451-473) needs the npc tables: WorldMapController.TileShadowGate
                 tile.X += adjustX; tile.Y += adjustY;
                 tile.NormalImage = string.Format(CultureInfo.InvariantCulture, "{0}{1:D8}.png", tilePath, tile.FieldId);
@@ -236,13 +238,13 @@ public sealed class WorldMapTable
     void LoadFieldNameInfo(PackSet packs)
     {
         if (tiles.Count == 0) return;
-        foreach (var k in Xml(packs, "worldMapFieldNameInfo.xml")?.Root?.Elements("key") ?? Enumerable.Empty<XElement>())
+        foreach (var k in Xml(packs, "worldMapFieldNameInfo.xml").Elements("key"))
         {
             if (!FeatureElements.IsAvailable(packs, k)) continue;
             uint id = (uint)Int(k, "mapCode");
             if (id == 0 || FindTile(id) is not { } tile) continue;
-            tile.NameAlign = AlignFromName((string)k.Attribute("align") ?? "");
-            tile.NameMovie = (string)k.Attribute("tagMovie") ?? "";
+            tile.NameAlign = AlignFromName(k["align"] ?? "");
+            tile.NameMovie = k["tagMovie"] ?? "";
             tile.NameOffsetX = Int(k, "alignOffsetX");
             tile.NameOffsetY = Int(k, "alignOffsetY");
         }

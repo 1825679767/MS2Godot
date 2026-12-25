@@ -223,21 +223,16 @@ public sealed partial class StartupBackdrop : Control
         }
         BottomBand.Visible = true;
         PhaseLabel.Text = phaseText ?? "";
-        SetProgress(indeterminate ? double.NaN : 0);
+        SetProgress(indeterminate ? -1 : 0);
     }
 
     public void SetPhase(string text) => PhaseLabel.Text = text ?? "";
 
-    /// <summary>How much of the shown step is done, 0 to 1; NaN when the step cannot tell: the bar then runs without a
-    /// number instead of standing still at the step before.</summary>
+    /// <summary>The phase's done part (0 to 1); below 0 for a phase that can not tell it: the bar then moves without a percentage.</summary>
     public void SetProgress(double value)
     {
-        bool unknown = double.IsNaN(value);
-        if (ProgressBar.Indeterminate != unknown || ProgressBar.ShowPercentage == unknown)
-        {
-            ProgressBar.Indeterminate = unknown;
-            ProgressBar.ShowPercentage = !unknown;
-        }
+        bool unknown = value < 0;
+        if (ProgressBar.Indeterminate != unknown) { ProgressBar.Indeterminate = unknown; ProgressBar.ShowPercentage = !unknown; }
         if (!unknown) ProgressBar.Value = value;
     }
 

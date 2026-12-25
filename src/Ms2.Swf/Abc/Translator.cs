@@ -798,6 +798,20 @@ public sealed class Translator
             case 0x30: return v4 ? $"Gen.At(ref c, {sdepth[i]}) = {T(0)};" : $"S.Add(({T(0)}, false));";
             case 0x31: return Push($"new AsNamespace(rt, m.Ctx.NsAt({ka}))");
             case 0x40: return Push(v4 ? $"Gen.NewFunctionV(m, {Scopes(i)}, {ka})" : $"Gen.NewFunction(m, S, {ka})");
+            default: return InsnObjCalls(c, i, d);
+        }
+    }
+
+    // InsnObj goes on in the three methods below: one method for all opcodes has a stack frame of 36 KB (docs/stack-frames.md)
+    string InsnObjCalls(Code c, int i, int d)
+    {
+        var x = c.Ins[i];
+        int a = x.A, b = x.B;
+        string T(int k) => "s" + (d - 1 - k);        // k-th from the top before the instruction
+        string ka = c.KAt[i] >= 0 ? $"K[{c.KAt[i]}]" : null;   // the pool operand, read through K
+        string Push(string v) => $"s{d} = {v};";
+        switch (x.Op)
+        {
             case 0x41:
             {
                 int f = d - 2 - a;
@@ -832,6 +846,19 @@ public sealed class Translator
             case 0x56: { int f = d - a; return $"s{f} = new AsArray(rt, {Args(f, a)});"; }
             case 0x57: return Push("Gen.NewActivation(m)");
             case 0x58: return v4 ? $"{T(0)} = Gen.NewClassV(m, {Scopes(i)}, {ka}, {T(0)});" : $"{T(0)} = Gen.NewClass(m, S, {ka}, {T(0)});";
+            default: return InsnObjProperties(c, i, d);
+        }
+    }
+
+    string InsnObjProperties(Code c, int i, int d)
+    {
+        var x = c.Ins[i];
+        int a = x.A, b = x.B;
+        string T(int k) => "s" + (d - 1 - k);        // k-th from the top before the instruction
+        string ka = c.KAt[i] >= 0 ? $"K[{c.KAt[i]}]" : null;   // the pool operand, read through K
+        string Push(string v) => $"s{d} = {v};";
+        switch (x.Op)
+        {
             case 0x59: return "throw rt.MakeError(\"Error\", \"E4X descendants are not supported\");";
             case 0x5A: return Push($"Gen.NewCatch(m, {a})");
             case 0x5D: case 0x5E:
@@ -879,6 +906,18 @@ public sealed class Translator
             case 0x86: return $"{T(0)} = Gen.AsType(m, {ka}, {T(0)});";
             case 0x87: return $"{T(1)} = Gen.AsTypeLate(rt, {T(1)}, {T(0)});";
             case 0x90: return $"{T(0)} = Rt.Num(-Rt.ToNumber({T(0)}));";
+            default: return InsnObjOperators(c, i, d);
+        }
+    }
+
+    string InsnObjOperators(Code c, int i, int d)
+    {
+        var x = c.Ins[i];
+        int a = x.A, b = x.B;
+        string T(int k) => "s" + (d - 1 - k);        // k-th from the top before the instruction
+        string ka = c.KAt[i] >= 0 ? $"K[{c.KAt[i]}]" : null;   // the pool operand, read through K
+        switch (x.Op)
+        {
             case 0x91: return $"{T(0)} = Gen.Inc({T(0)});";
             case 0x93: return $"{T(0)} = Gen.Dec({T(0)});";
             case 0x92: return $"{Reg(a)} = Gen.Inc({Reg(a)});";

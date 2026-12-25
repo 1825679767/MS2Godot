@@ -397,6 +397,6 @@ public sealed class ReservedWords
     /// <summary>CStringTable::FUN_141811980: the string with the numeric id in the named table, empty when missing. Every
     /// table is the data set's shared rows (<see cref="GameStrings.SharedIds"/>), as the client's one CStringTable holds
     /// them: each surface's own words (the npc scripts, the loading tips, the tables') read a table once between them, and
-    /// the tables the per-install cache holds (<c>GameTables</c>) are not read again.</summary>
+    /// the tables <c>GameTables</c> has read are not read again.</summary>
     public string Lookup(string table, int id) => text.SharedIds(table).GetValueOrDefault(id, "");
 }

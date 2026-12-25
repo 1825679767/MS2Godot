@@ -305,7 +305,7 @@ public sealed class FaceEmotion
     {
         if (!packs.Exists("Xml", "table/defaultitems.xml")) return 0;
         var doc = Ms2.Formats.Text.PackXml.Parse(packs.Read("Xml", "table/defaultitems.xml"));
-        var files = new Items.ItemFiles(packs);
+        var files = Items.ItemFiles.Of(packs);
         int found = 0;
         foreach (var slot in doc.Root.Elements("key").Elements("slot").Where(s => (string)s.Attribute("name") == slotName))
             foreach (var it in slot.Elements("item").Where(i => (string)i.Attribute("base") == "1"))

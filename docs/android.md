@@ -89,6 +89,9 @@ adb exec-out screencap -p > ms2godot-screen.png
 Name the phone, its Android version and its GPU with it. The log holds messages of other apps as well: read it through
 before you post it, or keep only the game's own lines with `adb logcat -d -s godot:V DOTNET:V DEBUG:V AndroidRuntime:E`.
 
+`wrong maximal instruction length of instruction ...` in it means a method too large for the phone's compiler: see
+[stack-frames.md](stack-frames.md).
+
 ## Textures
 
 The game's textures are BC1 to BC3 (DXT), which nearly every desktop GPU reads and most phone GPUs do not. The client asks

@@ -62,7 +62,7 @@ public class OwnTranslationTests
     [Test]
     public void EveryPhoneAndGamepadTextIsThereInKorean()
     {
-        string[] windows = { "$s_ms2godot_bag_", "$s_ms2godot_shop_", "$s_ms2godot_market_", "$s_ms2godot_skill_", "$s_ms2godot_pad_", "$s_ms2godot_mail_", "$s_ms2godot_map_" };
+        string[] windows = { "$s_ms2godot_bag_", "$s_ms2godot_shop_", "$s_ms2godot_market_", "$s_ms2godot_skill_", "$s_ms2godot_pad_", "$s_ms2godot_trade_", "$s_ms2godot_party_", "$s_ms2godot_guild_", "$s_ms2godot_mail_", "$s_ms2godot_map_" };
         var english = GameStrings.OwnFlashText.Where(r => windows.Any(w => r.Key.StartsWith(w, StringComparison.Ordinal))).ToList();
         Assert.That(OwnKoreanText.Rows.Keys, Is.EquivalentTo(english.Select(r => r.Key)));
         static string Places(string s) => string.Join(" ", System.Text.RegularExpressions.Regex.Matches(s, @"\{\d\}").Select(m => m.Value).Order());
@@ -74,11 +74,11 @@ public class OwnTranslationTests
     }
 
     [Test]
-    public void TheTradeMailAndMapPagesOfAPhoneAndTheGamepadHaveTheirTextsInEveryLanguage()
+    public void ThePagesOfAPhoneAndTheGamepadHaveTheirTextsInEveryLanguage()
     {
         string[] folders = Enumerable.Range(0, 8).Select(GameOptionLocale.StringDirectory).Distinct().Where(f => f != "kr" && f != "en").ToArray();
         Assert.That(OwnPhoneText.Languages.Keys, Is.EquivalentTo(folders));
-        string[] windows = { "$s_ms2godot_shop_", "$s_ms2godot_market_", "$s_ms2godot_touch_", "$s_ms2godot_pad_", "$s_ms2godot_mail_", "$s_ms2godot_map_" };
+        string[] windows = { "$s_ms2godot_shop_", "$s_ms2godot_market_", "$s_ms2godot_touch_", "$s_ms2godot_pad_", "$s_ms2godot_trade_", "$s_ms2godot_party_", "$s_ms2godot_guild_", "$s_ms2godot_mail_", "$s_ms2godot_map_", "$s_ms2godot_bag_more" };
         var english = GameStrings.OwnFlashText.Where(r => windows.Any(w => r.Key.StartsWith(w, StringComparison.Ordinal))).ToList();
         static string Places(string s) => string.Join(" ", System.Text.RegularExpressions.Regex.Matches(s, @"\{\d\}").Select(m => m.Value).Order());
         foreach (var (folder, rows) in OwnPhoneText.Languages)

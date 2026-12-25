@@ -519,12 +519,12 @@ public sealed class PhoneMeasure
             if (box.Meets(view) && !view.Has(box)) Fault(a, NameOf(p), $"cut by its list: {box} in {view}");
         }
         if (list.Rim == 0) return;
-        var framed = list.Parts.Where(p => p.Chosen || p.Lit || p.Marked).Select(p => p.Box.Moved(view.X, view.Y - list.Scroll.Offset).Less(-m.Gap)).ToList();      // also one under the note
+        var framed = list.Parts.Where(p => p.Chosen || p.Lit || p.Marked).Select(p => p.Box.Moved(view.X, view.Y - list.Scroll.Offset)).Where(b => b.Meets(view)).Select(b => b.Less(-m.Gap)).ToList();      // also one under the note, but none that lies outside the view
         int air = m.Gap > 8 ? 2 : 1;      // a small screen's gap has only a few rows
         foreach (var (from, to) in new[] { (view.Y - m.Gap + air, view.Y - 1), (view.Bottom + 1, view.Bottom + m.Gap - air) })
             for (int y = from; y < to; y += air)
             {
-                var ground = At(view.X - m.Rim, y);
+                var ground = At(view.X - m.Rim / 2, y);        // the frame of a wide area is wider
                 for (int x = view.X; x < view.Right; x += 2)
                 {
                     if (Differ(At(x, y), ground) <= Far || framed.Any(b => b.Has(x, y)) || a.Parts.Any(p => p.Box.Has(x, y))) continue;
@@ -544,6 +544,9 @@ public sealed class PhoneMeasure
         // a row of slots that is not full ends where its last slot does
         bool open = solid.All(s => s.Part.Kind == PhoneKind.Slot) && left <= m.Gap + 1;
         bool middle = Math.Abs(left - (a.Box.Right - first.Box.Right)) <= 1;     // one button in the middle of the window
+        // the buttons at the end of a heading
+        if (right == m.Gap && solid.All(s => s.Box.Y == solid[0].Box.Y) && parts.Any(s => s.Part.Kind == PhoneKind.Text && s.Box.X < solid.Min(b => b.Box.X)
+            && s.Box.Y < solid[0].Box.Bottom && s.Box.Bottom > solid[0].Box.Y)) return;
         if (right == m.Gap && solid.All(s => s.Box.Right == a.Box.Right - m.Gap)) return;       // the button at the end of a heading, and those at the ends of the lines
         // words left of the buttons at the foot: they end the line there
         if (right == m.Gap && left > right && parts.Any(s => s.Part.Kind == PhoneKind.Text && s.Box.Right <= a.Box.X + left && s.Box.Y < solid[0].Box.Bottom && s.Box.Bottom > solid[0].Box.Y)) return;
@@ -582,10 +585,24 @@ public sealed class PhoneMeasure
         if (parts.Count > 0 && parts[^1].Box.Right != window.Inside.Right) Fault(window.Bar, NameOf(parts[^1]), $"ends at {parts[^1].Box.Right}, the window at {window.Inside.Right}");
     }
 
+    /// <summary>Areas of the same width, one under the other a gap apart, count as the one that they fill.</summary>
+    List<PhoneArea> Columns(List<PhoneArea> areas)
+    {
+        var columns = new List<PhoneArea>();
+        foreach (var column in areas.GroupBy(a => (a.Box.X, a.Box.W)).OrderBy(c => c.Key.X))
+        {
+            var parts = column.OrderBy(a => a.Box.Y).ToList();
+            for (int i = 1; i < parts.Count; i++)
+                if (parts[i].Box.Y - parts[i - 1].Box.Bottom != m.Gap) Fault(parts[i], "area", $"{parts[i].Box.Y - parts[i - 1].Box.Bottom} below {parts[i - 1].Name}, not {m.Gap}");
+            columns.Add(parts.Count == 1 ? parts[0] : new PhoneArea(string.Join(" and ", parts.Select(a => a.Name))) { Box = parts[0].Box with { H = parts[^1].Box.Bottom - parts[0].Box.Y } });
+        }
+        return columns;
+    }
+
     void Areas(List<PhoneArea> areas)
     {
         if (Stacked(areas)) { Under(areas); return; }
-        areas = areas.OrderBy(a => a.Box.X).ToList();
+        areas = Columns(areas);
         for (int i = 1; i < areas.Count; i++)
         {
             var (a, b) = (areas[i - 1], areas[i]);
@@ -598,9 +615,18 @@ public sealed class PhoneMeasure
         if (areas[^1].Box.Right != all.Right) Fault(areas[^1], "area", $"ends at {areas[^1].Box.Right}, the window at {all.Right}");
     }
 
-    /// <summary>Whether the part is one of several that fill the width over an area, or from one of its tabs or fields on, a gap between each two.</summary>
-    bool Shares(PhoneArea below, PhoneRect part) =>
+    /// <summary>Whether the part is one of several that fill the width over an area, or from one of its tabs or fields on, a gap between each two;
+    /// or of several as wide as each other that end where an area does, between the title and the close button.</summary>
+    bool Shares(PhoneArea below, PhoneRect part) => Row(below.Box.Right, part) ||
         Shares(below.Box, below.Box.X, part) || below.Parts.Any(p => p.Kind is PhoneKind.Tab or PhoneKind.Field && Shares(below.Box, p.Box.X, part));
+
+    bool Row(int right, PhoneRect part)
+    {
+        var row = window.Bar.Parts.Where(p => p.Kind == PhoneKind.Button && p.Name != "close" && p.Look != PhoneLook.None && p.Box.Right <= right).Select(p => p.Box).OrderBy(b => b.X).ToArray();
+        if (row.Length < 3 || row[^1].Right != right || !row.Contains(part)) return false;
+        for (int i = 1; i < row.Length; i++) if (row[i].X - row[i - 1].Right != m.Gap || Math.Abs(row[i].W - row[0].W) > 1) return false;
+        return true;
+    }
 
     bool Shares(PhoneRect area, int x, PhoneRect part)
     {

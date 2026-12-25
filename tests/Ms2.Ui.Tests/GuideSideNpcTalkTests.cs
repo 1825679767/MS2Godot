@@ -37,7 +37,7 @@ public class GuideSideNpcTalkTests
         packs = TestData.Packs(DataSets.Dir());
         src = TestData.Movies(packs);
         tables = GameTables.Shared(packs, "en");
-        guides = GuideTable.Parse(packs);
+        guides = GuideTable.Load(packs);
     }
 
     /// <summary>Hooks whose GuideWorld body does the work through a member the live world gives: the effects
@@ -70,7 +70,7 @@ public class GuideSideNpcTalkTests
         public override void Send(IOutPacket packet) => H("Send");
     }
 
-    static IEnumerable<XElement> Actions() => guides.Events.SelectMany(ev => ev.Descendants("action"));
+    static IEnumerable<XElement> Actions() => guides.Events.Trees().SelectMany(ev => ev.Descendants("action"));
 
     [Test]
     [GameData]
@@ -273,11 +273,11 @@ public class GuideSideNpcTalkTests
     public void TheRoyalRumbleNoticeOpensOnTheDungeonBeforeTheQuest()
     {
         Data();
-        var ev = guides.Events.FirstOrDefault(e => (string)e.Attribute("id") == "60001150");
+        var ev = guides.Events.Trees().FirstOrDefault(e => (string)e.Attribute("id") == "60001150");
         if (ev == null) Assert.Ignore($"{DataSets.Name}: no guide event 60001150");
-        int Open(GuideWorld w) => ev.Element("open")!.Elements("condition").Select(GuideCondition.Create)
+        int Open(GuideWorld w) => ev.Element("open")!.Elements("condition").Select(c => GuideCondition.Create(c))
             .All(c => c.Check(new GuideManager(w)) != 0) ? 1 : 0;
-        int Close(GuideWorld w) => ev.Element("close")!.Elements("condition").Select(GuideCondition.Create)
+        int Close(GuideWorld w) => ev.Element("close")!.Elements("condition").Select(c => GuideCondition.Create(c))
             .Any(c => c.Check(new GuideManager(w)) != 0) ? 1 : 0;
         Assert.Multiple(() =>
         {

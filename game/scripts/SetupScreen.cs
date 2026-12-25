@@ -31,7 +31,7 @@ public partial class SetupScreen : Control
     System.Threading.Tasks.Task<Ms2.UiGen.UiGenerator.Result> uiBuild;
     volatile string uiPhase = "Checking the UI code";
     string shownPhase;
-    double uiFrac = double.NaN;   // NaN: the step cannot tell how much of it is done
+    double uiFrac = -1;   // below 0: the step cannot tell how much of it is done
 
     public override void _Ready()
     {
@@ -242,7 +242,6 @@ public partial class SetupScreen : Control
     {
         var data = Settings.DataDir;
         var nif = Settings.NifXml;
-        var navDir = ProjectSettings.GlobalizePath("user://navmesh");
         var servers = new UiCode.ServerFolders(ProjectSettings.GlobalizePath("user://" + Ms2.Ui.Launch.ServerList.DefaultFileName), Settings.CommonDataDir);
         if (backdrop == null)
         {
@@ -252,13 +251,8 @@ public partial class SetupScreen : Control
         backdrop.ShowProgress("Building the UI from your client's movies (first launch with this client)...", indeterminate: false);
         shownPhase = null;
         Ms2.Formats.Pack.PackSet packs = null;
-        DataCache.QuestConfig quests = null;
-        // the archives' index files (2 MB) decide the entry lists a session reads: hashed again at every setup, so a changed
-        // index never opens with an old list (the archives themselves are hashed again before a build reads them)
-        try { foreach (var a in Ms2.Formats.Pack.PackIndex.Archives(data)) UiCode.Stamps.Hash(System.IO.Path.Combine(data, a + ".m2h"), reread: true); }
-        catch (System.Exception e) when (e is System.IO.IOException or System.UnauthorizedAccessException) { GD.PushWarning("table cache: " + e.Message); }
-        try { packs = Ms2.Formats.Pack.PackSet.Shared(data); quests = DataCache.QuestConfig.Current(packs); }
-        catch (System.Exception e) { GD.PushWarning("table cache: " + e.Message); }
+        try { packs = Ms2.Formats.Pack.PackSet.Shared(data); DataCache.ReadTables(packs, GameOptions.StringLanguage); }
+        catch (System.Exception e) { GD.PushWarning("client files: " + e.Message); }
         backdrop.SetTipPacks(packs);
         // the worker makes no engine call: the per-install folder and the build folders are read here, its log lines go
         // through EngineCalls
@@ -284,24 +278,16 @@ public partial class SetupScreen : Control
             // its machine code, compiled ahead of time for this machine, so no dialog's first open waits for the JIT
             if (UiCode.Built(data))
             {
-                progress("Compiling the UI code for this device", double.NaN);
+                progress("Compiling the UI code for this device", -1);
                 double? s = Precompiled.Compile(UiCode.DllPath(data));
                 if (s >= 0) EngineCalls.Print($"UI code precompiled in {s:F1} s");
             }
-            // the client tables the UI reads, parsed once per install (after the code: a new code key starts a new folder)
-            progress("Building the UI tables", double.NaN);
-            try
-            {
-                double s = UiCode.BuildTables(data);
-                if (s >= 0) EngineCalls.Print($"UI tables built: additional effects in {s:F1} s");
-            }
-            catch (System.Exception e) { EngineCalls.Warn("UI tables build failed: " + e.Message); }
-            // the client's tables the field and HUD read, once per install (UiCode.Prune keeps them with their client)
+            // the UI's layouts, fonts and images, once per install (UiCode.Prune keeps them with their client)
             if (packs != null)
                 try
                 {
                     var sw = System.Diagnostics.Stopwatch.StartNew();
-                    var built = DataCache.Build(packs, quests, progress);
+                    var built = DataCache.Build(packs, progress);
                     if (built.Count > 0) { EngineCalls.Print($"table cache built: {string.Join(", ", built)} in {sw.Elapsed.TotalSeconds:F1} s"); if (r == null) UiCode.Prune(data, servers); }
                     else if (Ui.PerfLog.On) EngineCalls.Print($"table cache: all current, checked in {sw.Elapsed.TotalMilliseconds:F0} ms");
                 }
@@ -322,7 +308,7 @@ public partial class SetupScreen : Control
             if (bakePcs)
                 try
                 {
-                    progress("Baking the player animations", double.NaN);
+                    progress("Baking the player animations", -1);
                     var sw = System.Diagnostics.Stopwatch.StartNew();
                     int n = Net.RemoteBakes.BuildAll(packs, spec);
                     if (n == 0 && Ui.PerfLog.On) EngineCalls.Print($"pc bakes: current, checked in {sw.Elapsed.TotalMilliseconds:F1} ms");
@@ -341,18 +327,6 @@ public partial class SetupScreen : Control
                     else if (Ui.PerfLog.On) EngineCalls.Print($"lamp heads: all {rep.Held} current, checked in {rep.Seconds * 1000:F1} ms");
                 }
                 catch (System.Exception e) { EngineCalls.Warn("lamp head build failed: " + e.GetBaseException().Message); }
-            // the start field's navmesh, once per install (NavConfig.Version): else the first session builds it while it plays
-            if (packs != null)
-                try
-                {
-                    progress("Building the start field's navigation", double.NaN);
-                    var sw = System.Diagnostics.Stopwatch.StartNew();
-                    long b0 = System.GC.GetTotalAllocatedBytes();
-                    double s = NavDebug.BuildStart(packs, nif, navDir);
-                    if (s >= 0) EngineCalls.Print($"navmesh {Field.StartField} built in {s:F1} s");
-                    else if (Ui.PerfLog.On) EngineCalls.Print($"navmesh {Field.StartField}: current, checked in {sw.Elapsed.TotalMilliseconds:F1} ms, {(System.GC.GetTotalAllocatedBytes() - b0) >> 10} KB allocated");
-                }
-                catch (System.Exception e) { EngineCalls.Warn("navmesh build failed: " + e.GetBaseException().Message); }
             try { UiCode.NoteUse(data, servers); }
             catch (System.Exception e) { EngineCalls.Warn("per-install files: the folder's use is not noted: " + e.GetType().Name); }
             return r;

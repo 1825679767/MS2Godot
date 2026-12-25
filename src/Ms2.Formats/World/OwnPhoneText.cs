@@ -1,7 +1,7 @@
 namespace Ms2.Formats.World;
 
 /// <summary>
-/// Our own texts of the phone pages of the npc shop, the black market, the mail and the world map, of the menu after a held finger and of the windows used with a gamepad, in the languages beside English
+/// Our own texts of the phone pages of the npc shop, the black market, the trade, the party search, the guild, the mail and the world map, of the menu after a held finger and of the windows used with a gamepad, in the languages beside English
 /// (<see cref="GameStrings.OwnFlashText"/>) and Korean (<see cref="OwnKoreanText"/>), by string folder. A language's table takes them
 /// where neither its data nor a translation file has the key.
 /// </summary>
@@ -17,6 +17,10 @@ public static class OwnPhoneText
         "pad_ok", "pad_no", "pad_close", "pad_back", "pad_restock", "pad_take", "pad_track", "pad_untrack", "pad_boss", "pad_portal", "pad_type",
         "pad_change", "pad_choose", "pad_more", "pad_move", "pad_put", "pad_tabs", "pad_categories", "pad_window", "pad_mark", "pad_unmark",
         "market_own", "market_not_taken",
+        "trade_open", "trade_changed", "trade_they_changed", "trade_mine_locked", "trade_both_first",
+        "trade_mesos", "trade_put_in", "trade_take_back", "trade_is_in", "trade_open_bag",
+        "party_listed",
+        "guild_choose", "guild_none", "guild_no_right", "guild_memo",
         "mail_wait", "mail_tick_first", "mail_no_ticks", "mail_first_page", "mail_last_page", "mail_no_answer", "mail_nothing_inside", "mail_offer_runs",
         "map_show", "map_locate", "map_finds", "map_taxi", "map_air_taxi", "map_boss", "map_portal",
     };
@@ -33,6 +37,11 @@ public static class OwnPhoneText
             "OK", "Nein", "Schließen", "Zurück", "Jetzt neue Waren holen?", "Herausnehmen", "Verfolgen", "Nicht mehr verfolgen", "Bossbeute", "Durch das Portal gehen", "Schreiben",
             "Ändern", "Wählen", "Mehr", "Aufnehmen", "Hier ablegen", "Reiter", "Kategorien", "Nächstes Fenster", "Markieren", "Markierung aufheben",
             "Meine Angebote", "Dieser Gegenstand kann nicht auf dem Schwarzmarkt verkauft werden.",
+            "Noch nicht gesperrt", "Geändert. Sieh nach", "Das andere Angebot hat sich geändert. Bitte sieh noch einmal nach.",
+            "Dein Angebot ist gesperrt.", "Erst müssen beide Seiten ihr Angebot sperren.", "Wie viele Mesos?", "Hineinlegen",
+            "Zurücknehmen", "Dieser Gegenstand liegt schon im Handel.", "Tasche öffnen",
+            "Entferne zuerst deinen Eintrag, um ihn zu ändern.",
+            "Wähle etwas aus der Liste.", "Hier ist noch nichts.", "Dein Gildenrang erlaubt das nicht.", "Meine Notiz",
             "Einen Moment, die letzte Anfrage ist noch nicht beantwortet.", "Hake zuerst Briefe an.", "Hier kann kein Brief angehakt werden.", "Das ist die erste Seite.", "Das ist die letzte Seite.", "Auf diesen Brief kann man nicht antworten.", "Es gibt nichts abzuholen.", "Ein Angebot kann gelöscht werden, wenn es gekauft oder abgelaufen ist.",
             "Zeigen: {0}", "Mein Standort", "Suchergebnisse", "Taxi nehmen", "Air-Taxi ({0})", "Bossbeute", "Portal betreten"),
         ["pt"] = Rows(
@@ -45,6 +54,11 @@ public static class OwnPhoneText
             "OK", "Não", "Fechar", "Voltar", "Buscar novos itens agora?", "Retirar", "Acompanhar", "Parar de acompanhar", "Recompensas do chefe", "Atravessar o portal", "Escrever",
             "Alterar", "Escolher", "Mais", "Pegar", "Colocar aqui", "Abas", "Categorias", "Próxima janela", "Marcar", "Desmarcar",
             "Meus anúncios", "Este item não pode ser vendido no Mercado Negro.",
+            "Ainda não travado", "Mudou. Veja de novo", "A outra oferta mudou. Confira de novo.",
+            "Sua oferta está travada.", "Primeiro os dois lados precisam travar.", "Quantos mesos?", "Colocar",
+            "Retirar", "Este item já está na troca.", "Abrir a bolsa",
+            "Remova o seu anúncio primeiro para alterá-lo.",
+            "Escolha algo na lista.", "Ainda não há nada aqui.", "O seu cargo na guilda não permite isso.", "Minha nota",
             "Um momento, o último pedido ainda não foi respondido.", "Marque cartas primeiro.", "Nenhuma carta aqui pode ser marcada.", "Esta é a primeira página.", "Esta é a última página.", "Esta carta não aceita resposta.", "Não há nada para receber.", "Uma oferta pode ser excluída depois de comprada ou encerrada.",
             "Mostrar: {0}", "Minha posição", "Resultados da busca", "Pegar o táxi", "Táxi aéreo ({0})", "Recompensas do chefe", "Entrar no portal"),
         ["fr"] = Rows(
@@ -57,6 +71,11 @@ public static class OwnPhoneText
             "OK", "Non", "Fermer", "Retour", "Renouveler les articles maintenant ?", "Retirer", "Suivre", "Ne plus suivre", "Récompenses du boss", "Passer le portail", "Écrire",
             "Modifier", "Choisir", "Plus", "Prendre", "Poser ici", "Onglets", "Catégories", "Fenêtre suivante", "Cocher", "Décocher",
             "Mes annonces", "Cet objet ne peut pas être vendu au marché noir.",
+            "Pas encore verrouillé", "Changé. Vérifie", "L'autre offre a changé. Vérifie-la à nouveau.",
+            "Ton offre est verrouillée.", "Les deux côtés doivent d'abord verrouiller leur offre.", "Combien de mesos ?", "Déposer",
+            "Reprendre", "Cet objet est déjà dans l'échange.", "Ouvrir le sac",
+            "Retire d'abord ton annonce pour la modifier.",
+            "Choisis quelque chose dans la liste.", "Il n'y a encore rien ici.", "Ton rang dans la guilde ne le permet pas.", "Ma note",
             "Un instant, la dernière demande n'a pas encore reçu de réponse.", "Coche d'abord des lettres.", "Aucune lettre ne peut être cochée ici.", "C'est la première page.", "C'est la dernière page.", "On ne peut pas répondre à cette lettre.", "Il n'y a rien à récupérer.", "Une offre peut être supprimée une fois achetée ou terminée.",
             "Afficher : {0}", "Ma position", "Résultats de la recherche", "Prendre le taxi", "Taxi aérien ({0})", "Récompenses du boss", "Entrer dans le portail"),
         ["es"] = Rows(
@@ -69,6 +88,11 @@ public static class OwnPhoneText
             "OK", "No", "Cerrar", "Volver", "¿Traer artículos nuevos ahora?", "Sacar", "Seguir", "Dejar de seguir", "Recompensas del jefe", "Cruzar el portal", "Escribir",
             "Cambiar", "Elegir", "Más", "Coger", "Dejar aquí", "Pestañas", "Categorías", "Ventana siguiente", "Marcar", "Desmarcar",
             "Mis anuncios", "Este objeto no se puede vender en el mercado negro.",
+            "Aún sin bloquear", "Ha cambiado. Revísala", "La otra oferta ha cambiado. Revísala de nuevo.",
+            "Tu oferta está bloqueada.", "Primero ambos lados deben bloquear su oferta.", "¿Cuántos mesos?", "Poner",
+            "Retirar", "Este objeto ya está en el intercambio.", "Abrir la bolsa",
+            "Retira primero tu anuncio para cambiarlo.",
+            "Elige algo de la lista.", "Aquí todavía no hay nada.", "Tu rango en el gremio no lo permite.", "Mi nota",
             "Un momento, la última petición aún no tiene respuesta.", "Marca cartas primero.", "Aquí no se puede marcar ninguna carta.", "Esta es la primera página.", "Esta es la última página.", "No se puede responder a esta carta.", "No hay nada que recoger.", "Una oferta se puede borrar cuando se ha comprado o ha terminado.",
             "Mostrar: {0}", "Mi posición", "Resultados de la búsqueda", "Tomar el taxi", "Taxi aéreo ({0})", "Recompensas del jefe", "Entrar en el portal"),
         ["cn"] = Rows(
@@ -81,6 +105,11 @@ public static class OwnPhoneText
             "确定", "否", "关闭", "返回", "现在刷新商品吗？", "取出", "追踪", "取消追踪", "首领奖励", "通过传送门", "输入",
             "更改", "选择", "更多", "拿起", "放在这里", "标签", "分类", "下一个窗口", "勾选", "取消勾选",
             "我的商品", "此道具无法在黑市出售。",
+            "尚未锁定", "已变更，请重新确认", "对方的物品已变更。请重新确认。",
+            "我的物品已锁定。", "双方都需要先锁定。", "要放入多少金币？", "放入",
+            "取回", "此道具已在交易中。", "打开背包",
+            "请先删除登记再修改。",
+            "请从列表中选择。", "这里还没有内容。", "您的公会等级无法进行此操作。", "我的备注",
             "请稍候，上一个请求尚未得到回应。", "请先勾选邮件。", "这里没有可以勾选的邮件。", "这是第一页。", "这是最后一页。", "无法回复此邮件。", "没有可以领取的内容。", "商品购买后或到期后才能删除。",
             "显示：{0}", "我的位置", "搜索结果", "乘坐出租车", "空中出租车（{0}）", "首领奖励", "进入传送门"),
         ["jp"] = Rows(
@@ -93,6 +122,11 @@ public static class OwnPhoneText
             "OK", "いいえ", "閉じる", "戻る", "今すぐ商品を入れ替えますか？", "取り出す", "追跡", "追跡をやめる", "ボスの報酬", "ポータルを通る", "入力",
             "変更", "選択", "その他", "持つ", "ここに置く", "タブ", "分類", "次のウィンドウ", "チェック", "チェックを外す",
             "出品中", "このアイテムはブラックマーケットに出品できません。",
+            "まだロックしていません", "変更あり。再確認してください", "相手の内容が変わりました。もう一度確認してください。",
+            "自分の内容はロック中です。", "先に両方がロックする必要があります。", "メルをいくら入れますか？", "入れる",
+            "戻す", "このアイテムはすでに取引に入っています。", "カバンを開く",
+            "変更するには、先に登録を削除してください。",
+            "リストから選んでください。", "まだ何もありません。", "ギルドでの階級ではできません。", "自分のメモ",
             "少々お待ちください。前の要求の返事がまだです。", "先に手紙をチェックしてください。", "ここにはチェックできる手紙がありません。", "最初のページです。", "最後のページです。", "この手紙には返信できません。", "受け取るものがありません。", "広告は購入後か期限切れ後に削除できます。",
             "表示：{0}", "現在地", "検索結果", "タクシーに乗る", "エアタクシー（{0}）", "ボスの報酬", "ポータルに入る"),
     };

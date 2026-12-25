@@ -38,6 +38,7 @@ game/ui/PadRadialView.cs	name	-	game data
 game/ui/create/CharacterCreateController.cs	s.Name ?? ""	-	game data
 game/ui/native/CommunityCanvas.cs	look.Name	1	not a name of a player: the text style of the name line
 game/ui/native/CommunityCanvas.cs	row.Name	1	masked before: the row holds what ShownName gave
+game/ui/native/GuildCanvas.Pages.cs	win.MasterName	1	masked before: the controller gives the window the shown name and finds the real one for the request
 game/ui/native/MapPainter.cs	f.Name	-	game data
 game/ui/native/NGameMenu.cs	name	-	game data
 game/ui/native/NMenuButton.cs	(Big ? "export_common_menu_big_" : "export_common_menu_") + name	-	game data
@@ -72,7 +73,7 @@ src/Ms2.Ui/FieldObjectStates.cs	lifts[name].Position	-	game data
 src/Ms2.Ui/FieldObjectStates.cs	m.Name	-	game data
 src/Ms2.Ui/FieldObjectStates.cs	name	-	game data
 src/Ms2.Ui/GameEventStates.cs	name	-	game data
-src/Ms2.Ui/GameTables.cs	new CacheStore.Outcome { Piece = BlackMarketItemIds.Piece, Source = "none", Diff = stopped.GetType().Name + ": " + stopped.Message }	1	not drawn: an exception's type in a log
+src/Ms2.Ui/GameTables.cs	new CacheStore.Outcome { Piece = "blackmarketnames", Source = "none", Diff = stopped.GetType().Name + ": " + stopped.Message }	1	not drawn: an exception's type in a log
 src/Ms2.Ui/GuildBook.cs	GetGrade(m.Grade)?.Name ?? ""	-	game data
 src/Ms2.Ui/GuildBook.cs	grade.Name	-	game data
 src/Ms2.Ui/GuildBook.cs	m.Name	13	masked where it is drawn: the line's function puts ShownName on it
@@ -165,14 +166,16 @@ src/Ms2.Ui/Hud/GuideEventController.cs	name	-	game data
 src/Ms2.Ui/Hud/GuideEventController.cs	target	-	game data
 src/Ms2.Ui/Hud/GuildDialogController.cs	Book.FindSearchResultByName(masterName)?.MasterId ?? 0	1	stays real: the lookup, the right and the request need the real name
 src/Ms2.Ui/Hud/GuildDialogController.cs	Book.GetSeason().Name ?? ""	-	game data
-src/Ms2.Ui/Hud/GuildDialogController.cs	Book.HasMemberPermission(name, 0x40)	1	stays real: the lookup, the right and the request need the real name
-src/Ms2.Ui/Hud/GuildDialogController.cs	Book.HasMemberPermission(name, 8)	1	stays real: the lookup, the right and the request need the real name
-src/Ms2.Ui/Hud/GuildDialogController.cs	Book.IsMaster(name)	1	stays real: the lookup, the right and the request need the real name
 src/Ms2.Ui/Hud/GuildDialogController.cs	g.Name	-	game data
 src/Ms2.Ui/Hud/GuildDialogController.cs	masterName	1	stays real: the lookup, the right and the request need the real name
-src/Ms2.Ui/Hud/GuildDialogController.cs	name	4	stays real: the lookup, the right and the request need the real name
+src/Ms2.Ui/Hud/GuildDialogController.cs	name	5	stays real: the lookup, the right and the request need the real name; one is the name of a text field
 src/Ms2.Ui/Hud/GuildDialogController.cs	old.Name	-	game data
 src/Ms2.Ui/Hud/GuildHouseUpgradeDialogController.cs	name	-	game data
+src/Ms2.Ui/Hud/GuildWindowState.cs	GiftTo.Name	1	masked before: the controller gives the window the shown name and finds the real one for the request
+src/Ms2.Ui/Hud/GuildWindowState.cs	m.Name	3	masked before: the controller gives the window the shown name and finds the real one for the request
+src/Ms2.Ui/Hud/GuildWindowState.cs	me.Name	1	masked before: the controller gives the window the shown name and finds the real one for the request
+src/Ms2.Ui/Hud/GuildWindowState.cs	tabs[0].Name	-	game data
+src/Ms2.Ui/Hud/GuildWindowState.cs	tabs[tab].Name	-	game data
 src/Ms2.Ui/Hud/HomeInfoDialogController.cs	m.Name ?? ""	1	stays real: the report request needs the real name
 src/Ms2.Ui/Hud/HomeInfoDialogController.cs	m.Owner	1	stays real: the report request needs the real name
 src/Ms2.Ui/Hud/HomeInfoDialogController.cs	name	-	game data
@@ -302,6 +305,7 @@ src/Ms2.Ui/Hud/PartyNotices.cs	name ?? ""	1	masked where it is drawn: OnResult p
 src/Ms2.Ui/Hud/PartyNotices.cs	s.Name	2	masked where it is drawn: the messenger puts ShownName on its invite line
 src/Ms2.Ui/Hud/PartyObserving.cs	target	-	game data
 src/Ms2.Ui/Hud/PartySearchRegisterDialogController.cs	target	-	game data
+src/Ms2.Ui/Hud/PartySearchWindow.cs	[Rows[row].Leader]	1	masked where it is made: the shown name goes back to the controller, which finds the real one
 src/Ms2.Ui/Hud/PartyVoteUi.cs	owner	1	masked where it is drawn: the line puts ShownName on it
 src/Ms2.Ui/Hud/PcBangDialogController.cs	target	-	game data
 src/Ms2.Ui/Hud/PetSystemDialogController.cs	name	-	game data
@@ -315,21 +319,27 @@ src/Ms2.Ui/Hud/PhoneChat.cs	[g.Header.Name]	2	masked where it is drawn: the valu
 src/Ms2.Ui/Hud/PhoneChat.cs	group.Member(index).Name	1	masked where it is drawn: the value is the shown name, the controller finds the real one
 src/Ms2.Ui/Hud/PhoneChatPage.cs	name	1	not drawn: the name of a callback of the window
 src/Ms2.Ui/Hud/PhoneCommunityQueryWindow.cs	isName	1	not a name: which of the two fields was tapped
-src/Ms2.Ui/Hud/PhoneCommunityWindow.cs	name	1	not a name of a player: the name of a drawn part
-src/Ms2.Ui/Hud/PhoneCommunityWindow.cs	name + " " + n++	1	not a name of a player: the name of a drawn part
 src/Ms2.Ui/Hud/PhoneCommunityWindow.cs	row.Name	2	masked before: the row holds what ShownName gave
 src/Ms2.Ui/Hud/PhoneEnchantWindow.cs	o.Name ?? ""	-	game data
+src/Ms2.Ui/Hud/PhoneGuildHost.cs	Rt.ToString(name)	-	game data
+src/Ms2.Ui/Hud/PhoneGuildPages.cs	name	2	masked before: the controller gives the window the shown name and finds the real one for the request
+src/Ms2.Ui/Hud/PhoneGuildWindow.Pages.cs	name + " name"	1	not a name of a player: the name of a drawn part
+src/Ms2.Ui/Hud/PhoneGuildWindow.Popups.cs	Guild.GiftTo?.Name ?? T("$s_guild_stroage_gift_popup_select_member")	2	masked before: the controller gives the window the shown name and finds the real one for the request
+src/Ms2.Ui/Hud/PhoneGuildWindow.cs	name	1	masked before: the controller gives the window the shown name and finds the real one for the request
 src/Ms2.Ui/Hud/PhoneMailSendWindow.cs	name + " label"	1	not a name: the label of a field
 src/Ms2.Ui/Hud/PhoneMailWindow.cs	card.Groom + " & " + card.Bride	1	masked where it is made: the value is the shown name
 src/Ms2.Ui/Hud/PhoneMailWindow.cs	open.Sender	1	masked where it is made: the value is the shown name
 src/Ms2.Ui/Hud/PhoneMailWindow.cs	r.Sender	1	masked where it is made: the value is the shown name
 src/Ms2.Ui/Hud/PhoneMapWindow.cs	name	-	game data
 src/Ms2.Ui/Hud/PhoneMarketHost.cs	MarketField.Name	1	not a name: the field an item is searched in
-src/Ms2.Ui/Hud/PhoneMarketWindow.cs	MarketField.Name	3	not a name: the field an item is searched in
 src/Ms2.Ui/Hud/PhoneMarketWindow.Form.cs	name + " label" + (i > 0 ? " " + i : "")	-	game data
 src/Ms2.Ui/Hud/PhoneMarketWindow.Form.cs	name + " to"	-	game data
 src/Ms2.Ui/Hud/PhoneMarketWindow.Sheet.cs	sale.Name	-	game data
 src/Ms2.Ui/Hud/PhoneMarketWindow.Sheet.cs	sheet.Name	-	game data
+src/Ms2.Ui/Hud/PhoneMarketWindow.cs	MarketField.Name	3	not a name: the field an item is searched in
+src/Ms2.Ui/Hud/PhonePartyRegisterWindow.cs	name	1	not a name: the label of a line
+src/Ms2.Ui/Hud/PhonePartySearchWindow.cs	r.Leader	1	masked where it is made: the value is the shown name
+src/Ms2.Ui/Hud/PhonePlayerTradeWindow.cs	tip.TryGetValue("tooltip", out object name) ? name : null	-	game data
 src/Ms2.Ui/Hud/PhoneQuestWindow.cs	name	-	game data
 src/Ms2.Ui/Hud/PhoneRemakeWindow.cs	p.Name	-	game data
 src/Ms2.Ui/Hud/PhoneUpgradeWindow.cs	name ?? ""	-	game data
@@ -456,12 +466,14 @@ src/Ms2.Ui/Launch/ServerPhoneWindow.cs	name + " label"	1	not shown: the name of 
 src/Ms2.Ui/LiveInteractObjects.cs	counts[name]	-	game data
 src/Ms2.Ui/LiveInteractObjects.cs	name	-	game data
 src/Ms2.Ui/OwnStateExit.cs	name	-	game data
+src/Ms2.Ui/Phone/PhoneKit.cs	name + " " + n++	1	not a name of a player: the name of a drawn part
 src/Ms2.Ui/Phone/PhoneMenuWindow.cs	name	2	masked where it is drawn: the value is the shown name, the controller finds the real one
 src/Ms2.Ui/Phone/PhoneSheet.cs	a.Name + " head " + i	-	game data
 src/Ms2.Ui/Phone/PhoneSheet.cs	a.Name + " line " + n++	-	game data
 src/Ms2.Ui/Phone/PhoneSheet.cs	a.Name + " value " + n	-	game data
 src/Ms2.Ui/Phone/PhoneTradeWindow.cs	data.TryGetValue("tooltip", out object name) ? name : null	-	game data
 src/Ms2.Ui/Phone/PhoneTradeWindow.cs	name + " " + i	-	game data
+src/Ms2.Ui/Phone/PhoneWindowHost.cs	TextInput(e, name, size, maxChars)	1	not a name: what the field is called
 src/Ms2.Ui/Phone/PinsView.cs	p.Name	1	the name the user typed: the map pin's
 src/Ms2.Ui/Phone/ProfilesView.cs	p.Name	1	the name the user typed: the settings profile's
 src/Ms2.Ui/QuestNotices.cs	table.ChapterText(d.Chapter)?.Name ?? ""	-	game data

@@ -28,7 +28,7 @@ public class FieldRuleFlagsTests
             var f = FieldData.FromEntry(packs, fd);
             if (f == null) continue;
             fields++;
-            var ui = FieldData.SelectedEnvironment(packs, fd).Element("ui");
+            var ui = Ms2.Ui.FeatureElements.SelectEnvironment(packs, fd).Element("ui");
             var s = (string)ui?.Attribute("fallDamage");
             bool want = Flag(s);
             if (!want) off++;
@@ -53,7 +53,7 @@ public class FieldRuleFlagsTests
             var f = FieldData.FromEntry(packs, fd);
             if (f == null) continue;
             fields++;
-            var env = FieldData.SelectedEnvironment(packs, fd);
+            var env = Ms2.Ui.FeatureElements.SelectEnvironment(packs, fd);
             var s = (string)(env.Element("property") ?? fd.Element("property"))?.Attribute("homeReturnable");
             bool want = Flag(s);
             if (!want) off++;

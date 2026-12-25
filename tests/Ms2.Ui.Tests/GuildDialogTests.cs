@@ -1154,7 +1154,7 @@ public class GuildDialogTests
         var root = SrcRoot();
         if (root == null) Assert.Ignore("no source tree next to the tests");
         var code = File.ReadAllText(Path.Combine(root, "src", "Ms2.Ui", "Hud", "GuildDialogController.cs"));
-        var calls = System.Text.RegularExpressions.Regex.Matches(code, "Host\\.Invoke\\(([a-z][A-Za-z0-9]*Page[0-9]?), \"([A-Za-z]+)\"")
+        var calls = System.Text.RegularExpressions.Regex.Matches(code, "\\bTell\\(([a-z][A-Za-z0-9]*Page[0-9]?), \"([A-Za-z]+)\"")
             .Select(m => (field: m.Groups[1].Value, method: m.Groups[2].Value)).Distinct().ToList();
         Assert.That(calls.Count, Is.GreaterThan(30), "the census found the page calls");
 
@@ -1530,6 +1530,25 @@ public class GuildDialogTests
         Assert.That((G(1, "result1"), G(1, "result2"), G(1, "left1"), G(1, "right1")), Is.EqualTo((false, true, "x", "m1,m2")));
         Assert.That((G(2, "leftSn"), G(2, "isWin"), G(2, "score"), G(2, "result1"), G(2, "result3"), G(2, "left1"), G(2, "right1"), G(2, "left3"), G(2, "time")),
             Is.EqualTo(("7", true, "c3e9|3|2|{2}", true, false, "m1,m2", "x", "", "c3d2|1|{1}|{2}")));
+    }
+
+    /// <summary>Streamer mode hides who fought in the rounds of a battle, as it hides the two guilds, and a switch with the page open is seen.</summary>
+    [Test]
+    [GameData]
+    public void StreamerModeHidesWhoFoughtInARound()
+    {
+        var (c, b, _, battles, _) = ChampionPage();
+        bool hidden = false;
+        c.Host.Model.StreamerMode = () => hidden;
+        b.Apply(new GuildMessage((byte)0x4a) { PvpHistory = new[] { Battle(7, 9, "WWLWL", 4_000_000_000 - 90000) } });
+        c.OpenCategoryPage("ChampionShipHistroy");
+        b.Apply(new GuildMessage((byte)0x4a) { PvpHistory = Array.Empty<GuildPvpHistory>() });
+        string Row(string k) => (string)c.Host.Get(battles.Last()[0], k);
+        Assert.That((Row("left1"), Row("right1")), Is.EqualTo(("m1,m2", "x")));
+        hidden = true;
+        c.OnStreamerModeChanged();
+        string[] shown = (Row("left1") + "," + Row("right1")).Split(',');
+        Assert.That(shown, Has.Length.EqualTo(3).And.All.Not.Empty.And.None.EqualTo("m1").And.None.EqualTo("m2").And.None.EqualTo("x"));
     }
 
     /// <summary>FUN_141974640 / FillPvpSeasonHistoryRow (@0x141974640, @0x141978bb0): a row per finished season, newest first, and the summed result.</summary>
