@@ -239,6 +239,7 @@ public sealed class PhoneMeasure
         if (!a.Box.Empty && a.Box.Less(Line) is var inner && inner.Has(box)) room = Common(room, inner);      // the area's own line is not what is in it
         if (button) room = box;
         else if (p.Kind == PhoneKind.Slot && p.Look != PhoneLook.None) room = box.Less(m.S(4));      // its frame is not what is in it
+        else if (p.Kind == PhoneKind.Picture && p.Look == PhoneLook.Field) room = box.Less(m.S(4));      // a bar's field neither
         if (button && p.Look != PhoneLook.None) { Buttons++; Body(s); }
         if (p.Chosen) Ring(s);
         if (p.Kind == PhoneKind.Slot) InSlot(s);

@@ -3,6 +3,7 @@ using Godot;
 using Ms2.Avm2.Flash;
 using Ms2.Ui;
 using Ms2.Ui.Hud;
+using Ms2.Ui.Phone;
 using Ms2Godot.Ui.Native;
 
 namespace Ms2Godot.Ui;
@@ -147,9 +148,10 @@ public partial class HudScene
         WatchPhoneMenu();
         var quests = PhoneQuests;
         var skills = PhoneSkills;
+        PhoneWindow enchant = PhoneEnchant ?? PhoneRemake ?? (PhoneWindow)PhoneEnchantSelect;
         var goods = PhoneShop;
         var map = PhoneMapPage?.Window;
-        if (phoneBag == null && quests == null && skills == null && goods == null && map == null && PhoneMail == null && PhoneMailSend == null
+        if (phoneBag == null && quests == null && skills == null && goods == null && map == null && enchant == null && PhoneMail == null && PhoneMailSend == null
             && PhoneCommunity == null && PhoneCommunityQuery == null) return;
         var screen = PhoneUi.ScreenOf(GetWindow());
         var layout = screen.Layout;
@@ -160,6 +162,7 @@ public partial class HudScene
         if (PhoneCommunity is { } community && layout != community.M.Screen.Layout) RelayoutPhoneCommunity();
         if (PhoneCommunityQuery is { } question && layout != question.M.Screen.Layout) RelayoutPhoneCommunityQuery();
         if (map != null && layout != map.M.Screen.Layout) RelayoutPhoneMap();
+        if (enchant != null && layout != enchant.M.Screen.Layout) RelayoutPhoneEnchant();
         RelayoutPhoneMail(screen);
     }
 

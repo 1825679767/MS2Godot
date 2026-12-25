@@ -182,6 +182,7 @@ src/Ms2.Ui/Hud/HomeOptionDialogController.cs	name	-	game data
 src/Ms2.Ui/Hud/HomeSaveSlotDialogController.cs	name	-	game data
 src/Ms2.Ui/Hud/HomeVisitGate.cs	targetName ?? ""	1	masked where it is drawn: the gate's callers put ShownName on it
 src/Ms2.Ui/Hud/HousingPointDialogController.cs	r.Name	-	game data
+src/Ms2.Ui/Hud/IEnchantWindow.cs	o.Name	-	game data
 src/Ms2.Ui/Hud/InventoryController.ItemBox.cs	name	-	game data
 src/Ms2.Ui/Hud/InventoryController.ItemRename.cs	new ItemNameChangeRequest(uid, name)	-	game data
 src/Ms2.Ui/Hud/InventoryController.UseFunctions.cs	name	1	the name the user typed: the partner of a couple item, and item names
@@ -314,12 +315,16 @@ src/Ms2.Ui/Hud/PhoneCommunityQueryWindow.cs	isName	1	not a name: which of the tw
 src/Ms2.Ui/Hud/PhoneCommunityWindow.cs	name	1	not a name of a player: the name of a drawn part
 src/Ms2.Ui/Hud/PhoneCommunityWindow.cs	name + " " + n++	1	not a name of a player: the name of a drawn part
 src/Ms2.Ui/Hud/PhoneCommunityWindow.cs	row.Name	2	masked before: the row holds what ShownName gave
+src/Ms2.Ui/Hud/PhoneEnchantWindow.cs	o.Name ?? ""	-	game data
 src/Ms2.Ui/Hud/PhoneMailSendWindow.cs	name + " label"	1	not a name: the label of a field
 src/Ms2.Ui/Hud/PhoneMailWindow.cs	card.Groom + " & " + card.Bride	1	masked where it is made: the value is the shown name
 src/Ms2.Ui/Hud/PhoneMailWindow.cs	open.Sender	1	masked where it is made: the value is the shown name
 src/Ms2.Ui/Hud/PhoneMailWindow.cs	r.Sender	1	masked where it is made: the value is the shown name
 src/Ms2.Ui/Hud/PhoneMapWindow.cs	name	-	game data
 src/Ms2.Ui/Hud/PhoneQuestWindow.cs	name	-	game data
+src/Ms2.Ui/Hud/PhoneRemakeWindow.cs	p.Name	-	game data
+src/Ms2.Ui/Hud/PhoneUpgradeWindow.cs	name ?? ""	-	game data
+src/Ms2.Ui/Hud/PhoneUpgradeWindow.cs	name + " count"	-	game data
 src/Ms2.Ui/Hud/PhotoStudioMenuDialogController.cs	name	-	game data
 src/Ms2.Ui/Hud/PlayInstrumentDialogController.cs	target	-	game data
 src/Ms2.Ui/Hud/PlayInstrumentDialogController.cs	writer	1	masked where it is drawn: the value is the shown name

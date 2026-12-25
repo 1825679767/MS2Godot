@@ -586,6 +586,7 @@ public partial class HudScene : Node, IUiStageHost
         unwatchEnchantTransform?.Invoke();
         unwatchEnchantTransform = null;
         UnloadEnchantSelect();
+        UnloadUpgradeWindows();
         UnloadItemOptionCreate();
         unwatchPrestige?.Invoke();
         unwatchPrestige = null;
@@ -712,6 +713,7 @@ public partial class HudScene : Node, IUiStageHost
         RelayoutPhoneMap();
         DropPhoneMenuLayout();
         RelayoutPhoneSkills();
+        RelayoutPhoneEnchant();
         RelayoutPhoneShop();
         RelayoutPhoneCommunity();
         RelayoutPhoneCommunityQuery();
@@ -7063,6 +7065,7 @@ public partial class HudScene : Node, IUiStageHost
         if (characterArt == null && characterArtStarted == null) PrepareCharacterArt();
         if (skillArt == null && skillArtStarted == null) PrepareSkillArt();
         if (shopArt == null && shopArtStarted == null) PrepareShopArt();
+        if (enchantArt == null && enchantArtStarted == null) PrepareEnchantArt();
         PrepareStoreArt();
         PrepareMailArt();
         PrepareGroupWindowArt();

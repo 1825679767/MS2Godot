@@ -111,6 +111,7 @@ public partial class PhoneWindows
     /// the original's player leaves it with a key: here that cross is the back key.</summary>
     bool OnTalkCross(Vector2 at)
     {
+        if (front?.Phone is { Own: true }) return false;       // it covers the talk, and has a cross
         if (talkBehind == null || Gone(talkBehind) || talkBehind.Host.Controller is not TalkCinematicController { Native: Ms2.Ui.Phone.TalkPhoneWindow talk }) return false;
         talk.Settle();
         if (talk.Bar.Find("close") is not { } cross) return false;
