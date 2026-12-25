@@ -34,10 +34,10 @@ public sealed class PhoneTradeWindow : PhoneWindow, IPhoneBagPage
             if (w.PopupName == ItemPopup) w.Mark(w.Popup);      // whether its item can go in now
         }
         protected override void WaitBegan() => w.Changed?.Invoke();
-        public override void MarkChanged(int slot)
+        public override void MarkChanged(int slot, bool again)
         {
-            base.MarkChanged(slot);
-            w.Say(w.Own("they_changed"));
+            base.MarkChanged(slot, again);
+            if (!again) w.Say(w.Own("they_changed"));
         }
         public bool Waits => Awaits;
         public void Pass(double dt) => PassTime(dt);
@@ -379,27 +379,22 @@ public sealed class PhoneTradeWindow : PhoneWindow, IPhoneBagPage
         return controller.Book.Items.FindFreeSlot() < 0 ? PhoneMarkup.Text(Common(0x82f)) : null;
     }
 
-    bool counted;
-
     /// <summary>The bag checks and sends it as for a right click with the mouse, and asks for a part of a stack here.</summary>
     void PutIn(long uid)
     {
         if (WhyNot(uid) is { } why) { Mark(Popup); Say(why); return; }
         ClosePopup();
-        counted = false;
         var bag = Bag.Controller;
-        if (bag.TryAddToTrade(bag.FindItem(uid)) == 1 && !counted) state.AddBegan();
+        bag.TryAddToTrade(bag.FindItem(uid));
     }
 
     bool AskCount(long uid, int have)
     {
-        counted = true;
         AskNumber(new PhoneNumberAsk(PhoneMarkup.Text(Common(0x842)), 1, have, have, Word("s_word_ok", T("$s_ms2godot_shop_take")), No, n =>
         {
             if (WhyNot(uid) is { } why) { Say(why); return; }
             var bag = Bag.Controller;
             if (n > bag.FindItem(uid).Count) { Say(Wait); return; }
-            state.AddBegan();
             bag.TradeIn(uid, (int)n);
         }));
         return true;

@@ -29,16 +29,23 @@ public interface ITradeWindow
     void SetOwned(long mesos) { }
     /// <summary>The mesos the server says a side offers, grouped.</summary>
     void SetSideMeso(bool mine, string text);
-    /// <summary>A slot is filled again.</summary>
+    /// <summary>The server filled a slot or emptied it.</summary>
     void SlotChanged(bool mine, int slot);
+    /// <summary>A slot is to be drawn again, with the same in it: no answer to anything.</summary>
+    void SlotAgain(bool mine, int slot);
     /// <summary>A side has locked its offer, or no longer.</summary>
     void SetLatch(bool mine, bool on);
-    /// <summary>The partner's offer became another one after I had locked: a slot of it, or its mesos (-1).</summary>
-    void MarkChanged(int slot);
+    /// <summary>The partner's offer became another one after I had locked: a slot of it, or its mesos (-1). <paramref name="again"/>:
+    /// the player was told so before.</summary>
+    void MarkChanged(int slot, bool again = false);
     /// <summary>The server refused what was asked for, or nothing was sent: the buttons take a press again.</summary>
     void AnswerCame();
     /// <summary>The confirm is on its way: neither button takes a press.</summary>
     void ConfirmWaits();
+    /// <summary>An item of the bag is about to be sent in; false while the same one is on its way already.</summary>
+    bool AddBegins(long uid);
+    /// <summary>An item of mine is about to be asked back; false while it is on its way already, or cannot come back now.</summary>
+    bool RemoveBegins(int slot);
 
     /// <summary>Back or Escape closed something inside the window.</summary>
     bool StepBack() => false;

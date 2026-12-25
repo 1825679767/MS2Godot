@@ -25,11 +25,12 @@ public partial class TradeWindowTests
         double now;
 
         public const int Gear = 0, Bound = 1;
+        public bool Hidden;
 
         public Phone()
         {
             var packs = TestData.Packs(DataSets.Dir());
-            model = new UiModel(new GameTables(packs, "en")) { FeatureEnabledByName = f => LobbyFeatures.IsEnabled(packs, f), HasLocalPlayer = true };
+            model = new UiModel(new GameTables(packs, "en")) { FeatureEnabledByName = f => LobbyFeatures.IsEnabled(packs, f), HasLocalPlayer = true, StreamerMode = () => Hidden };
             (model.Tables.TradeMinMeso, model.Tables.TradeMaxMeso) = (100, 1_000_000);
             static EquipItem Of(int id, long uid, short slot, int count, int rule) => new() { Id = id, Uid = uid, InventorySlot = slot, Amount = count, Rarity = 1, Transfer = new() { Rule = rule } };
             Book.Apply(new ItemMessage.LoadTab(0, new[] { Of(11300001, 1, Gear, 1, 4), Of(11300001, 2, Bound, 1, 0) }));
@@ -39,6 +40,7 @@ public partial class TradeWindowTests
                 Book = new TradeBook { Send = Out.Add, Common = id => $"#{id:x}" }, OwnedMeso = () => 500_000, SummaryEnabled = () => false,
                 ShowBox = (_, _) => { }, AskSummary = (_, _) => 0, DropSummaryBox = _ => { },
             };
+            C.Book.Dialog = () => C.IsClosed ? null : C;
             Open(PhonePartsTests.Phone);
             Out.Clear();
         }
@@ -102,6 +104,21 @@ public partial class TradeWindowTests
             now++;
         }
 
+        /// <summary>A finger goes up over a list: so far in all, told in so many moves, in so many seconds. Gives where the list rests.</summary>
+        public int Flick(PhoneArea area, int way, int moves, double time)
+        {
+            W.Settle();
+            var v = area.List.View;
+            double x = v.X + v.W / 2.0, y = v.Bottom - 20;
+            area.List.Scroll.Jump(0);
+            W.MouseDown(x, y);
+            for (int i = 1; i <= moves; i++) { now += time / moves; W.MouseMove(x, y - (double)way * i / moves); }
+            W.MouseUp(x, y - way, false);
+            for (int i = 0; i < 200; i++) W.Advance(0.02);
+            now += 10;
+            return area.List.Scroll.Offset;
+        }
+
         public void Tab(int kind) { Bag.Native.SelectTab(0); W.Bag.Pick(kind); for (int i = 0; i < 3; i++) Bag.Process(); W.Settle(); }
         public void ShowStack()
         {
@@ -117,7 +134,33 @@ public partial class TradeWindowTests
         public void Type(string digits) { foreach (char d in digits) Tap(W.Popup, d.ToString()); }
     }
 
+    [Test, GameData]
+    public void InStreamerModeThePhoneDrawsNoPartnersName()
+    {
+        var p = new Phone();
+        p.C.Book.Begin(9, "Partner", "");
+        p.Turn(PhonePartsTests.Phone);
+        string Drawn() { p.W.Settle(); return string.Join("|", p.W.Areas.SelectMany(a => a.Parts).SelectMany(q => q.Texts).Select(t => t.Text)); }
+        Assert.That(Drawn(), Does.Contain("Partner"));
+        p.Hidden = true;
+        p.C.OnStreamerModeChanged();
+        Assert.That(Drawn(), Does.Not.Contain("Partner"));
+    }
+
     static readonly PhoneScreen Small = new(2400, 1080, 400, Left: 100);
+
+    /// <summary>The engine tells of a finger once a frame, so a slow one tells of a whole flick in one or two moves.</summary>
+    [Test, GameData]
+    public void AFlickOverTheKindsGoesAsFarInASlowFrameAsInManyFastOnes()
+    {
+        var p = new Phone();
+        p.W.Settle();
+        int row = p.W.Kinds.List.Row, way = row * 2, many = p.Flick(p.W.Kinds, way, 12, 0.12);
+        Assert.That((p.W.Kinds.List.Scroll.Max > 5 * row, many % row), Is.EqualTo((true, 0)));
+        Assert.That(many, Is.GreaterThanOrEqualTo(3 * row), "it runs on when the finger lets go");
+        Assert.That(new[] { 1, 2, 3 }.Select(moves => p.Flick(p.W.Kinds, way, moves, 0.12)), Is.All.EqualTo(many).Within(row).And.All.GreaterThanOrEqualTo(3 * row));
+        Assert.That(p.Flick(p.W.Kinds, (int)p.W.M.Swipe - 1, 3, 0.12), Is.Zero, "a tap that trembles moves nothing");
+    }
 
     [Test, GameData]
     public void ATapOnAnItemOfTheBagOnlyShowsItAndItsButtonPutsItInOnce()

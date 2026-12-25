@@ -110,7 +110,7 @@ public abstract class TradeState : ITradeWindow
 
     public void SetOwned(long mesos) => OwnedChanged?.Invoke(mesos);
 
-    public virtual void MarkChanged(int slot)
+    public virtual void MarkChanged(int slot, bool again = false)
     {
         changed |= slot < 0 ? MesoBit : 1 << slot;
         if (slot >= 0) MarkSlot(slot);
@@ -151,7 +151,12 @@ public abstract class TradeState : ITradeWindow
 
     public virtual void SlotChanged(bool mine, int slot)
     {
-        if (mine) { removing &= ~(1 << slot); Adding = false; }
+        if (mine) { removing &= ~(1 << slot); adding.Clear(); }
+        SlotAgain(mine, slot);
+    }
+
+    public virtual void SlotAgain(bool mine, int slot)
+    {
         MarkSlot(Numbered(mine, slot));
         Filled?.Invoke();
     }
@@ -163,15 +168,26 @@ public abstract class TradeState : ITradeWindow
     /// <summary>Takes an item back out of my side.</summary>
     public void Remove(int slot)
     {
-        if (!IsMine(slot) || !Editable || ItemIn(slot) == 0 || (removing & 1 << slot % Slots) != 0) return;
-        removing |= 1 << slot % Slots;
-        Await();
-        Report("notifySlotUse", [BindingOf(slot), 1]);
+        if (IsMine(slot)) Report("notifySlotUse", [BindingOf(slot), 1]);
     }
 
-    /// <summary>An item of the bag is on its way into my side: the next one waits, for its slot is known only with the answer.</summary>
-    public bool Adding { get; private set; }
-    public void AddBegan() { Adding = true; Await(); }
+    public bool RemoveBegins(int slot)
+    {
+        if (!Editable || ItemIn(MySlots + slot) == 0 || (removing & 1 << slot) != 0) return false;
+        removing |= 1 << slot;
+        Await();
+        return true;
+    }
+
+    readonly HashSet<long> adding = new();
+    /// <summary>An item of the bag is on its way into my side.</summary>
+    public bool Adding => adding.Count != 0;
+    public bool AddBegins(long uid)
+    {
+        if (!adding.Add(uid)) return false;
+        Await();
+        return true;
+    }
 
     /// <summary>Puts the item into the chat line, from either side.</summary>
     public void Link(int slot) { if (ItemIn(slot) != 0) Report("notifySlotShiftClick", [BindingOf(slot)]); }
@@ -318,8 +334,9 @@ public abstract class TradeState : ITradeWindow
 
     public void AnswerCame()
     {
-        lockOut = ConfirmOut = Adding = false;
+        lockOut = ConfirmOut = false;
         removing = 0;
+        adding.Clear();
         Mark(TradeDirty.Buttons | TradeDirty.Mesos);
     }
 
@@ -329,7 +346,8 @@ public abstract class TradeState : ITradeWindow
     protected void PassTime(double dt)
     {
         if (!Awaits || (waited += dt) < LongestWait) return;
-        (lockOut, removing, Adding) = (false, 0, false);
+        (lockOut, removing) = (false, 0);
+        adding.Clear();
         Mark(TradeDirty.Buttons | TradeDirty.Mesos);
     }
 }
@@ -395,9 +413,9 @@ public sealed class TradeWindow : TradeState, IDrawnWindow
     public TradeDirty TakeDirty() { var d = dirty; dirty = TradeDirty.None; return d; }
     public int TakeSlots() { int s = slotDirty; slotDirty = 0; return s; }
 
-    public override void SlotChanged(bool mine, int slot)
+    public override void SlotAgain(bool mine, int slot)
     {
-        base.SlotChanged(mine, slot);
+        base.SlotAgain(mine, slot);
         // the tooltip of a slot that is filled again under the mouse follows what is in it now
         if (hover == new TradeHit(TradeSpot.Slot, Numbered(mine, slot))) Hovered?.Invoke(hover, hover);
     }

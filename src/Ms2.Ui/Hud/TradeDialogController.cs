@@ -178,14 +178,36 @@ public sealed class TradeDialogController : UiController, ITradeDialog, IDragSlo
         if (Host?.Entity == null || slot < 0 || slot >= SlotCount) return;
         (isMine ? mine : target)[slot] = item;
         DropSummary();
-        PushSlot(isMine, slot);
-        if (!isMine && targetAtLock != null) Native?.MarkChanged(slot);
+        if (Native != null) Native.SlotChanged(isMine, slot); else Host.Push(SlotName(isMine, slot));
+        if (!isMine && targetAtLock != null) MarkChanged(slot);
     }
 
-    /// <summary>The slot's vfunc_10: filled again.</summary>
+    /// <summary>The slot's vfunc_10: drawn again.</summary>
     void PushSlot(bool isMine, int slot)
     {
-        if (Native != null) Native.SlotChanged(isMine, slot); else Host.Push(SlotName(isMine, slot));
+        if (Native != null) Native.SlotAgain(isMine, slot); else Host.Push(SlotName(isMine, slot));
+    }
+
+    // what the partner changed since I locked last, for our own windows: a bit for each slot, then one for the mesos
+    int targetChanged;
+    void MarkChanged(int slot, bool again = false)
+    {
+        targetChanged |= 1 << (slot < 0 ? SlotCount : slot);
+        Native?.MarkChanged(slot, again);
+    }
+
+    // the partner's offer as I saw it when I pressed Lock, until the server answers
+    Item[] targetAtPress;
+    long targetMesoAtPress;
+
+    /// <summary>The lock is answered: what the partner changed between the press and the answer was not seen when I locked.</summary>
+    void MarkChangedSincePress()
+    {
+        targetChanged = 0;
+        if (targetAtPress is not { } was) return;
+        targetAtPress = null;
+        for (int i = 0; i < SlotCount; i++) if (was[i]?.Uid != target[i]?.Uid || was[i]?.Count != target[i]?.Count) MarkChanged(i);
+        if (targetMesoAtPress != targetSideMeso) MarkChanged(-1);
     }
 
     /// <summary>ClearTradeSlot @0x141b27fa0: the side's slot emptied and pushed again.</summary>
@@ -202,7 +224,7 @@ public sealed class TradeDialogController : UiController, ITradeDialog, IDragSlo
         if (Native != null)
         {
             Native.SetSideMeso(side == 1, Group(meso));
-            if (changed && side != 1 && targetAtLock != null) Native.MarkChanged(-1);
+            if (changed && side != 1 && targetAtLock != null) MarkChanged(-1);
             UpdateFee(meso, side == 1);
             return;
         }
@@ -223,11 +245,15 @@ public sealed class TradeDialogController : UiController, ITradeDialog, IDragSlo
     {
         if (Host?.Entity == null) return;
         if (isMine) MineLatched = on; else PartnerLatched = on;
-        if (isMine && on && targetAtLock == null) targetAtLock = TargetOffer();
+        if (isMine && on) targetAtLock ??= targetAtPress is { } seen ? TradeSummary.Offer.Of(seen, targetMesoAtPress) : TargetOffer();
         if (!on) DropSummary();
         SystemSound?.Invoke(on ? "trade_lock" : "trade_unlock");
         if (!on) confirmSent = false;
         ShowLatch(isMine, on);
+        if (!isMine || !on) return;
+        MarkChangedSincePress();
+        // refused or never sent, the number typed is not what is locked
+        if (Native != null && mySideMeso is { } laid) ShowSideMeso(true, laid);
     }
 
     /// <summary>FUN_141b297e0 @0x141b297e0: results 0xd, 0xe, 0x11, 0x12, 0x13 clear my meso input.</summary>
@@ -235,7 +261,10 @@ public sealed class TradeDialogController : UiController, ITradeDialog, IDragSlo
     {
         if (Host?.Entity == null) return;
         Native?.AnswerCame();
-        if (code is 0xe or 0xd or 0x11 or 0x12 or 0x13) SetMesoInput(0);
+        if (code is not (0xe or 0xd or 0x11 or 0x12 or 0x13)) return;
+        Book?.MesoRefused(mySideMeso ?? 0);
+        SetMyMeso(Laid + Owned);
+        SetMesoInput(0);
     }
 
     // ---- load --------------------------------------------------------------------------------------------------------
@@ -250,6 +279,8 @@ public sealed class TradeDialogController : UiController, ITradeDialog, IDragSlo
         mySideMeso = null;
         targetSideMeso = 0;
         targetAtLock = null;
+        targetAtPress = null;
+        targetChanged = 0;
         confirmSent = false;
     }
 
@@ -330,7 +361,12 @@ public sealed class TradeDialogController : UiController, ITradeDialog, IDragSlo
         internal long TargetMeso;
         internal bool MineLatched, PartnerLatched, ConfirmSent;
         internal TradeSummary.Offer AtLock;
+        internal Item[] AtPress;
+        internal long MesoAtPress;
+        internal int Changed;
     }
+
+    public bool AddBegins(long uid) => Native?.AddBegins(uid) != false;
 
     bool confirmSent;   // the confirm went out, and neither side has unlocked since
 
@@ -342,6 +378,7 @@ public sealed class TradeDialogController : UiController, ITradeDialog, IDragSlo
         {
             Mine = (Item[])mine.Clone(), Target = (Item[])target.Clone(), MesoText = MesoText(), MyMeso = mySideMeso, TargetMeso = targetSideMeso,
             MineLatched = MineLatched, PartnerLatched = PartnerLatched, ConfirmSent = confirmSent, AtLock = targetAtLock,
+            AtPress = targetAtPress, MesoAtPress = targetMesoAtPress, Changed = targetChanged,
         };
     }
 
@@ -352,6 +389,7 @@ public sealed class TradeDialogController : UiController, ITradeDialog, IDragSlo
         was.Mine.CopyTo(mine, 0);
         was.Target.CopyTo(target, 0);
         (mySideMeso, targetSideMeso, targetAtLock) = (was.MyMeso, was.TargetMeso, was.AtLock);
+        (targetAtPress, targetMesoAtPress) = (was.AtPress, was.MesoAtPress);
         for (int i = 0; i < SlotCount; i++) { PushSlot(true, i); PushSlot(false, i); }
         ShowSideMeso(false, was.TargetMeso);
         ShowSideMeso(true, was.MyMeso ?? 0);
@@ -359,6 +397,7 @@ public sealed class TradeDialogController : UiController, ITradeDialog, IDragSlo
         UpdateFee(NumberText.ParseInt64W(NumberText.NumericText(was.MesoText)), true);
         if (was.MineLatched) ShowLatch(true, true);
         if (was.PartnerLatched) ShowLatch(false, true);
+        for (int i = 0; i <= SlotCount; i++) if ((was.Changed & 1 << i) != 0) MarkChanged(i < SlotCount ? i : -1, again: true);
         if (!was.ConfirmSent) return;
         if (Native != null) { Native.ConfirmWaits(); return; }
         foreach (string name in new[] { "m_btnConfirm", "m_btnCancel" }) if (Host.Child(name) is { } b) Host.Set(b, "enabled", false);
@@ -408,7 +447,7 @@ public sealed class TradeDialogController : UiController, ITradeDialog, IDragSlo
     /// </summary>
     void BindControls()
     {
-        SetMyMeso(Owned);
+        SetMyMeso(Laid + Owned);        // nothing is laid in yet, but for a window that takes another's place
         if (Native != null)
         {
             Native.SetMesoMax(Group(MaxMeso).Length);
@@ -461,8 +500,10 @@ public sealed class TradeDialogController : UiController, ITradeDialog, IDragSlo
     public override void OnStatus(StatusEvent e)
     {
         if (e != StatusEvent.Meso || Host?.Entity == null || Book == null) return;
-        SetMyMeso(Book.LastMesoSent + Owned);
+        SetMyMeso(Laid + Owned);
     }
+
+    long Laid => Book?.LastMesoSent ?? 0;
 
     /// <summary>SetMesoText @0x141b28d10: feature 0xc5 the meso number text (FUN_141275860) in the active language's digit grouping, else "".</summary>
     void SetMesoText(bool isMine, long meso)
@@ -555,6 +596,7 @@ public sealed class TradeDialogController : UiController, ITradeDialog, IDragSlo
     public bool OnMesoInputFocusLost()
     {
         if (myInput == null && Native == null || Host?.Entity == null || closing) return true;
+        if (MineLatched && Native != null) return true;     // locked while it was typed: the server takes nothing now
         long parsed = NumberText.ParseInt64W(NumberText.NumericText(MesoText()));
         long meso = parsed;
         if (meso < 0) meso = 0;
@@ -617,7 +659,9 @@ public sealed class TradeDialogController : UiController, ITradeDialog, IDragSlo
                 if (args.Length > 0)
                 {
                     long meso = NumberText.ParseInt64W(Rt.ToString(args[0]));
-                    if (ValidateMeso(meso)) Book?.SendLock(); else Native?.AnswerCame();
+                    if (!ValidateMeso(meso)) { Native?.AnswerCame(); return true; }
+                    (targetAtPress, targetMesoAtPress) = ((Item[])target.Clone(), targetSideMeso);
+                    Book?.SendLock();
                 }
                 return true;
             case "onconfirm":
@@ -782,7 +826,7 @@ public sealed class TradeDialogController : UiController, ITradeDialog, IDragSlo
                 }
                 else Button?.Invoke("notifySlotUse");
             }
-            else if (isMine)
+            else if (isMine && Native?.RemoveBegins(i) != false)
             {
                 var item = mine[i];
                 if (item != null) ItemSound?.Invoke(item);
@@ -844,7 +888,7 @@ public sealed class TradeDialogController : UiController, ITradeDialog, IDragSlo
         if (!ParseSlot(source, out bool isMine, out int i)) return false;
         var item = SlotItem(isMine, i);
         if (item != null) ItemSound?.Invoke(item);
-        if (isMine) Book?.SendRemoveItem(item?.Uid ?? 0, i);
+        if (isMine && Native?.RemoveBegins(i) != false) Book?.SendRemoveItem(item?.Uid ?? 0, i);
         RefreshSlot(source);
         return true;
     }

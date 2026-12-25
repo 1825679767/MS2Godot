@@ -28,7 +28,8 @@ public partial class TradeWindowTests
         public readonly List<Action<bool>> Answers = new();
         public readonly TradeDialogController C;
         public UiHost Host;
-        public bool Summary;
+        public bool Summary, Hidden;
+        public long Owned = 500_000;
         public TradeState W => (TradeState)C.Native;
         public TradeWindow Pc => (TradeWindow)C.Native;
         readonly UiModel model;
@@ -36,11 +37,11 @@ public partial class TradeWindowTests
 
         public Table(bool movie = false)
         {
-            model = new UiModel(new GameTables(packs, "en")) { FeatureEnabledByName = f => LobbyFeatures.IsEnabled(packs, f), HasLocalPlayer = true };
+            model = new UiModel(new GameTables(packs, "en")) { FeatureEnabledByName = f => LobbyFeatures.IsEnabled(packs, f), HasLocalPlayer = true, StreamerMode = () => Hidden };
             (model.Tables.TradeMinMeso, model.Tables.TradeMaxMeso) = (100, 1_000_000);
             C = new TradeDialogController
             {
-                Book = new TradeBook { Send = Sent.Add, Common = id => $"#{id:x}" }, OwnedMeso = () => 500_000, SummaryEnabled = () => Summary,
+                Book = new TradeBook { Send = Sent.Add, Common = id => $"#{id:x}" }, OwnedMeso = () => Owned, SummaryEnabled = () => Summary,
                 ShowBox = (_, type) => Boxes.Add(type), AskSummary = (_, answer) => { Answers.Add(answer); return Answers.Count; }, DropSummaryBox = _ => { },
             };
             Open(movie);
@@ -59,6 +60,20 @@ public partial class TradeWindowTests
             Assert.That(Host.Load(), Is.True);
         }
 
+        /// <summary>The open window becomes another one, as the hud replaces it.</summary>
+        public void Swap(bool movie)
+        {
+            var (was, old) = (C.TakeShown(), Host);
+            old.Unload();
+            stage?.Release();
+            stage = null;
+            Open(movie);
+            C.ShowAgain(was);
+            for (int i = 0; i < 5; i++) Host.Player.Tick();
+        }
+        /// <summary>The server's answer to mesos: what is owned, and what lies in the trade.</summary>
+        public void Answer(long owned, long laid) { Owned = owned; C.OnStatus(StatusEvent.Meso); C.SetSideMeso(1, laid); }
+
         public NativeWindowHost Stage => stage;
         NativeWindowHost stage;
         /// <summary>A frame of a window that moves.</summary>
@@ -70,6 +85,23 @@ public partial class TradeWindowTests
         public void RightClick(int slot) { var (x, y) = Row(slot); Pc.RightDown(x, y); Pc.RightUp(x, y); }
         public void Type(string text) { W.TypeMeso(); Host.Player.TypeInto(W.Meso.Field, text); }
         public void BothLock() { C.SetLatch(true, true); C.SetLatch(false, true); }
+    }
+
+    [Test, GameData]
+    public void InStreamerModeThePartnerIsNotNamed()
+    {
+        var t = new Table();
+        t.C.Book.Begin(9, "Partner", "");
+        t.Swap(false);
+        Assert.That(t.W.NameOf(false), Is.EqualTo("Partner"));
+        t.Hidden = true;
+        t.C.OnStreamerModeChanged();
+        Assert.That(t.W.NameOf(false), Is.Not.Empty.And.Not.Contain("Partner"));
+        t.Swap(false);
+        Assert.That(t.W.NameOf(false), Is.Not.Empty.And.Not.Contain("Partner"), "nor in the window it becomes");
+        t.Hidden = false;
+        t.C.OnStreamerModeChanged();
+        Assert.That(t.W.NameOf(false), Is.EqualTo("Partner"));
     }
 
     static readonly IOutPacket[] Nothing = Array.Empty<IOutPacket>();

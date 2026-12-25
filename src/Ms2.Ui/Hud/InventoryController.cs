@@ -1973,13 +1973,18 @@ public sealed partial class InventoryController : UiController, IInventoryBindin
             }
             if (!ItemTradeRules.AsksCount(item, now) || ShiftHeld())
             {
-                book.SendAddItem(item.Uid, (int)item.Count, slot);
-                ItemSound?.Invoke(item);
+                if (book.SendAddItem(item.Uid, (int)item.Count, slot)) ItemSound?.Invoke(item);
             }
-            else ShowTradeCountInput(item.Uid, (int)item.Count, (int)item.Data.SlotMax);
+            else
+            {
+                countAskedIn = book.Number;
+                ShowTradeCountInput(item.Uid, (int)item.Count, (int)item.Data.SlotMax);
+            }
         }
         return 1;
     }
+
+    int? countAskedIn;      // the trade the count was asked for: its box outlives it
 
     /// <summary>A window that shows the bag inside asks for the part of a stack itself (the item, how many there are): true, and no box
     /// opens. Its answer is <see cref="TradeIn"/>.</summary>
@@ -2013,10 +2018,9 @@ public sealed partial class InventoryController : UiController, IInventoryBindin
             NoticeText?.Invoke(Ms2.Quest.ClientFormat.Format(Model.Tables.Common(0xee), 1, item.Count));
             return;
         }
-        if (Trade() is not { } book) return;
+        if (Trade() is not { } book || countAskedIn is { } asked && asked != book.Number) return;
         int slot = book.Items.FindFreeSlot();
-        if (slot < 0) return;
-        book.SendAddItem(uid, count, slot);
+        if (slot < 0 || !book.SendAddItem(uid, count, slot)) return;
         if (FindItem(uid) is { } sounded) ItemSound?.Invoke(sounded);
     }
 
