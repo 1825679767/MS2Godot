@@ -14,8 +14,6 @@ namespace Ms2.Video.Tests;
 [DataFixture]
 public class UsmSubtitleListTests
 {
-    static readonly string[] Archives = { "Resource/Movie/Common", "Resource/Movie/Item", "Resource/Movie/Emotion" };
-
     static readonly string[] Both = { "customize_intro.usm", "kilianstruth.usm", "lapenta_frontier.usm" };
     static readonly string[] KmsOnly = { "skyfortress_intro.usm" };
     static readonly string[] Gms2Only =
@@ -25,20 +23,28 @@ public class UsmSubtitleListTests
         "na/skyfortress_intro.usm",
     };
 
+    static readonly string[] Chinese =      // one archive for all movies, so the names have the folder
+    {
+        "common/cn/common_opening.usm", "common/cn/jobintro_assassin.usm", "common/cn/jobintro_berserker.usm", "common/cn/jobintro_heavygunner.usm",
+        "common/cn/jobintro_knight.usm", "common/cn/jobintro_priest.usm", "common/cn/jobintro_ranger.usm", "common/cn/jobintro_thief.usm",
+        "common/cn/jobintro_wizard.usm", "common/cn/kilianstruth.usm", "common/cn/skyfortress_intro.usm", "common/lapenta_frontier.usm",
+    };
+
     [Test]
     [GameData]
     public void EveryMovieSubtitleIsOnTheShownChannelAndTranslates()
     {
         var data = DataSets.Dir();
-        if (!File.Exists(Path.Combine(data, "Resource/Movie/Common.m2d"))) Assert.Ignore($"{DataSets.Var}: no movie archives");
+        if (MovieFiles.ArchivesOf(data).Length == 0) Assert.Ignore($"{DataSets.Var}: no movie archives");
         using var packs = new PackSet(data);
-        bool kms = TablePath.Region(e => packs.Exists("Xml", e)) == "kr";
-        var table = GameStrings.FlashTable(packs, kms ? "kr" : "en", Ms2.Ui.LobbyFeatures.LocaleOf(packs));
+        string region = TablePath.Region(e => packs.Exists("Xml", e));
+        bool kms = region == "kr", cn = region == "cn";
+        var table = GameStrings.FlashTable(packs, kms ? "kr" : cn ? "cn" : "en", Ms2.Ui.LobbyFeatures.LocaleOf(packs));
         var withCues = new List<string>();
         var bad = new List<string>();
         var untranslated = new SortedSet<string>(StringComparer.Ordinal);
         int movies = 0, cues = 0;
-        foreach (var archive in Archives)
+        foreach (var archive in MovieFiles.ArchivesOf(data))
         foreach (var name in packs.List(archive).Where(n => n.EndsWith(".usm", StringComparison.OrdinalIgnoreCase)).OrderBy(n => n, StringComparer.Ordinal))
         {
             movies++;
@@ -54,9 +60,9 @@ public class UsmSubtitleListTests
             TestContext.Out.WriteLine($"{name}: {usm.Subtitles.Count} cues");
         }
         TestContext.Out.WriteLine($"{DataSets.Var}: {movies} movies, {withCues.Count} with subtitles, {cues} cues, {bad.Count} bad, untranslated in [{string.Join(", ", untranslated)}]");
-        Assert.That(withCues, Is.SupersetOf(Both.Concat(kms ? KmsOnly : Gms2Only)));
+        Assert.That(withCues, Is.SupersetOf(cn ? Chinese : Both.Concat(kms ? KmsOnly : Gms2Only)));
         Assert.That(bad, Is.Empty);
         // a key the tables lack shows nothing (CutSceneMovieController.Subtitle): these movies play without those lines
-        Assert.That(untranslated, Is.EqualTo(kms ? Array.Empty<string>() : new[] { "kilianstruth.usm" }), "movies with a cue key the string tables lack (shown without those lines)");
+        Assert.That(untranslated, Is.EqualTo(region != "na" ? Array.Empty<string>() : new[] { "kilianstruth.usm" }), "movies with a cue key the string tables lack (shown without those lines)");
     }
 }

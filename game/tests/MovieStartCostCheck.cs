@@ -39,12 +39,12 @@ public partial class MovieStartCostCheck : Node
         int largest = 0;
         foreach (string movie in table.Descendants().Select(e => (string)e.Attribute("movie")).Where(m => !string.IsNullOrEmpty(m)).Distinct())
         {
-            string entry = packs.FindByFileName("Resource/Movie/Common", movie + ".usm");
+            var (archive, entry) = MovieFiles.Find(packs, movie + ".usm");
             if (entry == null) continue;
-            int size = packs.Read("Resource/Movie/Common", entry).Length;
+            int size = packs.Read(archive, entry).Length;
             if (size > largest) { largest = size; url = $"Common/{movie}.usm"; }
         }
-        if (url == null) { Check(false, "table/learningquest.xml names no movie the Common archive has"); Finish(); return; }
+        if (url == null) { Check(false, "table/learningquest.xml names no movie the archives have"); Finish(); return; }
         long t0 = System.Diagnostics.Stopwatch.GetTimestamp(), a0 = System.GC.GetAllocatedBytesForCurrentThread();
         var direct = VideoPlayerNode.Load(packs, url);
         double readMs = System.Diagnostics.Stopwatch.GetElapsedTime(t0).TotalMilliseconds;
