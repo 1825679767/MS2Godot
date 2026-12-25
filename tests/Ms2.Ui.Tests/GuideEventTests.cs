@@ -318,6 +318,59 @@ public class GuideEventTests
         Assert.That(sounds.Count, Is.EqualTo(6), "the tip after the scene shows at once");
     }
 
+    /// <summary>The page for fingers: a tip waits while the page stands, the one of the page itself (guide event 10081 at the taxi's map)
+    /// ends with it, and the others show after it.</summary>
+    [Test]
+    [GameData]
+    public void TextTipsWaitWhileAPageForFingersStands()
+    {
+        Model();
+        uint now = 1000;
+        bool page = false;
+        var sounds = new List<string>();
+        var c = new GuideEventController { Strings = GuideStrings.Parse(packs, "en"), SystemSound = sounds.Add, NowMs = () => now, TipsWait = () => page };
+        Load(c);
+        void After(uint ms) { now += ms; c.Process(); }
+
+        c.QueueOrShowTextTip(10080, 10080);
+        After(16);
+        Assert.That(c.IsTextTipShowing, Is.True, "no page: the tip shows at once");
+
+        page = true;
+        c.QueueOrShowTextTip(10081, 10081);
+        After(16);
+        Assert.That((c.IsTextTipShowing, c.SkipTextTip()), Is.EqualTo((false, false)), "the page has the screen, and the back button, to itself");
+        After(5000);
+        Assert.That((c.IsTextTipShowing, sounds.Count), Is.EqualTo((false, 1)));
+
+        page = false;
+        After(16);
+        Assert.That(c.IsTextTipShowing, Is.False, "the guide has not stepped since the page went");
+        c.AdvanceTextTip(10081);            // the event's close action: the map is closed
+        After(GuideEventController.TipsWaitMs);
+        Assert.That((c.IsTextTipShowing, sounds.Count), Is.EqualTo((true, 2)), "the tip that was put away is back");
+        c.AdvanceTextTip(10080);
+        Assert.That(c.IsTextTipShowing, Is.False, "and the page's own does not follow it");
+
+        // an event that ends while the page stands takes its tip along
+        page = true;
+        c.QueueOrShowTextTip(5, 5);
+        c.AdvanceTextTip(5);
+        After(16);
+        page = false;
+        After(GuideEventController.TipsWaitMs);
+        Assert.That(c.IsTextTipShowing, Is.False);
+
+        // and so does the scene
+        page = true;
+        c.QueueOrShowTextTip(5, 5);
+        After(16);
+        c.Hide();
+        page = false;
+        c.QueueOrShowTextTip(6, 5);
+        Assert.That(c.IsTextTipShowing, Is.True, "a tip after the scene shows at once");
+    }
+
     /// <summary>A text tip sits at the movie's own place, GuideTextTip.alignment: bottom centre of the stage, its bottom edge a fifth of
     /// the stage height above the bottom (the "Join a guild." tip over the guild dialog is that tip), whatever dialog is open.</summary>
     [Test]

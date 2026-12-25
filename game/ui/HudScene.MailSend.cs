@@ -31,7 +31,7 @@ public partial class HudScene
     {
         if (MailSendOpen) { mailSend.SetReplyMail(reply); mailSend.BringToFront(); return; }
         if (GuideRefusesOpen("MailSendDialog")) return;
-        if (mailSendMovie != null) { mailSendMovie.Host.Unload(); mailSendMovie.QueueFree(); mailSendMovie = null; }
+        DropMailSendView();
         var live = Ms2Godot.Net.LiveSession.Instance;
         var texts = MailTexts();
         var checker = CommunityChecker();
@@ -50,12 +50,10 @@ public partial class HudScene
             Names = () => MailReceiverNames(live),
         };
         c.NoticeText += text => SystemNoticeText(text);
-        c.Unloaded += () => { mailSendMovie?.Host.Unload(); mailSendMovie?.QueueFree(); mailSendMovie = null; };
+        c.Unloaded += DropMailSendView;
         c.SetReplyMail(reply);
         mailSend = c;
-        mailSendMovie = new MovieDialog(assets, c, hudModel, ScreenMode.PixelSize(GetWindow()));
-        GD.Print($"mail send: load={mailSendMovie.Loaded}");
-        uiRoot.AddChild(mailSendMovie);
+        ShowMailSendView();
     }
 
     /// <summary>FUN_1419ed7f0: the buddies' names, then the guild members' but the player's own (keyed by id, a later entry wins).</summary>
@@ -75,17 +73,20 @@ public partial class HudScene
         if (!MailSendOpen || !ViewShown(mailSendMovie) || !k.Pressed) return false;
         switch (k.Keycode)
         {
-            case Key.Enter: return mailSend.OnKeyCode(MailSendDialogController.EnterKey);
+            case Key.Enter or Key.KpEnter: return mailSend.OnKeyCode(MailSendDialogController.EnterKey);
             case Key.Tab: return mailSend.OnKeyCode(MailSendDialogController.TabKey);
+            case Key.Up or Key.Down when mailSend.Native != null: return mailSend.Native.StepName(k.Keycode == Key.Up ? -1 : 1);
         }
         int ch = k.Keycode switch { Key.Backspace => 8, Key.Escape => 0x1b, _ => (int)k.Unicode };
-        if (MailSendDialogController.CharChangesText(ch)) mailSendTyped = true;   // vfunc_74
+        if (mailSend.KeyTyped(ch)) mailSendTyped = true;   // vfunc_74
         return false;
     }
 
-    /// <summary>The frame after a key: the candidates (only while the dialog is up and a key reached it).</summary>
+    /// <summary>The frame after a key: the candidates (only while the dialog is up and a key reached it). The page for fingers ends above
+    /// the phone's keyboard.</summary>
     void MailSendTick()
     {
+        if (mailSendMovie != null && PhoneMailSend is { } page) page.Keyboard = (int)TouchDisplay.Keyboard(GetViewport());
         if (!mailSendTyped) return;
         mailSendTyped = false;
         if (MailSendOpen) mailSend.UpdateCandidates();

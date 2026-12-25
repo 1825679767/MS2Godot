@@ -1763,6 +1763,15 @@ public partial class LiveSession : Node
     /// <summary>The players of WorldService's proxy map (m_930), the own one too.</summary>
     readonly Ms2.Net.PlayerProxyMap playerProxies = new();
 
+    /// <summary>The field was left, by an entry in the game or for another server: WorldService's proxies go with it. A refused
+    /// entry leaves no field.</summary>
+    void ForgetProxies()
+    {
+        playerProxies.Clear();
+        petProxies.Clear();
+        PlayerProxiesCleared?.Invoke();
+    }
+
     void KeepPlayerProxy(ProxyGameObj p)
     {
         if (p.Command == 3)
@@ -1783,6 +1792,8 @@ public partial class LiveSession : Node
     public event Action<ProxyGameObj> PlayerProxyAdded;
     /// <summary>A player's proxy took an update (command 5) with these flags: the windows' vfunc_5 (:172).</summary>
     public event Action<ProxyGameObj, int> PlayerProxyChanged;
+    /// <summary>All of them went with the field.</summary>
+    public event Action PlayerProxiesCleared;
     /// <summary>The field's player proxies with their updates, the own one too.</summary>
     public IReadOnlyCollection<ProxyGameObj> PlayerProxies => playerProxies.All;
     /// <summary>The proxy of a character in the field with its updates (FindProxyObjectByOwner), else null.</summary>
@@ -2021,6 +2032,8 @@ public partial class LiveSession : Node
     public IEnumerable<RemoteLayer.Pc> FieldPcs => remote?.Pcs ?? Enumerable.Empty<RemoteLayer.Pc>();
     /// <summary><see cref="FieldPcs"/> without the iterator (the chat balloons ask every frame).</summary>
     public RemoteLayer.PcWalk FieldPcsNow => remote?.PcsNow ?? default;
+    /// <summary><see cref="RemoteLayer.AwaitsDress"/>: a player of that name is here and its body still comes.</summary>
+    public bool AwaitsDress(string name) => remote?.AwaitsDress(name) ?? false;
     /// <summary>The other pcs the field shows now, as the minimap's proxies read them.</summary>
     public IEnumerable<RemoteLayer.ShownPc> ShownPcs => remote?.ShownPcs ?? Enumerable.Empty<RemoteLayer.ShownPc>();
     /// <summary>Adds the other pcs' roots (field space) to the list: <see cref="RemoteLayer.AddPcPositions"/>.</summary>
@@ -2609,6 +2622,12 @@ public partial class LiveSession : Node
     /// not once per reader.</summary>
     static Ms2.Ui.Items.ItemDataTable SharedItemTable() =>
         Ms2.Ui.GameTables.Shared(Ms2.Formats.Pack.PackSet.Shared(Settings.DataDir), GameOptions.StringLanguage).Items;
+    /// <summary>The table <see cref="ItemDataOf"/> reads, for a worker that reads items ahead of it (its reads are for any
+    /// thread); null when the item data is missing. Main thread.</summary>
+    internal static Ms2.Ui.Items.ItemDataTable ItemTable() {
+        try { return itemData ??= SharedItemTable(); }
+        catch (Exception) { return null; }   // ItemDataOf says so at the lookup
+    }
     /// <summary>The worn layer of an item (ItemDataTable.WornLayer); null when the item data is missing.</summary>
     public static int? WornLayer(int itemId) {
         try { return (itemData ??= SharedItemTable()).WornLayer(itemId); }
@@ -3637,6 +3656,7 @@ public partial class LiveSession : Node
         if (player != null && IsInstanceValid(player)) player.LeaveUseFurniture();
         regionSkills.Clear(); RegionSkillLog.Clear(); ClearFieldEffects(); pendingTriggers.Clear(); triggerField = null; ClearGuideCamera();
         homeUgcMap = 0; homeUgcGroup = 0; cubeLocksTriedThisField = false;
+        ForgetProxies();
         ResetOwnGems();            // the old MyPC's gem effects go with it
         EffectNifs.Clear();        // the field's load empties m_848 (WorldService::FUN_141bcda90, worldservice_1.cpp:6950)
         FieldProperties.Clear();   // ClearFieldProperties on field leave (worldservice_1.cpp:5368)
@@ -4380,8 +4400,6 @@ public partial class LiveSession : Node
             }
             else if (game.Is(p, Inbound.RequestFieldEnter))
             {
-                playerProxies.Clear();                            // a new field: WorldService's proxies go with the old one
-                petProxies.Clear();
                 OnRequestFieldEnter(RequestFieldEnter.Read(p.Reader()));
             }
             else if (game.Is(p, Inbound.Trigger))

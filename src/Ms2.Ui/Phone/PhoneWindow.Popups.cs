@@ -42,7 +42,11 @@ public abstract partial class PhoneWindow
         Popup.List.View = Popup.List.Bar = default;
         Mark(Popup);
         if (!Dims) TouchedChanged?.Invoke();
+        PopupClosed();
     }
+
+    /// <summary>The popup went away, by a button of its own, a tap beside it or Back.</summary>
+    protected virtual void PopupClosed() { }
 
     void BuildPopup()
     {
@@ -64,14 +68,14 @@ public abstract partial class PhoneWindow
     }
 
     /// <summary>Buttons one over the other, over an area: they end above its last row, at its right side.</summary>
-    protected void ShowMenu(string name, PhoneArea over, IReadOnlyList<PhoneKit.Cell> cells, int width = 0)
+    protected void ShowMenu(string name, PhoneArea over, IReadOnlyList<PhoneKit.Cell> cells, int width = 0, int right = 0)
     {
         OpenPopup(name, over.Box, () =>
         {
             int w = Math.Min(width > 0 ? width : M.S(500), over.Box.W), pitch = M.Button + M.Gap;
             int bottom = FootTop - M.Gap, room = bottom - Inside.Y - M.Gap;
             int whole = Math.Min(cells.Count, Math.Max(1, (room - M.Gap) / pitch)), h = whole * pitch + M.Gap;
-            var inside = PopupPanel(over.Box.Right - M.Gap - w, bottom - h, w, h);
+            var inside = PopupPanel((right > 0 ? right : over.Box.Right - M.Gap) - w, bottom - h, w, h);
             var to = cells.Count > whole ? Popup.List.Parts : Popup.Parts;
             bool list = cells.Count > whole;
             var lined = new List<PhonePart>();
@@ -170,6 +174,7 @@ public abstract partial class PhoneWindow
         {
             var p = Kit.Button(name, new PhoneRect(x, y, step, b), name, () => SetNumber(n.Value + by), size: M.Big, row: "steps");
             p.Again = true;
+            p.Repeat = p.Tap;
             return p;
         }
         Popup.Parts.Add(Step("-10", -10, inside.X));

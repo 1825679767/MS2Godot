@@ -33,7 +33,9 @@ namespace Ms2Godot.Tests;
 ///   different gear prepared right after each other get their own files' pixels; a player leaving before its dress
 ///   leaves the shared reads to the others in the same gear, and pixels a first sharer's dress did not take go to the next;
 /// - a hold ended by a handler of another dress in the same pass is dressed once;
-/// - a layer freed with a prep running lets it go.
+/// - a layer freed with a prep running lets it go;
+/// - workers on a slow disk stop no frame: the player waits past a second, the ones in kept gear come meanwhile;
+/// - a player who wears nothing waits for no read: it is shown in the frame of its packet.
 /// Quits with 0 when all hold, else 1.
 /// </summary>
 public partial class RemoteGearPrepCheck : Node3D
@@ -95,11 +97,13 @@ public partial class RemoteGearPrepCheck : Node3D
         return u;
     }
 
-    /// <summary>Frames until the layer's queue is empty (at most <paramref name="max"/>); the frames it took.</summary>
+    /// <summary>Frames until the layer's queue is empty (at most <paramref name="max"/>, and at least five seconds on the clock:
+    /// without a window 600 frames pass in less time than the workers need); the frames it took.</summary>
     async System.Threading.Tasks.Task<int> Settle(RemoteLayer l, int max = 600)
     {
         int n = 0;
-        while ((!l.Tracker.Events.IsEmpty || l.HeldUsers > 0) && n < max) { await Frame(); n++; }
+        ulong until = Time.GetTicksMsec() + 5000;
+        while ((!l.Tracker.Events.IsEmpty || l.HeldUsers > 0) && (n < max || Time.GetTicksMsec() < until)) { await Frame(); n++; }
         await Frame();
         return n;
     }
@@ -109,6 +113,8 @@ public partial class RemoteGearPrepCheck : Node3D
         await Frame();
         // the bodies first (a body's own textures are not gear)
         layer.Tracker.AddUser(new UserAddedEvent(0, User(10, 1, 10, false), false));
+        layer._Process(0);
+        Check(layer.HasUser(10), "a player who wears nothing was held for a read of the workers");
         layer.Tracker.AddUser(new UserAddedEvent(0, User(11, 0, 10, false), false));
         plain.Tracker.AddUser(new UserAddedEvent(0, User(10, 1, 10, false), false));
         await Settle(layer); await Settle(plain);
@@ -176,11 +182,33 @@ public partial class RemoteGearPrepCheck : Node3D
         await Frame(); await Frame();
         bool drained = layer.Tracker.Events.IsEmpty, held = layer.HeldUsers == 1 && !layer.HasUser(80);
         Check(drained, "events behind a not-ready add did not drain");
+        Check(layer.AwaitsDress("r80") && !layer.AwaitsDress("r10") && !layer.AwaitsDress("r999"), "the names a chat line waits for: the held player only");
         Check(held, $"a not-ready add was not held: held {layer.HeldUsers}, shown {layer.HasUser(80)}");
         Check(layer.InBattle(10), "player 10's battle stance behind a not-ready add was not applied");
+        // whether a held player is dead: its add's health, then what the packets behind it change
+        var well = User(91, 0, 50); well.Stats[0].Health = well.Stats[2].Health = 100;
+        layer.Tracker.AddUser(new UserAddedEvent(0, well, false));
+        var down = User(92, 0, 50); down.Stats[0].Health = 100; down.Stats[2].Health = 0;
+        layer.Tracker.AddUser(new UserAddedEvent(0, down, false));
+        await Frame();
+        Check(layer.HeldUsers == 3 && !layer.PcDead(91) && layer.PcDead(92) && layer.FindHoldTarget(1, 92, "").Dead && !layer.FindHoldTarget(1, 91, "").Dead,
+            $"held players: held {layer.HeldUsers}, the live one dead {layer.PcDead(91)}, the dead one dead {layer.PcDead(92)}");
+        layer.Tracker.Events.Enqueue(new UserRevivalEvent(0, 92, 0));
+        await Frame();
+        Check(!layer.HasUser(92) && !layer.PcDead(92), "a held player revived behind its add is still dead");
+        // the death state before the death: the dress finds the player in state 12, where the death sets no flag
+        Check(layer.HeldUsers == 3, $"held {layer.HeldUsers} players before the death state");
+        layer.Tracker.Events.Enqueue(new UserStateEvent(0, 91, 12));
+        layer.Tracker.Events.Enqueue(new UserStatEvent(0, new PcStat(91, new Dictionary<byte, long[]> { [PcStat.Health] = new long[] { 100, 100, 0 } })));
+        layer.Tracker.Events.Enqueue(new UserDeadEvent(0, 91, false));
+        await Frame();
+        bool heldDead = layer.PcDead(91);
+        Check(!layer.HasUser(91), "player 91 is not held any more");
         RemoteLayer.GearPrepPaused = false;
         await Settle(layer);
+        Check(layer.HasUser(91) && layer.PcDead(91) == heldDead, $"player 91: dead {heldDead} while held, {layer.PcDead(91)} once dressed");
         Check(layer.HasUser(80), "player 80 was not shown once its prep was ready");
+        Check(!layer.AwaitsDress("r80"), "player 80 still waits for its body after the dress");
         Check(layer.InBattle(80), "player 80's own battle stance (held behind its add) was not applied after the dress");
         Check(RemoteLayer.GearForcedTakes == forced0, $"player 80 was dressed by force ({RemoteLayer.GearForcedTakes - forced0}), not when ready");
         GD.Print($"remote gear prep: held add: queue drained {drained}, held {held}, player 10 in battle {layer.InBattle(10)}, player 80 shown {layer.HasUser(80)} in battle {layer.InBattle(80)}");
@@ -405,6 +433,26 @@ public partial class RemoteGearPrepCheck : Node3D
         layer.PcShown -= onShown; layer.PcLeft -= onLeft;
         Check(held98 == 2 && layer.HasUser(98) && layer.HasUser(99) && shown99 == 1 && left99 == 0 && layer.UsersSpawned == spawned98 + 2,
             $"a hold ended inside another dress: held {held98}, 99 shown {shown99} time(s), left {left99} time(s), spawned {layer.UsersSpawned - spawned98} (2 expected)");
+
+        // workers that take 1.6 s (a slow disk): the frames go on, the player comes when they are done, one in kept gear before it
+        using (var gate = new System.Threading.ManualResetEventSlim())
+        {
+            int late0 = RemoteLayer.GearHoldTimeouts;
+            EquipApplier.ReadHook = () => gate.Wait(4000);
+            layer.Tracker.AddUser(new UserAddedEvent(0, User(100, 1, 110), false));
+            for (int i = 0; i < 4; i++) await Frame();
+            layer.Tracker.AddUser(new UserAddedEvent(0, User(101, 1, 10), false));
+            var clock = System.Diagnostics.Stopwatch.StartNew();
+            double longest = 0, last = 0;
+            while (clock.ElapsedMilliseconds < 1600) { await Frame(); double now = clock.Elapsed.TotalMilliseconds; longest = Math.Max(longest, now - last); last = now; }
+            bool early = layer.HasUser(100), other = layer.HasUser(101);
+            gate.Set();
+            EquipApplier.ReadHook = null;
+            await Settle(layer);
+            GD.Print($"remote gear prep: slow workers: longest frame {longest:0} ms, {RemoteLayer.GearHoldTimeouts - late0} past the hold, player 101 shown meanwhile {other}");
+            Check(!early && longest < 1000 && RemoteLayer.GearHoldTimeouts == late0, $"slow workers stopped a frame for {longest:0} ms (player 100 shown {early})");
+            Check(other && layer.HasUser(100), $"slow workers: the player in kept gear shown meanwhile {other}, the waiting one after them {layer.HasUser(100)}");
+        }
 
         // a layer freed while its prep runs lets the prep go
         plain.Tracker.AddUser(new UserAddedEvent(0, User(70, 0, 40), false));

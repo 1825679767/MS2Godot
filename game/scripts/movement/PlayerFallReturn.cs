@@ -642,7 +642,8 @@ public partial class Player
         return rec;
     }
 
-    /// <summary>Whether the field is a global session's Mushking Royale one, for the record's ground cell; null or false: the Korean rule.</summary>
+    /// <summary>Whether the field is a global session's Mushking Royale one, for the record's ground cell, the climb's rays and the end
+    /// of a hold; null or false: the Korean rule.</summary>
     public Func<bool> SurvivalGround;
 
     /// <summary>CPhysXHelper::FUN_14168a9b0: the first shape straight below the feet on groups 0x389 is the hit report's.</summary>

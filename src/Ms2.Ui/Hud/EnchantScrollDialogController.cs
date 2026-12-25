@@ -124,7 +124,7 @@ public sealed class EnchantScrollDialogController : UiController, IItemScrollSlo
 
     /// <summary>
     /// FUN_140f3bd10's object (:227): null when the preview was not shown. itemName is the item at its level
-    /// (FUN_140527030, the stable flag, is always 0: CItemEnchantInfo::FUN_14058c8a0); the switch on the packet's type adds the
+    /// (a damaged one, FUN_140527030, with Common 0xb6f behind it); the switch on the packet's type adds the
     /// rate text (0xb70: fail, 100 - fail), resultItemName and, from the rows read, the options.
     /// </summary>
     public List<(string, object)> PreviewData(EnchantScrollMessage.Preview p)
@@ -137,7 +137,7 @@ public sealed class EnchantScrollDialogController : UiController, IItemScrollSlo
             ("itemGUID", p.ItemUid.ToString(CultureInfo.InvariantCulture)),
             ("bindID", Slot),
             ("ready", 1),
-            ("itemName", NameAtLevel(item.Enchant.Level, item, false, false)),
+            ("itemName", NameAtLevel(item.Enchant.Level, item, ItemOptionReader.IsDamaged(item, Model), false)),
             ("desc", ScrollDescription(scroll)),
         };
         switch (p.Type)
@@ -256,12 +256,12 @@ public sealed class EnchantScrollDialogController : UiController, IItemScrollSlo
     /// <summary>CItemDataTable::GetTextColorString (itemdatatable.cpp:408): "#" and the colour in hex.</summary>
     string TextColorString(int rarity) => "#" + Model.Tables.Items.TextColor(rarity).ToString("x", CultureInfo.InvariantCulture);
 
-    /// <summary>GetItemNameAtLevel (@0x140f3d320): Common 0xb6e with the colour, the level and the item's name; the stable
-    /// flag appends Common 0xb6f, else the random flag s_enchantscroll_stable.</summary>
-    string NameAtLevel(int level, EquipItem item, bool stable, bool random)
+    /// <summary>GetItemNameAtLevel (@0x140f3d320): Common 0xb6e with the colour, the level and the item's name; a damaged
+    /// item appends Common 0xb6f, else the random flag s_enchantscroll_stable.</summary>
+    string NameAtLevel(int level, EquipItem item, bool damaged, bool random)
     {
         string s = ClientFormat.Format(T(0xb6e), TextColorString(item.Rarity), level, Model.Tables.ItemName(item.Id));
-        if (stable) s += " " + T(0xb6f);
+        if (damaged) s += " " + T(0xb6f);
         else if (random) s += " " + T("s_enchantscroll_stable");
         return s;
     }

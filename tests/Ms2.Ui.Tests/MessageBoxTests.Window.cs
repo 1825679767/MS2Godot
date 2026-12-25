@@ -690,6 +690,21 @@ public partial class MessageBoxTests
         Assert.That(l.Answers, Is.EqualTo(new[] { (0, "tag") }));
     }
 
+    /// <summary>The player can put the keyboard away without the line losing the focus, and a slow phone draws few frames in the time a
+    /// box takes no answer.</summary>
+    [Test]
+    [GameData]
+    public void OnAPhoneATapOnTheLineOfABoxThatJustOpenedAsksForTheKeyboard([Values(0.1, 0.5)] double after, [Values("", "abc")] string text)
+    {
+        var s = Drawn(Pixel);
+        var l = Ask(5, "Name?", b => b.SetInput(0, text, 20, 0, 0));
+        s.Run(after);
+        var line = s.Window.Fields[0];
+        int told = line.KeyboardVersion;
+        s.Click(BoxItem.Input);
+        Assert.That((line.Focused, line.KeyboardVersion > told, l.Answers.Count), Is.EqualTo((true, true, 0)));
+    }
+
     [Test]
     [GameData]
     public void OnAPhoneAFingerPullsALongMessage()

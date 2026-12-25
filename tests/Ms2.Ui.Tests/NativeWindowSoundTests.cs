@@ -14,6 +14,8 @@ public class NativeWindowSoundTests
         [nameof(BagWindow)] = new[] { "None", "Body", "DragBar", "Slot", "Track", "CandidateTrack", "Count", "Search" },
         [nameof(CharacterWindow)] = new[] { "None", "Body", "DragBar", "News", "Wedding", "Slot", "Avatar", "TitleTrack", "StatTrack",
             "StatPoint", "PointsLeft", "StatLine", "ItemLevel", "Attack", "Defense", "Job", "Level", "Trophies" },
+        [nameof(CommunityWindow)] = new[] { "None", "Panel", "Bar", "ScrollTrack" },
+        [nameof(CommunityQueryWindow)] = new[] { "None", "Panel", "Bar", "Name", "Memo" },
         [nameof(ChatWindow)] = new[] { "None", "Panel", "Bar", "Log", "ScrollThumb", "ScrollTrack", "Resize", "Input", "Preview" },
         [nameof(GroupChatWindow)] = new[] { "None", "Panel", "Bar", "Log", "ScrollThumb", "ScrollTrack", "MemberThumb", "MemberTrack",
             "Resize", "Input", "Member", "Preview" },
@@ -23,8 +25,11 @@ public class NativeWindowSoundTests
         [nameof(ShopWindow)] = new[] { "None", "Body", "DragBar", "Track", "Search", "Truck", "Coins", "Figure", "Worn" },
         [nameof(QuestWindow)] = new[] { "None", "Panel", "Body", "DragBar", "ListTrack", "DetailTrack", "Detail", "Search", "Goal", "Reward", "Link" },
         [nameof(SkillWindow)] = new[] { "None", "Panel", "DragBar", "Point" },
+        [nameof(MailWindow)] = new[] { "None", "Body", "DragBar", "Paper", "TextTrack", "Slot", "Link" },
+        [nameof(MailSendWindow)] = new[] { "None", "Body", "DragBar", "Receiver", "Title", "Content", "TextTrack" },
         [nameof(TalkWindow)] = new[] { "None", "Panel", "Item", "ScrollTrack" },
         [nameof(MessageBoxWindow)] = new[] { "None", "Panel", "Slot", "Needed", "ScrollTrack", "Input" },
+        [nameof(WorldMapWindow)] = new[] { "None", "Body", "Panel", "DragBar", "Map", "ListTrack", "Search", "Tickets", "Attack", "MissionPanel", "RewardSlot" },
     };
 
     /// <summary>The windows for fingers are apart: there a press may begin a swipe, so the tap clicks (<see cref="Phone.PhoneWindow.Click"/>).
@@ -33,10 +38,17 @@ public class NativeWindowSoundTests
         typeof(INativeWindow).Assembly.GetTypes().Where(t => typeof(INativeWindow).IsAssignableFrom(t) && t is { IsAbstract: false, IsInterface: false }
             && t.Namespace != typeof(Phone.PhoneWindow).Namespace && !typeof(Phone.PhoneWindow).IsAssignableFrom(t) && !t.IsNested);
 
+    /// <summary>A window by its first constructor; one that asks for something (which data set) gets nothing, the sounds are the same.</summary>
+    internal static INativeWindow New(Type type)
+    {
+        var made = type.GetConstructors()[0];
+        return (INativeWindow)made.Invoke(made.GetParameters().Select(p => p.ParameterType.IsValueType ? Activator.CreateInstance(p.ParameterType) : null).ToArray());
+    }
+
     [Test]
     public void EveryPartOfANativeWindowHasASoundOrAReason([ValueSource(nameof(Windows))] Type type)
     {
-        var sounds = ((INativeWindow)Activator.CreateInstance(type)).Sounds;
+        var sounds = New(type).Sounds;
         Assert.That(sounds, Is.Not.Null);
         Assert.That(sounds.Silent.Keys, Is.EquivalentTo(Silent.GetValueOrDefault(type.Name, Array.Empty<string>())),
             "a part a player can press is silent: give it its sound, or list it here when the movie's is silent too");
@@ -99,7 +111,7 @@ public class NativeWindowSoundRowTests
         var packs = TestData.Packs(d);
         var bank = new SoundLibrary(soundDir, Ms2.Formats.Pack.TablePath.Region(e => packs.Exists("Xml", e)) == "kr" ? 0 : 2);
         var table = SystemSoundTable.Parse(System.Text.Encoding.UTF8.GetString(packs.Read("Xml", "table/systemsound.xml")));
-        var names = NativeWindowSoundTests.Windows().Select(t => ((INativeWindow)Activator.CreateInstance(t)).Sounds)
+        var names = NativeWindowSoundTests.Windows().Select(t => NativeWindowSoundTests.New(t).Sounds)
             .Where(s => s != null).SelectMany(s => s.Names).Distinct().ToList();
         Assert.That(names, Does.Contain(UiSound.ButtonClick));
         var missing = from n in names from gender in new[] { 0, 1 }

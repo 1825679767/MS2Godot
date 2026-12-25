@@ -30,7 +30,8 @@ public sealed class PhoneArt
     enum Cut { Own, Dark, Light, Alpha }
 
     /// <summary>The icons the windows' shared parts use. Any other name is a sprite's (<see cref="Sprite"/>), with ":dark", ":light" or ":alpha" when
-    /// only its shape is wanted, or ":all" when it is made of several that lie on each other (a box and its tick), and "/down" after
+    /// only its shape is wanted, or ":all" when it is made of several that lie on each other (a box and its tick), ":still" for those without the
+    /// lights that shine over them, and "/down" after
     /// it for a shape that points right and has to point down.</summary>
     static readonly Dictionary<string, string> Names = new()
     {
@@ -130,7 +131,7 @@ public sealed class PhoneArt
     readonly Dictionary<string, NativePictures> movies = new();
     readonly Dictionary<string, Pixels> pages = new();
     readonly Dictionary<PhoneLook, Stretched> frames = new();
-    readonly Dictionary<string, Pixels> icons = new();
+    readonly Dictionary<string, Pixels> icons = new();       // by the name that a window gives; null = there is none
     readonly Dictionary<(string, int, int), Texture2D> drawn = new();
     /// <summary>The pictures inside the slots, as the bag's window draws them.</summary>
     public NativeWindowArt Slots { get; private set; }
@@ -154,9 +155,20 @@ public sealed class PhoneArt
         frames[PhoneLook.CardHead] = new Stretched { Line = m.S(3), LineColor = Rgb(0x4a525e), Ground = Rgb(0x343a43) };
         frames[PhoneLook.CardOn] = new Stretched { Line = m.S(3), LineColor = Rgb(PhoneKit.Gold), Ground = Rgb(0x4a3d12) };
         icons[PhoneIcon.Fill] = new Pixels(1, 1, new byte[] { 255, 255, 255, 255 });
-        foreach (var n in Names.Keys.Concat(names)) Master(n);
+        foreach (var n in Names.Keys.Concat(names).SelectMany(Whole)) Master(n);
         pages.Clear();
         movies.Clear();
+    }
+
+    readonly List<string> groups = new();
+
+    /// <summary>"movie#name*": every sprite of the movie that begins so, for a picture whose name the game's data gives.</summary>
+    IEnumerable<string> Whole(string name)
+    {
+        if (!name.EndsWith('*')) return new[] { name };
+        string all = name[..^1], movie = all[..(all.IndexOf('#') + 1)];
+        groups.Add(all);
+        return layouts.ClassesOf(movie[..^1], all[movie.Length..]).Distinct().Select(c => movie + c).ToList();
     }
 
     public PhoneMetrics Metrics => m;
@@ -188,23 +200,31 @@ public sealed class PhoneArt
 
     // ---- the client's sprites
 
+    static bool Signs(string symbol) => symbol.StartsWith("export_common_icon_", StringComparison.Ordinal) || symbol == "export_icon_guild_fund";
+
     /// <summary>A sprite of the client: "movie#symbol", "movie#symbol@frame" or "movie#symbol@state" (a button's state at rest), the symbol by its class, or a
     /// child of it as "class/child"
     /// (the classes are the same in every data set, the sprites' numbers are not).</summary>
-    Pixels Sprite(string name, bool all = false)
+    Pixels Sprite(string name, bool all = false, bool still = false)
     {
         int at = name.IndexOf('#'), end = name.IndexOf('@');
         string movie = name[..at], symbol = end < 0 ? name[(at + 1)..] : name[(at + 1)..end];
         string when = end < 0 ? "" : name[(end + 1)..];
         bool state = when.Length > 0 && !char.IsAsciiDigit(when[0]);
         int frame = when.Length == 0 || state ? 0 : int.Parse(when, System.Globalization.CultureInfo.InvariantCulture);
+        if (Signs(symbol))
+        {
+            // one of the client's signs for its currencies is a picture by itself; a text can do without the sign
+            if (assets.ExportedImageRegion(movie, null, symbol) is not (var sheet, var place) || Page(sheet) is not { } whole) return null;
+            return whole.Crop((int)Math.Round(place.Position.X), (int)Math.Round(place.Position.Y), (int)Math.Round(place.Size.X), (int)Math.Round(place.Size.Y));
+        }
         if (!movies.TryGetValue(movie, out var pics)) movies[movie] = pics = new NativePictures(layouts, movie);
         NativePicture pic = null;
         pics.Prepare(p => pic = p.Get(symbol, state ? p.State(symbol, when).End : frame));
         if (pic == null || pic.Quads.Count == 0 || pic.Quads[0].File is not { } file || Page(file) is not { } page) { Missing.Add(name); return null; }
         if (all)
         {
-            if (Together(pic) is { } whole) return whole;
+            if (Together(still ? pic.Quads.Where(q => !q.Add).ToList() : pic.Quads) is { } whole) return whole;
             Missing.Add(name);       // a layer of it alone would show the wrong thing
             return null;
         }
@@ -220,20 +240,22 @@ public sealed class PhoneArt
         return page.Crop((int)Math.Round(src.Position.X), (int)Math.Round(src.Position.Y), (int)Math.Round(src.Size.X), (int)Math.Round(src.Size.Y));
     }
 
-    /// <summary>All pieces of a picture on each other, a unit of it as a pixel; null when one of them is turned, adds its light or lacks its page.</summary>
-    Pixels Together(NativePicture pic)
+    /// <summary>All pieces of a picture on each other, a unit of it as a pixel; null when one of them adds its light or lacks its page.</summary>
+    Pixels Together(List<PictureQuad> pieces)
     {
-        var places = pic.Quads.Select(q => q.Dst).ToList();
+        if (pieces.Count == 0) return null;
+        var places = pieces.Select(q => q.Turned ? q.Xf * q.Dst : q.Dst).ToList();
         var edges = places.Aggregate((a, b) => a.Merge(b));
         int w = (int)Math.Ceiling(edges.Size.X), h = (int)Math.Ceiling(edges.Size.Y);
         if (w <= 0 || h <= 0) return null;
         var d = new byte[w * h * 4];
         for (int k = 0; k < places.Count; k++)
         {
-            var (q, to) = (pic.Quads[k], places[k]);
-            if (q.Turned || q.Add || q.File == null || Page(q.File) is not { } page) return null;
+            var (q, to) = (pieces[k], places[k]);
+            if (q.Add || q.File == null || Page(q.File) is not { } page) return null;
             var part = page.Crop((int)Math.Round(q.Src.Position.X), (int)Math.Round(q.Src.Position.Y), (int)Math.Round(q.Src.Size.X), (int)Math.Round(q.Src.Size.Y))
-                .Sized((int)Math.Round(to.Size.X), (int)Math.Round(to.Size.Y), Image.Interpolation.Lanczos);
+                .Sized((int)Math.Round(q.Dst.Size.X), (int)Math.Round(q.Dst.Size.Y), Image.Interpolation.Lanczos);
+            if (q.Turned) part = Placed(part, q, to);
             int left = (int)Math.Round(to.Position.X - edges.Position.X), top = (int)Math.Round(to.Position.Y - edges.Position.Y);
             for (int y = Math.Max(0, -top); y < part.H && top + y < h; y++)
                 for (int x = Math.Max(0, -left); x < part.W && left + x < w; x++)
@@ -246,6 +268,33 @@ public sealed class PhoneArt
                     d[o + 3] = (byte)Math.Round(sum * 255);
                 }
         }
+        return new Pixels(w, h, d);
+    }
+
+    /// <summary>A turned or slanted piece as it stands in its picture, in the box around it.</summary>
+    static Pixels Placed(Pixels part, in PictureQuad q, Rect2 box)
+    {
+        int w = Math.Max(1, (int)Math.Ceiling(box.Size.X)), h = Math.Max(1, (int)Math.Ceiling(box.Size.Y));
+        var d = new byte[w * h * 4];
+        var back = q.Xf.AffineInverse();
+        for (int y = 0; y < h; y++)
+            for (int x = 0; x < w; x++)
+            {
+                var at = (back * (box.Position + new Vector2(x + 0.5f, y + 0.5f)) - q.Dst.Position) / q.Dst.Size * new Vector2(part.W, part.H) - new Vector2(0.5f, 0.5f);
+                int left = (int)MathF.Floor(at.X), top = (int)MathF.Floor(at.Y);
+                float r = 0, g = 0, b = 0, sum = 0;
+                for (int k = 0; k < 4; k++)
+                {
+                    int px = left + (k & 1), py = top + (k >> 1);
+                    if (px < 0 || py < 0 || px >= part.W || py >= part.H) continue;
+                    int i = (py * part.W + px) * 4;
+                    float a = part.D[i + 3] * (1 - Math.Abs(at.X - px)) * (1 - Math.Abs(at.Y - py));
+                    (r, g, b, sum) = (r + part.D[i] * a, g + part.D[i + 1] * a, b + part.D[i + 2] * a, sum + a);
+                }
+                if (sum <= 0) continue;
+                int o = (y * w + x) * 4;
+                (d[o], d[o + 1], d[o + 2], d[o + 3]) = ((byte)MathF.Round(r / sum), (byte)MathF.Round(g / sum), (byte)MathF.Round(b / sum), (byte)MathF.Round(Math.Min(sum, 255)));
+            }
         return new Pixels(w, h, d);
     }
 
@@ -332,17 +381,27 @@ public sealed class PhoneArt
         if (icons.TryGetValue(name, out var p)) return p;
         string s = Names.GetValueOrDefault(name, name);
         if (string.IsNullOrEmpty(s) || !Owns(s)) return icons[name] = null;
-        if (s.IndexOf('#') < 0) s = "component_v1#" + s;      // the texts name the shared sprites without their movie
+        if (s.IndexOf('#') < 0)
+        {
+            // the texts name the shared pictures without their movie: one that is exported by itself, as a token's sign is, or a sprite
+            if (Exported(s) is { } sign) return icons[name] = sign.Trim(64);
+            s = "component_v1#" + s;
+        }
         bool turned = s.EndsWith("/down", StringComparison.Ordinal);
         if (turned) s = s[..^5];
         int colon = s.IndexOf(':');
         string how = colon < 0 ? "" : s[(colon + 1)..];
-        var cut = how switch { "" or "all" => Cut.Own, "dark" => Cut.Dark, "light" => Cut.Light, _ => Cut.Alpha };
-        p = Sprite(colon < 0 ? s : s[..colon], how == "all");
+        var cut = how switch { "" or "all" or "still" => Cut.Own, "dark" => Cut.Dark, "light" => Cut.Light, _ => Cut.Alpha };
+        p = Sprite(colon < 0 ? s : s[..colon], how is "all" or "still", how == "still");
         if (p != null) p = cut == Cut.Own ? p.Trim(64) : Shaped(p, cut).Trim(64);
         if (turned) p = p?.Turned();
         return icons[name] = p;
     }
+
+    /// <summary>An image of the shared movies by the name it is exported under; null = no movie exports one.</summary>
+    Pixels Exported(string name) =>
+        assets.ExportedImageRegion("component_v1", "", name) is ({ } file, var at) && at.HasArea() && Page(file) is { } page
+            ? page.Crop((int)at.Position.X, (int)at.Position.Y, (int)at.Size.X, (int)at.Size.Y) : null;
 
     static Pixels Shaped(Pixels s, Cut cut)
     {
@@ -372,6 +431,8 @@ public sealed class PhoneArt
     {
         if (string.IsNullOrEmpty(name)) return null;
         if (icons.TryGetValue(name, out var p)) return p;
+        // all of a group are there already: the data names one that the movie has not
+        foreach (string g in groups) if (name.StartsWith(g, StringComparison.Ordinal)) return icons[name] = null;
         Late.Add(name);
         p = Master(name);
         pages.Clear();

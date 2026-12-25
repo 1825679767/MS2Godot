@@ -116,8 +116,16 @@ public sealed class NativeArt
 
     (UiScope, int)? FindHead(string movie, string head)
     {
-        if (head.StartsWith('#')) return (ScopesOf(movie)[0], int.Parse(head[1..]));
+        if (head.StartsWith('#')) return int.TryParse(head[1..], out int id) ? (ScopesOf(movie)[0], id) : null;
         return FindClass(movie, head);
+    }
+
+    /// <summary>The classes of the movie's own symbols whose name begins so.</summary>
+    public IEnumerable<string> ClassesOf(string movie, string prefix)
+    {
+        foreach (var sc in ScopesOf(movie))
+            foreach (var n in sc.Symbols.Named)
+                if (n.Class?.StartsWith(prefix, StringComparison.Ordinal) == true) yield return n.Class;
     }
 
     internal (UiScope, int)? FindClass(string movie, string cls)

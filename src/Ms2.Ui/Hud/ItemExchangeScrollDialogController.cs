@@ -424,7 +424,7 @@ public sealed class ItemExchangeScrollDialogController : UiController, IItemScro
         {
             countText = (mul * r.Count).ToString(CultureInfo.InvariantCulture);
             text = ColoredName(item);
-            ItemExchangeScroll.TakeTargetStatus(item, cur, Tip.MadeRecord);
+            ItemExchangeScroll.TakeTargetStatus(item, cur, Tip.MadeRecord, ItemOptionReader.IsDamaged(cur?.Record, Model));
         }
         string bind;
         if ((flags & 8) != 0)

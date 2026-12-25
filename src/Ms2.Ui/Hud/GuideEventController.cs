@@ -115,6 +115,7 @@ public sealed class GuideEventController : UiController, IGuideEventPane
     public void Process()
     {
         if (!Loaded) return;
+        HoldTips();
         ChooseMenuArrow();
         foreach (var a in arrows.Values) a.Push();          // vfunc_1 per arrow: updateArrow, or hideArrow when the lookup fails
         ArrangeBalloons();
@@ -182,6 +183,7 @@ public sealed class GuideEventController : UiController, IGuideEventPane
         }
         tip = 0;
         tipQueue.Clear();
+        tipsHeld = false;
         guide = 0;
         expiry = 0;
         tutorialLine = summaryLine = 0;           // a Layout while hidden lays the emptied panes out unscaled
@@ -322,19 +324,47 @@ public sealed class GuideEventController : UiController, IGuideEventPane
     public void QueueOrShowTextTip(int entityId, int textId)
     {
         if (!Loaded) return;
-        if (IsTextTipShowing) tipQueue.Enqueue((entityId, textId));
+        if (tipsHeld || TipsWait() || IsTextTipShowing) tipQueue.Enqueue((entityId, textId));
         else
         {
-            Host.Invoke(Host.Entity, "showTextTip", GetGuideText((uint)textId));
-            tip = entityId;
+            Host.Invoke(Host.Entity, "showTextTip", TipText(GetGuideText((uint)textId)));
+            (tip, tipText) = (entityId, textId);
             SystemSound?.Invoke(TextTipSound);
         }
+    }
+
+    /// <summary>A tip is one plain field: the client hands it a key's tag as it is and the player reads "[[keyAction:totalAction]]"
+    /// (text 2900 of the newest global data). Here the key's name stands in brackets, like the other keys of that text.</summary>
+    string TipText(string text)
+    {
+        if (!text.Contains("[[", StringComparison.Ordinal)) return text;
+        var o = new System.Text.StringBuilder(text.Length);
+        while (text.Length > 0)
+        {
+            var part = NextPart(ref text, out bool special);
+            int colon = special ? part.IndexOf(':') : -1;
+            string name = colon < 0 ? "" : part[..colon], value = colon < 0 ? "" : part[(colon + 1)..];
+            string key = name switch
+            {
+                "keyText" => value,
+                "keyAction" or "keyActionSub" => KeyOfTag(name, value, summary: false, gamepad: false),
+                _ => "",
+            };
+            if (!special) o.Append(part);
+            else if (string.IsNullOrEmpty(key)) o.Append("[[").Append(part).Append("]]");
+            else o.Append('[').Append(key).Append(']');
+        }
+        return o.ToString();
     }
 
     /// <summary>AdvanceTextTip (@0x14195b600): the next queued tip, or the showing one closes.</summary>
     public void AdvanceTextTip(int id)
     {
-        if (id != 0 && tip != id) return;
+        if (id != 0 && tip != id)
+        {
+            if (tipsHeld || TipsWait()) DropWaiting(id);
+            return;
+        }
         if (tipQueue.Count != 0)
         {
             var (next, textId) = tipQueue.Dequeue();
@@ -347,6 +377,50 @@ public sealed class GuideEventController : UiController, IGuideEventPane
             tip = 0;
         }
         lastTip = tip;
+    }
+
+    /// <summary>
+    /// DEVIATION from the client, for fingers: true while a page stands that the text tip would lie over (its words are tiny on a
+    /// phone, its close button too small for a finger, and it takes the taps of what is under it). The tips wait then: one that shows
+    /// is put away, a new one is queued, and one whose guide event ends meanwhile is dropped. The rest show once the page is gone.
+    /// </summary>
+    public Func<bool> TipsWait = static () => false;
+
+    /// <summary>How long the tips wait after the page: the guide steps every 250 ms (<see cref="GuideManager.Tick"/>), and the events
+    /// that end with the page take their tips along.</summary>
+    public const uint TipsWaitMs = 1000;
+
+    bool tipsHeld;
+    uint tipsHeldAt;                                // the last tick the page stood
+    int tipText;                                    // the showing tip's text id
+
+    void HoldTips()
+    {
+        if (TipsWait())
+        {
+            (tipsHeld, tipsHeldAt) = (true, NowMs());
+            if (tip == 0) return;
+            if (IsTextTipShowing)
+            {
+                var rest = tipQueue.ToArray();
+                tipQueue.Clear();
+                tipQueue.Enqueue((tip, tipText));
+                foreach (var t in rest) tipQueue.Enqueue(t);
+                Host.Invoke("removeTextTip");
+            }
+            tip = 0;
+        }
+        else if (tipsHeld && NowMs() - tipsHeldAt >= TipsWaitMs)
+        {
+            tipsHeld = false;
+            if (tipQueue.TryDequeue(out var next)) QueueOrShowTextTip(next.Id, next.TextId);
+        }
+    }
+
+    void DropWaiting(int id)
+    {
+        for (int i = tipQueue.Count; i > 0; i--)
+            if (tipQueue.Dequeue() is var t && t.Id != id) tipQueue.Enqueue(t);
     }
 
     /// <summary>IsTextTipShowing (@0x14195b8c0).</summary>
@@ -749,13 +823,16 @@ public sealed class GuideEventController : UiController, IGuideEventPane
 
     // ---- the texts -------------------------------------------------------------------------------------------------
 
-    /// <summary>GetGuideText (@0x14195c010): the id's text with the value words replaced; "" without it.</summary>
+    /// <summary>GetGuideText (@0x14195c010): the id's text with the value words replaced; "" without it. After a finger the
+    /// sentence names the touch button or the stick where it named a key (TouchWords.GuideShown).</summary>
     public string GetGuideText(uint id)
     {
         var text = Strings?.Text(id) ?? "";
         if (text.Length == 0) return text;
-        return Model.Tables.ReservedWords.ReplaceValueWords(text, Model.ShownSelfName);
+        return Model.Tables.ReservedWords.ReplaceValueWords(Ms2.Formats.World.TouchWords.GuideShown(text, actionCaption ??= name => Model.Keys.ActionName(GuideNames.ActionId(name))), Model.ShownSelfName);
     }
+
+    Func<string, string> actionCaption;
 
     /// <summary>GetGuideVoice (@0x14195c0e0): the id's voice file; "" without it.</summary>
     public string GetGuideVoice(uint id) => Strings?.Voice(id) ?? "";

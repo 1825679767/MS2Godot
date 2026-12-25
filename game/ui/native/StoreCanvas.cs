@@ -14,7 +14,6 @@ public sealed partial class StoreCanvas : NativeWindowCanvas
     const string Expand = "UIStoreDialog_fla.effInfoTopMC02_14", Close = "export_btn_exit", Go = "export_btn_search", Grip = "objstore_btn_resize";
     const string Row = "export_renderer_dropdown", List = "export_scrollinglist_black";
     const string Panel = "export_dialog_bg", Frame = "export_bg_02", Ground = "export_bg_lightgray";
-    const int PulseFrames = 80;
 
     /// <summary>The symbols of <see cref="StoreWindow.Buttons"/>.</summary>
     static readonly string[] ButtonSymbols = { "store_btn_saveMeso", "store_btn_takeMeso", "store_btn_range", "store_btn_expand" };
@@ -300,19 +299,7 @@ public sealed partial class StoreCanvas : NativeWindowCanvas
     {
         search.Clear(); searchAdd.Clear();
         var at = Vec(StoreWindow.SearchX, StoreWindow.SearchY);
-        if (win.SearchFocused)
-        {
-            int frame = pics.State(Field, "focused").End;
-            for (int f = 0; f < PulseFrames; f++)
-            {
-                var pic = pics.Get(Field, frame, SearchPlace, f);
-                RenderingServer.CanvasItemAddAnimationSlice(search.Id, PulseFrames / Fps, f / Fps, (f + 1) / Fps);
-                pic.Draw(search.Id, at, Colors.White);
-                if (!pic.HasAdd) continue;
-                RenderingServer.CanvasItemAddAnimationSlice(searchAdd.Id, PulseFrames / Fps, f / Fps, (f + 1) / Fps);
-                pic.Draw(searchAdd.Id, at, Colors.White, true);
-            }
-        }
+        if (win.SearchFocused) DrawPulse(search, searchAdd, Field, SearchPlace, at);
         else
         {
             DrawPicture(search, pics.Get(Field, pics.State(Field, "default").End, SearchPlace), at);
