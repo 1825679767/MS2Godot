@@ -24,7 +24,7 @@ public sealed class PaintStyle
     public readonly bool Multiline, Wrap;
     /// <summary>A field the player types in; the text size option has a rule of its own for these.</summary>
     public bool Input { get; private init; }
-    PaintStyle input, wrapped;
+    PaintStyle input, wrapped, unbroken;
 
     public PaintStyle(JsonNode def, JsonNode filters)
     {
@@ -50,13 +50,13 @@ public sealed class PaintStyle
         ShadowOffset = new Vector2(MathF.Cos(angle), MathF.Sin(angle)) * UiBuilder.F(shadow["distance"], 0);
     }
 
-    PaintStyle(PaintStyle from, Color color, float grown, bool wrap = false, float? own = null)
+    PaintStyle(PaintStyle from, Color color, float grown, bool? wrap = null, float? own = null)
     {
         float size = own ?? from.Size / from.Grown * grown;
         Grown = grown;
         (FontClass, Size, Align, Shadow, ShadowColor, Blur, Strength, ShadowOffset) =
             (from.FontClass, size, from.Align, from.Shadow, from.ShadowColor, from.Blur, from.Strength, from.ShadowOffset);
-        (Leading, Multiline, Wrap, Input) = (from.Leading, from.Multiline, wrap || from.Wrap, from.Input);
+        (Leading, Multiline, Wrap, Input) = (from.Leading, from.Multiline, wrap ?? from.Wrap, from.Input);
         Color = color;
     }
 
@@ -83,6 +83,8 @@ public sealed class PaintStyle
     public PaintStyle OfSize(float size) => new(this, Color, 1, Wrap, size);
     /// <summary>The style with long lines broken at the field's width.</summary>
     public PaintStyle Wrapped() => Wrap ? this : wrapped ??= new(this, Color, Grown, true);
+    /// <summary>The style with no line broken.</summary>
+    public PaintStyle Unbroken() => Wrap ? unbroken ??= new(this, Color, Grown, false) : this;
 }
 
 /// <summary>

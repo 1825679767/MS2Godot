@@ -93,5 +93,6 @@ public partial class HudScene
         ShowGuildHouseWindow();
         ShowWorldMap();
         ShowEnchantWindow();
+        ShowMarketWindow();
     }
 }
