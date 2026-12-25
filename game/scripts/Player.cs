@@ -1420,7 +1420,10 @@ public partial class Player : CharacterBody3D
     /// <summary>WorldService::FUN_141bc8420 for the own player: the frame's push in Godot axes (Y up), zero without a zone.
     /// <paramref name="lifted"/> is vfunc_68's bNoVelocity set by a rising zone; <paramref name="pushed"/> is the routine's
     /// result (bPushed), true for a zone that acted even with a zero move (held at a lift's top, at the outer radius).
-    /// STILL-OPEN: only Integrate's states take it; the climb, ladder, rope, hold and revival moves add no push yet.</summary>
+    /// Read once by each vfunc_68 of a state, so the states with such a move take it: Integrate's and the wall climb
+    /// (<see cref="ClimbMove"/>). The ladder and the rope (vfunc_19 puts the body at its place, stateladder.cpp:559,
+    /// statemanager.cpp:1278-1340), being held, a grab's target, the furniture, a couple's emotion and the revival make no such
+    /// move and are not pushed.</summary>
     Vector3 ForcePush(float dt, out bool lifted, out bool pushed)
     {
         lifted = pushed = false;
