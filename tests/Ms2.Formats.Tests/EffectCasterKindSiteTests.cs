@@ -206,7 +206,7 @@ public class EffectCasterKindSiteTests
             "7: a placed cube's remove effect at its entity, m_nObject 7 (FUN_1410c1910, cubemapinformationservice_3.cpp:5226-5230)"),
         new("scripts/world/SalePostEffects.cs", "effects.Insert(effect, post.Transform,", "CasterBackground",
             "7: a plot's sale effect at its sale post after an owner change, m_nObject 7 (FUN_1410c4240 :2544-2550, FUN_1410c44b0 :2578-2584, cubemapinformationservice_3.cpp)"),
-        new("scripts/world/FieldBreakables.cs", "effects.Insert(dead, e.Transform with { T = m.Position },", "CasterMyPc",
+        new("scripts/world/FieldBreakables.cs", "effects.Insert(dead, DeadPlace(m, e),", "CasterMyPc",
             "1: a breakable's dead effect, FUN_140ae0a90's fixed m_nKind 1 whoever broke it (breakableobject.cpp:323, :797-809)"),
         // interact objects
         new("scripts/world/FieldInteractDraws.cs", "effects.Insert(effect, new Xform(o.Position, Xform.Identity.R, 1), false, 0)",
