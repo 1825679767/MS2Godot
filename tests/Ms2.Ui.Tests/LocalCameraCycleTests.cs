@@ -81,14 +81,10 @@ public class LocalCameraCycleDataTests
         Assert.That(fd, Is.Not.Null);
         bool kms = packs.Exists("Xml", FieldData.Entry);   // the restored data has the table, GMS2 one row file per map
         Assert.That(fd.Camera.UseFileSetting, Is.EqualTo(kms));
-        if (DataSets.Name == "cms2")   // its row asks for the file, which the CMS2 data does not hold: no variants, no error
-        {
-            Assert.That(packs.Exists("Xml", BossTargetCameraData.EntryOf(2000064)), Is.False);
-            Assert.That(LocalTargetCameraFile.Load(packs, fd), Is.Empty);
-            return;
-        }
-        // the file itself is there on both sets
-        var file = LocalTargetCameraFile.Parse(Ms2.Formats.Text.PackXml.Parse(packs.Read("Xml", BossTargetCameraData.EntryOf(2000064))));
+        // the file itself is there on every set, in the Chinese data in its locale folder
+        string entry = BossTargetCameraData.Resolve(packs, 2000064);
+        Assert.That(entry, Is.EqualTo(DataSets.Name == "cms2" ? "camera/map/cn/02000064.xml" : BossTargetCameraData.EntryOf(2000064)));
+        var file = LocalTargetCameraFile.Parse(Ms2.Formats.Text.PackXml.Parse(packs.Read("Xml", entry)));
         Assert.That(file.Count(r => r.Id == 101), Is.EqualTo(4));
         Assert.That(file.Count(r => r.Id == 102), Is.EqualTo(4));
         var rows = LocalTargetCameraFile.Load(packs, fd);

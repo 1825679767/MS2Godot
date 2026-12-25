@@ -22,8 +22,8 @@ public static class LocalTargetCameraFile
     public static List<Entry> Load(PackSet packs, FieldData field)
     {
         if (field == null || !field.Camera.UseFileSetting) return new();
-        var entry = BossTargetCameraData.EntryOf(field.Id);
-        if (!packs.Exists("Xml", entry)) return new();
+        var entry = BossTargetCameraData.Resolve(packs, field.Id);
+        if (entry == null) return new();
         return Parse(PackXml.Parse(packs.Read("Xml", entry)));
     }
 
