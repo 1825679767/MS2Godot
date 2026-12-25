@@ -296,10 +296,21 @@ public partial class Player
         }
         // vfunc_3 ends with GetHitReport()->FUN_140cfaf30() (state.cpp:1078-1079), also when MoveByPhase or the check left the state:
         // the climb's moves leave no report
+        if (State == MoveState.Climb && ClimbMarkerEnds()) Enter(MoveState.Idle);   // state.cpp:1076-1077
         ClearHitReport();
         if (State != MoveState.Climb) return;
         ClimbSequenceEvents();
     }
+
+    /// <summary>StateClimb::FUN_1417bd6c0 (state.cpp:1303-1335): a moving block that comes up within 50 under the feet, or one that
+    /// comes down on the hands (90 up, 50 more), ends the climb; not the one touched last.</summary>
+    bool ClimbMarkerEnds()
+    {
+        var feet = GlobalPosition;
+        return MarkerRay(feet, false) is > 0f || MarkerRay(feet + new Vector3(0f, 90f, 0f), true) is < 0f;
+    }
+
+    float? MarkerRay(Vector3 from, bool up) => ClimbProbe.MarkerRay(rayQ, this, from, up, OnSurvivalGround, Platforms, hitOwner, hitSub)?.VelocityZ;
 
     void UpdateClimbPhase(Vector2 input)
     {
