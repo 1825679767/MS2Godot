@@ -147,7 +147,9 @@ public partial class HudScene
         else if (opened != null && padInUse) { padFocusReturn = padFocusRound = null; padFocus.Enter(opened); }
         else if (now != null && !padWindows.Contains(now))
         {
-            var to = padFocusReturn != null && padWindows.Contains(padFocusReturn) ? padFocusReturn : now.TakesAll ? null : LastPadWindow();
+            // a question that came while no window had the focus leaves it so; one that closed its window leaves it to the next one
+            var to = padFocusReturn == null && now.TakesAll ? null
+                : padFocusReturn != null && padWindows.Contains(padFocusReturn) ? padFocusReturn : LastPadWindow();
             padFocusReturn = null;
             padFocus.Enter(to, padFocus.Shown);
         }
