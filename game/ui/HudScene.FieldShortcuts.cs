@@ -43,6 +43,7 @@ public partial class HudScene
             if (FieldShortcuts.IsHudToggleKey(hudModel.Keys, key))
             {
                 MovieLayerHost.Layers.ToggleHudHidden();
+                if (Net.LiveSession.Instance is { } hideLive) hideLive.CubeCraft.OnUiHideKey(MovieLayerHost.Layers.HudHidden, hideLive.Me.Dead);
                 return true;
             }
             // UISceneGame::vfunc_13 (uiscenegame.cpp:1471-1489): "My Home" (default T) and the three beauty shop keys click the

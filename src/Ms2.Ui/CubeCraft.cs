@@ -312,15 +312,25 @@ public sealed class CubeCraftState
     }
 
     /// <summary>UISwfEntityManager::FUN_1410af770: the player hid the UI with the hide-UI key (<see cref="MovieLayers.HudHidden"/>);
-    /// null for never. The client's own hide of the guide at the key itself is for region CN only.</summary>
+    /// null for never. The client's own hide of the guide at the key itself is for region CN only
+    /// (<see cref="OnUiHideKey"/>).</summary>
     public Func<bool> UiHidden { get; set; }
 
-    /// <summary>CFeatureManager::IsRegionCN: the Chinese client's files. There the cube
-    /// the craft points at is drawn a little smaller (<see cref="MarkCube"/>).</summary>
+    /// <summary>CFeatureManager::IsRegionCN: the Chinese client's files. There the hide-UI key takes the guides along
+    /// (<see cref="OnUiHideKey"/>) and the cube the craft points at is drawn a little smaller (<see cref="MarkCube"/>).</summary>
     public Func<bool> RegionCn = static () => false;
 
     /// <summary>The field's cube scales (CCubeMotionManager's scale map); null (or no function) without a field.</summary>
     public Func<CubeScales> Scales;
+
+    /// <summary>CUIService::FUN_141adbbb0 after the toggle (@0x141adbbb0, uiservice.cpp:1072-1084), region CN only: the pc's
+    /// construction guide hides with the UI (vfunc_23) and the active craft's guide with it (SetGuideVisible).</summary>
+    public void OnUiHideKey(bool hidden, bool dead)
+    {
+        if (!RegionCn()) return;
+        if (Guide != null) Guide.Hidden = hidden;
+        Active(dead)?.SetGuideVisible(!hidden);
+    }
 
     /// <summary>FUN_1410aa6f0's scale (@0x1410aa6f0, cubecraft_2.cpp:896-913) on the cube at the craft's cell once the craft points
     /// at it, region CN with the guide shown: its scale is kept (the end of a blend in flight, :901-904) and it blends to 0.05
@@ -475,6 +485,9 @@ public sealed class CubeCraftState
 
         /// <summary>The guide's object id (the packet's guide id).</summary>
         public int Id;
+        /// <summary>vfunc_23 (@0x1410a3d70, cubecraft_1.cpp:887-896): the guide's model, item and centre mark are not drawn
+        /// (<see cref="OnUiHideKey"/>).</summary>
+        public bool Hidden { get; internal set; }
         public long OwnerUid;
         /// <summary>vfunc_18: the guide's point.</summary>
         public Vector3 Position;

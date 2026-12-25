@@ -7,8 +7,8 @@ using NUnit.Framework;
 namespace Ms2.Ui.Tests;
 
 /// <summary>With the Chinese client's files the cube the build mode points at is drawn 0.05 smaller (Unk_PCCubeCraft::FUN_1410aa6f0,
-/// cubecraft_2.cpp:865-925, and FUN_1410a8af0, :340-418, through CCubeMotionManager::AddScale).
-/// With other files nothing is scaled.</summary>
+/// cubecraft_2.cpp:865-925, and FUN_1410a8af0, :340-418, through CCubeMotionManager::AddScale), and the hide-UI key takes the
+/// guides along (CUIService::FUN_141adbbb0, uiservice.cpp:1067-1086). With other files neither happens.</summary>
 public class CubeScalesTests
 {
     sealed class Cells : ICubeCells
@@ -104,7 +104,7 @@ public class CubeScalesTests
         var (c, o, scales) = Build(cn: true);
         Run(scales, 200f);
         c.UiHidden = () => true;
-        c.Current.SetGuideVisible(false);
+        c.OnUiHideKey(hidden: true, dead: false);
         o.Point = new Vector3(160f, 10f, 160f);
         c.Update();
         Run(scales, 200f);
@@ -121,5 +121,16 @@ public class CubeScalesTests
         Assert.That(scales.FactorOf(5), Is.EqualTo(0.975f).Within(1e-5f));
         scales.Remove(5);
         Assert.That(scales.Of(5), Is.EqualTo(2f));
+    }
+
+    [TestCase(true)]
+    [TestCase(false)]
+    public void TheHideUiKeyTakesTheGuidesAlongWithChineseFilesOnly(bool cn)
+    {
+        var (c, _, _) = Build(cn);
+        c.OnUiHideKey(hidden: true, dead: false);
+        Assert.That(c.Current.GuideVisible, Is.EqualTo(!cn));
+        c.OnUiHideKey(hidden: false, dead: false);
+        Assert.That(c.Current.GuideVisible, Is.True);
     }
 }
