@@ -58,16 +58,11 @@ public sealed class ServerPhoneWindow : PhoneWindow
         if (Servers.Count == 0)
         {
             int size = M.Text(56), middle = view.Y + view.H / 2;
-            list.Parts.Add(Kit.Text("empty", T(LaunchText.Empty), size, PhoneKit.White, view.X + view.W / 2, middle - M.S(50), PhoneAlign.Middle, view.W - 4 * M.Gap));
-            list.Parts.Add(Kit.Text("empty hint", T(LaunchText.EmptyHint), M.Text(44), PhoneKit.Quiet, view.X + view.W / 2, middle + M.S(50), PhoneAlign.Middle, view.W - 4 * M.Gap));
+            list.Parts.Add(Kit.Text("empty", T(LaunchText.Empty), size, PhoneKit.White, view.X + view.W / 2, middle, PhoneAlign.Middle, view.W - 4 * M.Gap));
         }
         else BuildRows(view);
-        string none = Servers.Chosen < 0 ? T(LaunchText.Choose) : null;
-        Kit.ButtonRow(list.Parts, "list", FootOf(list), new PhoneKit.Cell[]
-        {
-            new("add", T(LaunchText.Add), Servers.AskAdd), new("edit", T(LaunchText.Edit), Servers.AskEdit, none), new("remove", T(LaunchText.Remove), Servers.AskRemove, none),
-            new("refresh", T(LaunchText.Refresh), Servers.Refresh, Servers.Count == 0 ? T(LaunchText.Empty) : null),
-        }, M.Big);
+        list.Parts.Add(Kit.Button("refresh", FootOf(list), T(LaunchText.Refresh), Servers.Reload,
+            PhoneLook.Grey, Servers.Pending > 0 ? T(LaunchText.Checking) : null, M.Big));
     }
 
     int shownChosen = -1;
@@ -150,9 +145,7 @@ public sealed class ServerPhoneWindow : PhoneWindow
         var foot = FootOf(side);
         bool any = Servers.Chosen >= 0;
         side.Parts.Add(Kit.Button("connect", foot, T(LaunchText.Connect), Servers.Connect, PhoneLook.Yellow, any ? null : T(LaunchText.Choose), M.S(56)));
-        var single = new PhoneRect(foot.X, foot.Y - g - b, foot.W, b);
-        side.Parts.Add(Kit.Button("single", single, T(LaunchText.Single), Servers.PlaySingle, size: M.Big));
-        var options = new PhoneRect(foot.X, single.Y - g - b, foot.W, b);
+        var options = new PhoneRect(foot.X, foot.Y - g - b, foot.W, b);
         side.Parts.Add(Kit.Button("options", options, T(LaunchText.Options), Servers.OpenOptions, size: M.Big));
         int y = content.Y + g, x = content.X + g, w = content.W - 2 * g, bottom = options.Y - g;
         void Line(string name, string s, int size, uint color)
@@ -300,7 +293,7 @@ public sealed class ServerPhoneWindow : PhoneWindow
             if (focus == null) { Go("server " + Servers.Chosen); return; }
             if (Servers.Step(dy)) { Settle(); Go("server " + Servers.Chosen); return; }
         }
-        if (focus == null) { Go(!Popup.Hidden ? "no" : Servers.Count > 0 ? "server " + Servers.Chosen : "single"); return; }
+        if (focus == null) { Go(!Popup.Hidden ? "no" : Servers.Count > 0 ? "server " + Servers.Chosen : "refresh"); return; }
         PhoneRect from = default;
         foreach (var (p, box) in Reached()) if (p.Name == focus) from = box;
         string best = null;
@@ -328,7 +321,7 @@ public sealed class ServerPhoneWindow : PhoneWindow
     public void Enter()
     {
         Settle();
-        if (focus == null) { if (!Popup.Hidden) return; if (Servers.Count > 0) Servers.Connect(); else Servers.PlaySingle(); return; }
+        if (focus == null) { if (!Popup.Hidden) return; if (Servers.Count > 0) Servers.Connect(); else Servers.Reload(); return; }
         foreach (var (p, _) in Reached())
         {
             if (p.Name != focus) continue;

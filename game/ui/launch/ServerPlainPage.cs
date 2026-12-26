@@ -17,14 +17,12 @@ sealed partial class ServerPlainPage : ServerPage
     readonly List<Row> rows = new();
     VBoxContainer rowsBox;
     Label empty, note, askTitle, askText, askError;
-    Button single, add, edit, remove, refresh, connect, files, filesSet, also, yes, no;
+    Button refresh, connect, files, filesSet, also, yes, no;
     Control overlay, fieldsBox;
     LineEdit nameEdit, addressEdit;
     float unit;
     int letters;
     float RowHeight => (PhoneUi.Chosen(GetWindow()) ? 50 : 40) * unit;
-
-    internal Button Single => single;
 
     public ServerPlainPage(ServerBrowser servers) : base(servers) => Name = "ServerPlainPage";
 
@@ -60,7 +58,7 @@ sealed partial class ServerPlainPage : ServerPage
         Build();
         BuildAsk();
         Show();
-        if (Servers.Chosen >= 0) rows[Servers.Chosen].Name.GrabFocus(); else single.GrabFocus();
+        if (Servers.Chosen >= 0) rows[Servers.Chosen].Name.GrabFocus(); else refresh.GrabFocus();
         if (Servers.Question != ServerAsk.None) Asked();
     }
 
@@ -136,22 +134,17 @@ sealed partial class ServerPlainPage : ServerPage
         var title = new Label { Text = T(LaunchText.Title) };
         title.AddThemeFontSizeOverride("font_size", Letters(28));
         box.AddChild(title);
-        empty = Quiet(T(LaunchText.Empty) + "\n" + T(LaunchText.EmptyHint));
+        empty = Quiet(T(LaunchText.Empty));
         box.AddChild(empty);
         var scroll = new ScrollContainer { CustomMinimumSize = new Vector2(0, 300 * unit), HorizontalScrollMode = ScrollContainer.ScrollMode.Disabled, FollowFocus = true };
         box.AddChild(scroll);
         rowsBox = Box<VBoxContainer>(scroll, 6);
         rowsBox.SizeFlagsHorizontal = SizeFlags.ExpandFill;
-        var small = Box<HBoxContainer>(box, 8);
-        add = Press(small, LaunchText.Add, Servers.AskAdd, 110);
-        edit = Press(small, LaunchText.Edit, Servers.AskEdit, 110);
-        remove = Press(small, LaunchText.Remove, Servers.AskRemove, 110);
-        refresh = Press(small, LaunchText.Refresh, Servers.Refresh, 110);
         note = Quiet("", Bad);
         box.AddChild(note);
         box.AddChild(new HSeparator());
         var large = Box<HBoxContainer>(box, 8);
-        single = Press(large, LaunchText.Single, Servers.PlaySingle, 190);
+        refresh = Press(large, LaunchText.Refresh, Servers.Reload, 190);
         if (Servers.Options != null) Press(large, LaunchText.Options, Servers.OpenOptions, 110);
         Press(large, LaunchText.Quit, Servers.AskQuit, 110);
         large.AddChild(new Control { SizeFlagsHorizontal = SizeFlags.ExpandFill });
@@ -216,8 +209,8 @@ sealed partial class ServerPlainPage : ServerPage
         empty.Visible = Servers.Count == 0;
         note.Text = Servers.Note;
         note.Visible = Servers.Note.Length > 0;
-        connect.Disabled = edit.Disabled = remove.Disabled = Servers.Chosen < 0;
-        refresh.Disabled = Servers.Count == 0 || Servers.Pending > 0;
+        connect.Disabled = Servers.Chosen < 0;
+        refresh.Disabled = Servers.Pending > 0;
         bool wrong = Servers.Error.Length > 0;
         askError.Text = wrong ? Servers.Error : Servers.Hint;
         askError.AddThemeColorOverride("font_color", wrong ? Error : Muted);
@@ -252,7 +245,7 @@ sealed partial class ServerPlainPage : ServerPage
         if (!asks)
         {
             if (Servers.Count > countBefore) rows[Servers.Chosen].Name.GrabFocus();
-            else if (before != null && IsInstanceValid(before) && before.IsInsideTree() && !before.IsQueuedForDeletion()) before.GrabFocus(); else add.GrabFocus();
+            else if (before != null && IsInstanceValid(before) && before.IsInsideTree() && !before.IsQueuedForDeletion()) before.GrabFocus(); else refresh.GrabFocus();
             before = null;
             return;
         }

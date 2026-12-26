@@ -26,8 +26,8 @@ public sealed class ServerWindow : IDrawn
     /// <summary>The rows that show at the texts' own size, and how high one is with its gap.</summary>
     public const int MostRows = 7;
     const double RowStep = 50;
-    public const double ListHeight = MostRows * RowStep - RowGap, ButtonY = ListY + ListHeight + ListEdge + 8, ButtonWidth = 106, ButtonHeight = 42, ButtonGap = 8;
-    public const double ConnectWidth = 228, ConnectHeight = 79, ConnectY = Height - Side - ConnectHeight, SingleWidth = 186;
+    public const double ListHeight = MostRows * RowStep - RowGap, ButtonY = ListY + ListHeight + ListEdge + 8, ButtonWidth = 106, ButtonHeight = 42;
+    public const double ConnectWidth = 228, ConnectHeight = 79, ConnectY = Height - Side - ConnectHeight, RefreshWidth = 186;
     /// <summary>Within a row: where the name begins, the middle of the game's column, the end of the signal.</summary>
     public const double NameX = 16, GameWidth = 130, SignalWidth = 190, RowEnd = 16;
     /// <summary>The corner buttons of the login screen.</summary>
@@ -46,7 +46,7 @@ public sealed class ServerWindow : IDrawn
         Scroll.Moved = Mark;
         list.Changed = Followed;
         list.Asked = Asked;
-        Focus = list.Count > 0 ? ServerSpot.Row : ServerSpot.Single;
+        Focus = list.Count > 0 ? ServerSpot.Row : ServerSpot.Refresh;
         if (Asking) Asked();        // the page took another look while it asked
         Followed();
     }
@@ -73,7 +73,7 @@ public sealed class ServerWindow : IDrawn
             (shownChosen, shownCount) = (List.Chosen, List.Count);
             if (List.Chosen >= 0) ShowRow(List.Chosen);
         }
-        if (Focus == ServerSpot.Row && List.Count == 0) Focus = ServerSpot.Add;
+        if (List.Count == 0 && Focus is ServerSpot.Row or ServerSpot.Connect) Focus = ServerSpot.Refresh;
         Mark();
     }
 
@@ -91,7 +91,7 @@ public sealed class ServerWindow : IDrawn
         (Pressed, Hover) = (default, default);
         if (Asking) { if (!askedBefore) (before, countBefore) = (Focus, List.Count); Focus = List.AtFiles ? ServerSpot.FilesSet : List.HasFields ? ServerSpot.Name : ServerSpot.No; }
         // a new server is chosen: Enter connects to it
-        else if (askedBefore) Focus = List.Count > countBefore ? ServerSpot.Row : List.Count == 0 && !Enabled(before) || before == ServerSpot.Row && List.Count == 0 ? ServerSpot.Add : before;
+        else if (askedBefore) Focus = List.Count > countBefore ? ServerSpot.Row : Enabled(before) ? before : ServerSpot.Refresh;
         askedBefore = Asking;
         FieldsChanged?.Invoke();
         Mark();
@@ -139,10 +139,8 @@ public sealed class ServerWindow : IDrawn
         double first = ask.X + (ask.W - answers * ButtonWidth - (answers - 1) * AskButtonGap) / 2, yes = first + (answers - 2) * (ButtonWidth + AskButtonGap), y = ask.Bottom - AskFoot + 6;
         return part switch
         {
-            ServerSpot.Add or ServerSpot.Edit or ServerSpot.Remove or ServerSpot.Refresh =>
-                new(Side + (part - ServerSpot.Add) * (ButtonWidth + ButtonGap), ButtonY, ButtonWidth, ButtonHeight),
+            ServerSpot.Refresh => new(Side, ConnectY + (ConnectHeight - ButtonHeight) / 2, RefreshWidth, ButtonHeight),
             ServerSpot.Connect => new(Width - Side - ConnectWidth, ConnectY, ConnectWidth, ConnectHeight),
-            ServerSpot.Single => new(Side, ConnectY + (ConnectHeight - ButtonHeight) / 2, SingleWidth, ButtonHeight),
             ServerSpot.Quit => new(Screen.X + CornerSide, Screen.Bottom - CornerSide - CornerHeight, CornerWidth, CornerHeight),
             ServerSpot.Options => Stacked ? new(Screen.X + CornerSide, Screen.Bottom - CornerSide - 2 * CornerHeight - CornerGap, CornerWidth, CornerHeight)
                 : new(Screen.X + CornerSide + CornerWidth + CornerGap, Screen.Bottom - CornerSide - CornerHeight, CornerWidth, CornerHeight),
@@ -160,12 +158,13 @@ public sealed class ServerWindow : IDrawn
 
     public bool Enabled(ServerSpot part) => part switch
     {
-        ServerSpot.Connect or ServerSpot.Edit or ServerSpot.Remove => List.Chosen >= 0,
-        ServerSpot.Refresh => List.Count > 0 && List.Pending == 0,
+        ServerSpot.Add or ServerSpot.Edit or ServerSpot.Remove or ServerSpot.Single => false,
+        ServerSpot.Row or ServerSpot.Connect => List.Chosen >= 0,
+        ServerSpot.Refresh => List.Pending == 0,
         _ => true,
     };
 
-    static readonly ServerSpot[] Page = { ServerSpot.Row, ServerSpot.Connect, ServerSpot.Single, ServerSpot.Add, ServerSpot.Edit, ServerSpot.Remove, ServerSpot.Refresh, ServerSpot.Options, ServerSpot.Quit };
+    static readonly ServerSpot[] Page = { ServerSpot.Row, ServerSpot.Connect, ServerSpot.Refresh, ServerSpot.Options, ServerSpot.Quit };
     static readonly ServerSpot[] FieldParts = { ServerSpot.Name, ServerSpot.Address, ServerSpot.Files, ServerSpot.FilesSet, ServerSpot.Yes, ServerSpot.No },
         YesNo = { ServerSpot.Yes, ServerSpot.No }, Three = { ServerSpot.Also, ServerSpot.Yes, ServerSpot.No };
     /// <summary>The question has a third answer.</summary>
@@ -325,11 +324,7 @@ public sealed class ServerWindow : IDrawn
     {
         switch (part)
         {
-            case ServerSpot.Add: List.AskAdd(); break;
-            case ServerSpot.Edit: List.AskEdit(); break;
-            case ServerSpot.Remove: List.AskRemove(); break;
-            case ServerSpot.Refresh: List.Refresh(); break;
-            case ServerSpot.Single: List.PlaySingle(); break;
+            case ServerSpot.Refresh: List.Reload(); break;
             case ServerSpot.Connect: List.Connect(); break;
             case ServerSpot.Options: List.OpenOptions(); break;
             case ServerSpot.Quit or ServerSpot.Close: List.AskQuit(); break;

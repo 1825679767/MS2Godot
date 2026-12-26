@@ -18,7 +18,7 @@ public sealed partial class ServerCanvas : NativeWindowCanvas
     const float Pitch = 7;      // from one bar of the signal to the next
     static readonly StringName NodeName = "ServerCanvas";
     static readonly Color Dark = Hex(0x303030), Soft = Hex(0x6a6f76), Faint = Hex(0x8f959c), Gold = Hex(0xb87800), Shade = new(0, 0, 0, 0.5f), Ring = Hex(0xffd200), Ground = new(1, 1, 1, 0.5f), Behind = Hex(0x8d949c) with { A = 0.8f };
-    static readonly ServerSpot[] Buttons = { ServerSpot.Add, ServerSpot.Edit, ServerSpot.Remove, ServerSpot.Refresh, ServerSpot.Single, ServerSpot.Connect, ServerSpot.Options, ServerSpot.Quit, ServerSpot.Close };
+    static readonly ServerSpot[] Buttons = { ServerSpot.Refresh, ServerSpot.Connect, ServerSpot.Options, ServerSpot.Quit, ServerSpot.Close };
 
     readonly ServerWindow win;
     readonly NativeWindowArt boxArt;
@@ -50,7 +50,7 @@ public sealed partial class ServerCanvas : NativeWindowCanvas
     static NativePicture PanelOf(NativePictures p) => p.Stretch(Panel, (float)ServerWindow.Panel.W, (float)ServerWindow.Panel.H);
     static string SymbolOf(ServerSpot b) => b switch
     {
-        ServerSpot.Single => Wide, ServerSpot.Connect => Big, ServerSpot.Options or ServerSpot.Quit => Corner, ServerSpot.Close => Exit, _ => Small,
+        ServerSpot.Refresh => Wide, ServerSpot.Connect => Big, ServerSpot.Options or ServerSpot.Quit => Corner, ServerSpot.Close => Exit, _ => Small,
     };
 
     public static void Ask(NativePictures p)
@@ -180,11 +180,9 @@ public sealed partial class ServerCanvas : NativeWindowCanvas
         else
         {
             double middle = ServerWindow.ListY + ServerWindow.ListHeight / 2, w = ServerWindow.RowWidth - 40;
-            Put(front, Centred, win.List.Text(LaunchText.Empty), ServerWindow.RowX + 20, middle - 34, w, 30, Dark);
-            Put(front, Centred, win.List.Text(LaunchText.EmptyHint), ServerWindow.RowX + 20, middle + 2, w, 30, Soft);
+            Put(front, Centred, win.List.Text(LaunchText.Empty), ServerWindow.RowX + 20, middle - 15, w, 30, Dark);
         }
-        double x = win.BoxOf(ServerSpot.Refresh).Right + 14;
-        if (win.List.Note.Length > 0) DrawNote(win.List.Note, x);
+        if (win.List.Note.Length > 0) DrawNote(win.List.Note, ServerWindow.Side);
     }
 
     /// <summary>The columns of a row: from and to.</summary>
@@ -201,7 +199,7 @@ public sealed partial class ServerCanvas : NativeWindowCanvas
         Put(front, Fine, s, column.X + (right ? column.W - w : 0), ServerWindow.HeadY, w + (right ? 1 : 0), ServerWindow.HeadHeight, Soft);
     }
 
-    /// <summary>Beside the small buttons, in two lines when it is long.</summary>
+    /// <summary>Between the list and the footer, in two lines when it is long.</summary>
     void DrawNote(string s, double x)
     {
         double w = ServerWindow.Width - ServerWindow.Side - x;
@@ -287,8 +285,8 @@ public sealed partial class ServerCanvas : NativeWindowCanvas
             ServerSpot.FilesSet => win.List.FilesButton, ServerSpot.Also => win.List.AlsoText, ServerSpot.Yes => win.List.YesText, ServerSpot.No => win.List.NoText,
             _ => win.List.Text(part switch
             {
-                ServerSpot.Add => LaunchText.Add, ServerSpot.Edit => LaunchText.Edit, ServerSpot.Remove => LaunchText.Remove, ServerSpot.Refresh => LaunchText.Refresh,
-                ServerSpot.Single => LaunchText.Single, ServerSpot.Connect => LaunchText.Connect, ServerSpot.Options => LaunchText.Options, _ => LaunchText.Quit,
+                ServerSpot.Refresh => LaunchText.Refresh, ServerSpot.Connect => LaunchText.Connect,
+                ServerSpot.Options => LaunchText.Options, _ => LaunchText.Quit,
             }),
         };
         if (part is ServerSpot.Options or ServerSpot.Quit)

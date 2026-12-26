@@ -31,7 +31,7 @@ public sealed class ServerBrowser
     /// <summary>What is known of a server at the address it had then.</summary>
     sealed class Seen(string address) { public readonly string Address = address; public ServerState State; public int Ms; }
 
-    readonly ServerList list;
+    ServerList list;
     readonly string path;
     readonly Dictionary<int, Seen> seen = new();
     readonly CancellationTokenSource life = new();
@@ -161,8 +161,9 @@ public sealed class ServerBrowser
     /// <summary>The next row that way; false at the list's end.</summary>
     public bool Step(int by)
     {
+        if (Count == 0) return false;
         int to = Math.Clamp(Chosen + by, 0, Count - 1);
-        if (Count == 0 || to == Chosen) return false;
+        if (to == Chosen) return false;
         Choose(to);
         return true;
     }
@@ -188,6 +189,22 @@ public sealed class ServerBrowser
 
     /// <summary>Servers that have not answered yet.</summary>
     public int Pending => open.Count;
+
+    /// <summary>A manual refresh picks up a replaced servers.json without restarting the client.</summary>
+    public void Reload()
+    {
+        if (Leaving || Pending != 0 || Question != ServerAsk.None || life.IsCancellationRequested) return;
+        var next = ServerList.Load(path);
+        if (next.Lost) { Say(LaunchText.NotRead); Tell(); return; }
+        string address = Chosen < 0 ? null : At(Chosen).Address;
+        var selected = next.Entries.FirstOrDefault(e => string.Equals(e.Address, address, StringComparison.OrdinalIgnoreCase));
+        going++;
+        list = next;
+        Chosen = -1;
+        Follow(selected?.Id);
+        Say(null);
+        Refresh();
+    }
 
     /// <summary>Asks every server again.</summary>
     public void Refresh()
