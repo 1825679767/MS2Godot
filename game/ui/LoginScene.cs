@@ -97,6 +97,7 @@ public partial class LoginScene : Control, ILanguageScene
 
     public override void _ExitTree()
     {
+        CloseRegistration();
         kept = Controller.Kept = null;   // a password in them goes with the scene
         Settings.StreamerModeChanged -= OnStreamerModeChanged;
         CloseServerList();
@@ -202,7 +203,7 @@ public partial class LoginScene : Control, ILanguageScene
     /// <summary>What the last build of this screen held, until the login dialog gets it.</summary>
     LoginDialogController.Input? kept;
 
-    public bool LanguageReloadHeld => Controller.Connecting || ServerListOpen || ILanguageScene.Held(options);
+    public bool LanguageReloadHeld => registration != null || Controller.Connecting || ServerListOpen || ILanguageScene.Held(options);
 
     /// <summary>
     /// The scene's movie over the backdrop. vfunc_49 (entering the scene) starts the progress; the backdrop is already
@@ -277,6 +278,7 @@ public partial class LoginScene : Control, ILanguageScene
         kept = null;
         dialog = new MovieDialog(assets, Controller, model, window);
         AddChild(dialog);
+        BuildRegistrationButton();
     }
 
     /// <summary>OnGameExit (FUN_1418fc760, uichatballoon.cpp:467): FUN_140d73bc0(0x288 s_msg_game_over, 0x17, 0, "gameexit");
@@ -365,6 +367,7 @@ public partial class LoginScene : Control, ILanguageScene
     /// </summary>
     public override void _Input(InputEvent e)
     {
+        if (registration != null) return;
         FrontEndPadWatch.OnInput(this, e);
         var vp = GetViewport();   // taken before the dispatches, which can change the scene
         if (e is InputEventKey { Pressed: true, Echo: false, Keycode: Key.Escape } && Scene.EscapePressed())
@@ -395,6 +398,7 @@ public partial class LoginScene : Control, ILanguageScene
 
     public override void _Process(double delta)
     {
+        UpdateRegistrationButton();
         TitleEvents();
         Scene.Tick();       // UISceneLogin::vfunc_15
         if (shotDir == null) return;

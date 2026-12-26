@@ -27,6 +27,7 @@ public sealed record LoginOutcome(LoginResult Result, IReadOnlyList<CharacterEnt
 
 /// <summary>The answer to the server list login: the list, or the LoginResult refusal (then <see cref="List"/> is null).</summary>
 public sealed record ServerListAnswer(ServerList List, LoginResult Refusal) {
+    public bool Registered { get; init; }
     /// <summary>
     /// The channel load (server extension ChannelLoad) the login server sent after the list, by channel; null on a connection that did
     /// not agree on the extension (every stock server) or when none came in time.
@@ -148,7 +149,7 @@ public sealed class LoginClient {
     /// uiserverlistdialog.cpp:310-343). The server drops this connection after the list; the type 2 login goes out on a new one
     /// (UIServerListDialog::ConnectToServer, :502-517). A refused login is returned in <see cref="ServerListAnswer.Refusal"/>.
     /// </summary>
-    public async Task<ServerListAnswer> ServerListAsync(string host, int port, string user, string password, byte[] machineId = null, CancellationToken ct = default, int timeoutMs = 15000) {
+    public async Task<ServerListAnswer> ServerListAsync(string host, int port, string user, string password, byte[] machineId = null, CancellationToken ct = default, int timeoutMs = 15000, bool registerOnly = false) {
         if (transport.Session == null) await transport.ConnectAsync(host, port, ct);
         machineId ??= new byte[16];
         if (Ticket != null && MachineIdPath != null && transport.Profile.IsGms2 && machineId.Length == 16) MachineIdFile.LoadOrCreate(MachineIdPath, machineId);
@@ -176,6 +177,11 @@ public sealed class LoginClient {
                     TakeWebLoginOffer(p);
                     break;
                 case Inbound.RequestLogin: {
+                    if (registerOnly) {
+                        if (Ticket != null || WebLoginAgreed) throw new InvalidOperationException("Registration requires password login.");
+                        await transport.SendAsync(BuildLogin(3, user, password, machineId), ct);
+                        break;
+                    }
                     var (login, refusal) = await LoginPacketAsync(ServerListType, user, password, machineId, ct);
                     if (refusal != null) return new ServerListAnswer(null, refusal);
                     await transport.SendAsync(login, ct);
@@ -184,6 +190,7 @@ public sealed class LoginClient {
                 case Inbound.LoginResult:
                     var result = LoginResult.Read(p.Reader());
                     if (!result.Success) return new ServerListAnswer(null, result);
+                    if (registerOnly) return new ServerListAnswer(null, null) { Registered = true };
                     break;
                 case Inbound.ServerList:
                     var list = ServerList.Read(p.Reader(), transport.Profile);

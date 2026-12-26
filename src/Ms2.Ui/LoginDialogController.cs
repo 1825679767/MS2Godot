@@ -150,6 +150,12 @@ public sealed class LoginDialogController : UiController
     string InputText(string member) =>
         Host?.Entity != null && Host.Get(Host.Entity, member) is { } input && Host.Get(input, "text") is string s ? s : "";
 
+    public void UseRegisteredId(string id)
+    {
+        SetInputText("m_inputID", id);
+        SetInputText("m_inputPW", "");
+    }
+
     void SetInputText(string member, string text)
     {
         if (Host.Get(Host.Entity, member) is { } input) Host.Set(input, "text", text);

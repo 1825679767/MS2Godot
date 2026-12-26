@@ -2263,6 +2263,18 @@ public partial class LiveSession : Node
         return list;
     }
 
+    public async Task<int> RegisterAsync(string id, string password, CancellationToken ct)
+    {
+        var args = LaunchArgs();
+        string address = args.HasAddress ? args.Host : launchHost;
+        int port = args.HasAddress ? args.Port : launchPort;
+        if (args.Problem != null || string.IsNullOrEmpty(address) || port <= 0 || !string.IsNullOrEmpty(args.Ticket)) return -1;
+        Ms2.Net.ServerDialects.Current = Ms2.Net.ServerDialects.Select(address, args.Dialect);
+        using var first = new TcpTransport();
+        var answer = await new LoginClient(first).ServerListAsync(address, port, id + "KR", password, machine, ct, registerOnly: true);
+        return answer.Registered ? 0 : answer.Refusal is { } refusal ? (int)refusal.State : -1;
+    }
+
     /// <summary>
     /// Type-1 login (UILoginDialog::SendLoginRequest, uilogindialog.cpp:204-246 -> ServerList 0x0B): fetches the
     /// server list on its own connection and remembers the account credentials for UIServerListDialog's type-2 connect.
