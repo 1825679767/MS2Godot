@@ -1,5 +1,5 @@
 using System.Numerics;
-using System.Xml.Linq;
+using Ms2.Formats.Text;
 using Ms2.Net.Packets;
 
 namespace Ms2.Ui.Guide;
@@ -11,7 +11,7 @@ namespace Ms2.Ui.Guide;
 /// </summary>
 public abstract class GuideAction
 {
-    public virtual void Load(XElement e) { }
+    public virtual void Load(TableXml.Node e) { }
     public virtual void Start(GuideManager g) { }
     public virtual void Stop(GuideManager g) { }
     public virtual bool IsDone(GuideManager g) => true;
@@ -47,9 +47,9 @@ public abstract class GuideAction
 
     /// <summary>CreateGuideAction (@0x141382b90): "CGuideAction" + the type attribute through the class registry, loaded;
     /// an unknown type throws.</summary>
-    public static GuideAction Create(XElement e)
+    public static GuideAction Create(TableXml.Node e)
     {
-        string type = (string)e.Attribute("type") ?? "";
+        string type = e["type"] ?? "";
         if (!Classes.TryGetValue(type, out var make))
             throw new GuideLoadException($"Unknown Guide action Tag({type})");
         var a = make();
@@ -61,7 +61,7 @@ public abstract class GuideAction
 public sealed class MinimapMaximizeAction : GuideAction
 {
     public int IsOn;
-    public override void Load(XElement e) => GuideXml.Int(e, "isOn", ref IsOn);
+    public override void Load(TableXml.Node e) => GuideXml.Int(e, "isOn", ref IsOn);
     public override void Start(GuideManager g) => g.World.SetMinimapMaximized(IsOn != 0);
 }
 
@@ -70,7 +70,7 @@ public sealed class OpenDialogAction : GuideAction
 {
     public int DialogId;
     public string DialogName = "";
-    public override void Load(XElement e)
+    public override void Load(TableXml.Node e)
     {
         DialogId = 0;
         GuideXml.Int(e, "dialogID", ref DialogId);
@@ -95,7 +95,7 @@ public sealed class EffectAction : GuideAction
     public string Path = "";
     public List<Cube> Cubes = new();
 
-    public override void Load(XElement e)
+    public override void Load(TableXml.Node e)
     {
         GuideXml.String(e, "path", ref Path);
         foreach (var c in e.Elements("cube"))
@@ -128,10 +128,10 @@ public sealed class EffectAction : GuideAction
 public sealed class LimitAction : GuideAction
 {
     public GuideLimit Limit;
-    public override void Load(XElement e)
+    public override void Load(TableXml.Node e)
     {
         Limit = GuideLimit.None;
-        var s = (string)e.Attribute("limit");
+        var s = e["limit"];
         if (s != null) Limit = GuideNames.ParseLimit(s);
         if (Limit == GuideLimit.None) throw new GuideLoadException("limit Guide Unknown Type");
     }
@@ -143,7 +143,7 @@ public sealed class LimitAction : GuideAction
 public sealed class LimitDialogAction : GuideAction
 {
     public string DialogName = "";
-    public override void Load(XElement e)
+    public override void Load(TableXml.Node e)
     {
         GuideXml.String(e, "dialogName", ref DialogName);
         if (DialogName.Length == 0) throw new GuideLoadException("limitDialog Name is Empty");
@@ -162,7 +162,7 @@ public sealed class UiTutorialAction : GuideAction
     int index;
     uint tick;
 
-    public override void Load(XElement e)
+    public override void Load(TableXml.Node e)
     {
         index = 0;
         EntityId = 1;
@@ -222,13 +222,13 @@ public class UiTextAction : GuideAction
     public int EntityId, TextId, IsNotClose;
     public GuideController ControllerType;
 
-    public override void Load(XElement e)
+    public override void Load(TableXml.Node e)
     {
         EntityId = 0; TextId = 0; IsNotClose = 0; ControllerType = GuideController.Any;
         GuideXml.Int(e, "entityId", ref EntityId);
         GuideXml.UInt(e, "textId", ref TextId);
         GuideXml.Int(e, "isNotClose", ref IsNotClose);
-        var s = (string)e.Attribute("controllerType");
+        var s = e["controllerType"];
         if (s != null)
             ControllerType = s.Equals("Keyboard", StringComparison.OrdinalIgnoreCase) ? GuideController.Keyboard
                 : s.Equals("GamePad", StringComparison.OrdinalIgnoreCase) ? GuideController.GamePad : GuideController.Any;
@@ -246,7 +246,7 @@ public class UiTextAction : GuideAction
 /// <summary>UISummary: the guide pane's summary panel; done once the panel is gone.</summary>
 public sealed class UiSummaryAction : UiTextAction
 {
-    public override void Load(XElement e)
+    public override void Load(TableXml.Node e)
     {
         base.Load(e);
         if (EntityId == 0) EntityId = 1;
@@ -287,7 +287,7 @@ public class UiArrowAction : UiTextAction
     public Vector3 Offset;
     public int Direction, Align = 1;
 
-    public override void Load(XElement e)
+    public override void Load(TableXml.Node e)
     {
         base.Load(e);
         Offset = Vector3.Zero;
@@ -316,7 +316,7 @@ public sealed class UiArrowDialogAction : UiArrowAction
     public string DialogName = "", CustomPosType = "";
     public List<string> FocusDialogNames = new(), ChildName = new();
 
-    public override void Load(XElement e)
+    public override void Load(TableXml.Node e)
     {
         base.Load(e);
         DialogId = 0; CustomPosValue = 0; ChildIndex = -1;
@@ -342,7 +342,7 @@ public sealed class UiArrowDialogAction : UiArrowAction
 public sealed class UiArrowCloseAction : GuideAction
 {
     public int EntityId, IsAtOpen;
-    public override void Load(XElement e)
+    public override void Load(TableXml.Node e)
     {
         EntityId = 0; IsAtOpen = 0;
         GuideXml.UInt(e, "entityId", ref EntityId);
@@ -368,12 +368,12 @@ public sealed class ConditionActionAction : GuideAction
     public List<GuideAction> Actions = new();
     bool started;
 
-    public override void Load(XElement e)
+    public override void Load(TableXml.Node e)
     {
-        if (e.Element("conditions") is { } conditions)
+        if (e.Element("conditions") is { Exists: true } conditions)
             foreach (var _ in conditions.Elements("condition"))
                 Conditions.Add(GuideCondition.Create(conditions));
-        if (e.Element("actions") is { } actions)
+        if (e.Element("actions") is { Exists: true } actions)
             foreach (var _ in actions.Elements("action"))
                 Actions.Add(Create(actions));
     }
@@ -398,7 +398,7 @@ public sealed class ConditionActionAction : GuideAction
 public sealed class EquipWeaponTutorialAction : GuideAction
 {
     public int IsUse;
-    public override void Load(XElement e) { IsUse = 0; GuideXml.Int(e, "isUse", ref IsUse); }
+    public override void Load(TableXml.Node e) { IsUse = 0; GuideXml.Int(e, "isUse", ref IsUse); }
     public override void Start(GuideManager g) { g.World.SetInventoryTutorial(IsUse); g.World.SetUseOpenAnim(IsUse); }   // vfunc_3 @0x141385460
     public override void Stop(GuideManager g) { g.World.SetInventoryTutorial(0); g.World.SetUseOpenAnim(0); }            // vfunc_4 @0x141385490
 }
@@ -407,7 +407,7 @@ public sealed class EquipWeaponTutorialAction : GuideAction
 public sealed class ForceClearAction : GuideAction
 {
     public int Id;
-    public override void Load(XElement e)
+    public override void Load(TableXml.Node e)
     {
         Id = 0;
         GuideXml.Int(e, "id", ref Id);
@@ -425,7 +425,7 @@ public sealed class SequenceCameraAction : GuideAction
     public List<int> TriggerCameraId = new();
     bool skipped;
 
-    public override void Load(XElement e)
+    public override void Load(TableXml.Node e)
     {
         IsUseCinematicCutScene = 1;
         EndInterpolationTime = 0;
@@ -465,7 +465,7 @@ public sealed class SequenceCameraAction : GuideAction
 public sealed class SmartRecommendAction : GuideAction
 {
     public int RecommendCode;
-    public override void Load(XElement e) { RecommendCode = 0; GuideXml.UInt(e, "recommendCode", ref RecommendCode); }
+    public override void Load(TableXml.Node e) { RecommendCode = 0; GuideXml.UInt(e, "recommendCode", ref RecommendCode); }
     public override void Start(GuideManager g) => g.World.SmartRecommend(RecommendCode);
 }
 
@@ -473,7 +473,7 @@ public sealed class SmartRecommendAction : GuideAction
 public sealed class ServerTriggerEventAction : GuideAction
 {
     public int EventId;
-    public override void Load(XElement e) { EventId = 0; GuideXml.Int(e, "eventID", ref EventId); }
+    public override void Load(TableXml.Node e) { EventId = 0; GuideXml.Int(e, "eventID", ref EventId); }
     public override void Start(GuideManager g) => g.World.Send(new GuideServerTriggerEvent(EventId));
 }
 
@@ -489,7 +489,7 @@ public sealed class GameMenuLimitAction : GuideAction
         menu?.SetMenuEnable(menuId, enable != 0);
         pad?.SetMenuEnable(menuId, enable);
     }
-    public override void Load(XElement e)
+    public override void Load(TableXml.Node e)
     {
         Enabled = 0;
         GuideXml.UInt(e, "menuID", ref MenuId);
@@ -511,11 +511,11 @@ public sealed class SideNpcTalkAction : GuideAction
     public string Usm = "", Illust = "", Voice = "", Sound = "";
     public int Duration = 3000;
 
-    public override void Load(XElement e)
+    public override void Load(TableXml.Node e)
     {
         UiType = 0;
         Duration = 3000;
-        var s = (string)e.Attribute("uiType");
+        var s = e["uiType"];
         if (s != null)
             UiType = s.ToLowerInvariant() switch { "movie" => 1, "cutin" => 2, "talkbottom" => 3, _ => 0 };
         GuideXml.String(e, "usm", ref Usm);

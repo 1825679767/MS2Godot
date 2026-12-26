@@ -28,6 +28,9 @@ public sealed partial class LanguageTablesLine : CanvasLayer
     public static LanguageTablesLine Instance =>
         instance != null && IsInstanceValid(instance) && !instance.IsQueuedForDeletion() && instance.IsInsideTree() ? instance : null;
 
+    /// <summary>The line stays until its tables end, though no language waits any more (for checks).</summary>
+    public static bool Kept;
+
     /// <summary>The text shown (for checks).</summary>
     public string Text => label?.Text ?? "";
 
@@ -122,7 +125,7 @@ public sealed partial class LanguageTablesLine : CanvasLayer
 
     public override void _Process(double delta)
     {
-        if (tables.IsCompleted || GameOptions.PendingLanguage < 0)
+        if (tables.IsCompleted || GameOptions.PendingLanguage < 0 && !Kept)
         {
             QueueFree();
             return;

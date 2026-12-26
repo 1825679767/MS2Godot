@@ -78,7 +78,7 @@ public class MasteryControllerTests
     {
         var packs = new PackSet(DataSets.Dir());
         var tables = new GameTables(packs, "en");
-        var doc = XDocument.Parse(PackXml.Text(packs.Read("Xml", "string/en/stringmasteryreceipedesc.xml")));
+        var doc = XDocument.Parse(PackXml.Text(packs.Read("Xml", $"string/{Ms2.Formats.World.GameStrings.Folder(packs, "en")}/stringmasteryreceipedesc.xml")));
         var written = doc.Descendants("key").Where(k => ((string)k.Attribute("name") ?? "").Contains("\\n"))
             .Select(k => (long)k.Attribute("id")).Distinct().ToList();
         Assert.That(written, Is.Not.Empty, "the data has descriptions of more than one line");

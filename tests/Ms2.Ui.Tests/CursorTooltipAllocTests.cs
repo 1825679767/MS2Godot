@@ -31,8 +31,7 @@ public class CursorTooltipAllocTests
             }
             return GC.GetAllocatedBytesForCurrentThread() - b;
         }
-        Run();
-        Assert.That(Run(), Is.Zero, "KeepOnRelease, SystemCursorShapes.Mode, TooltipDelay.Wait");
+        Assert.That(Alloc.Least(Run), Is.Zero, "KeepOnRelease, SystemCursorShapes.Mode, TooltipDelay.Wait");
         Assert.That(any, Is.Positive);
     }
 
@@ -55,17 +54,7 @@ public class CursorTooltipAllocTests
         Assert.That(c.Ready, Is.True, "initializeClass(root, cursor)");
         c.HoverKind = 0;
 
-        long Measure(Action a)
-        {
-            long best = long.MaxValue;
-            for (int pass = 0; pass < 5; pass++)
-            {
-                long b = GC.GetAllocatedBytesForCurrentThread();
-                for (int i = 0; i < 100; i++) a();
-                best = Math.Min(best, GC.GetAllocatedBytesForCurrentThread() - b);
-            }
-            return best;
-        }
+        long Measure(Action a) => Alloc.Least(() => { for (int i = 0; i < 100; i++) a(); });
         long release = Measure(c.MouseUp);
         long calls = Measure(() => { c.Call("fireCursorEvent", Hand); c.Call("fireCursorMouseEvent", Up); });
         Assert.That(c.GetCursorType(), Is.EqualTo(MouseCursorController.Hand));

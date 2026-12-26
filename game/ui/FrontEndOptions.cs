@@ -12,7 +12,7 @@ namespace Ms2Godot.Ui;
 /// FUN_1418fc760 (uichatballoon.cpp:462-476), CUIService::OpenDialog(0x4ef3). In those scenes the dialog runs simple
 /// (FUN_141943480, uigameoptiondialog.cpp:346-371): the graphics, sound and language pages, the graphics tab first. A save
 /// writes the option file, which the next field load reads. The dialog object is kept between opens, as the client keeps it;
-/// each open loads the movie again (as HudScene.OpenGameOption does in a field).
+/// each open makes its window again (<see cref="OptionView"/>, as in a field).
 /// </summary>
 public sealed partial class FrontEndOptions : Node
 {
@@ -21,7 +21,8 @@ public sealed partial class FrontEndOptions : Node
     readonly GameOptionDialog dialog;
     CanvasLayer layer;      // over the scene's dialogs (UIDialog layer 4, as the HUD's system dialogs); the message boxes are above it
     UiModel model;
-    MovieDialog movie;
+    readonly OptionView view;
+    MovieDialog movie => view.Movie;
 
     /// <param name="sceneId">GFxSceneService::GetSceneId of the scene that opens it (GameFlow.SceneIdFor: 0x6200009 login, 0x620000d character select).</param>
     /// <param name="experimental">Our Experimental page's store (a check's own); null is the game's settings, and with
@@ -32,12 +33,14 @@ public sealed partial class FrontEndOptions : Node
         this.assets = assets;
         host = new GameOptionHost(this, assets.Packs, new GameStrings(assets.Packs, assets.Language).Common()) { SceneId = sceneId };
         dialog = host.Dialog = new GameOptionDialog(host);
+        view = new OptionView(assets, host, dialog);
         // the login scene and character select have no HUD, so show button labels takes its default from the data set here
         // too (feature MainMenuText), as the HUD's store does: a GMS2 data set stores an "on" choice, never drops it
         Experimental = experimental ?? new ExperimentalOptions
         {
             MenuButtonLabelsDefault = () => ExperimentalOptions.MenuButtonLabelsShownBy(assets.Packs),
             CloseOptions = () => { dialog.DropAllChanges(); Close(); },
+            OriginalWindowsChanged = view.DrawingChanged,
         };
         if (experimentalPage) dialog.AddOwnPages(Experimental);
     }
@@ -58,20 +61,9 @@ public sealed partial class FrontEndOptions : Node
     public void Open()
     {
         if (!host.IsClosed) return;
-        if (!UiCode.Load(Settings.DataDir)) GD.PushWarning("UI code is not built for this data: the options dialog runs interpreted");
         model ??= StreamerView.Model(new UiModel(GameTables.Shared(assets.Packs, assets.Language)));
         if (layer == null) AddChild(layer = new CanvasLayer { Name = "GameOptionLayer", Layer = UiCanvasOrder.Dialogs });
-        var c = new GameOptionController { Dialog = dialog };
-        host.Movie = c;
-        var m = new MovieDialog(assets, c, model, ScreenMode.PixelSize(GetWindow()));
-        c.Unloaded += () =>
-        {
-            m.Host.Unload();
-            m.QueueFree();
-            if (movie == m) { movie = null; host.Movie = null; }
-        };
-        movie = m;
-        layer.AddChild(m);
+        view.Open(model, layer);
     }
 
     public override void _EnterTree()
@@ -91,7 +83,10 @@ public sealed partial class FrontEndOptions : Node
     void OnUiScaleChanged()
     {
         if (movie != null && IsInstanceValid(movie) && IsInsideTree())
+        {
             movie.Relayout(ScreenMode.PixelSize(GetWindow()));
+            Callable.From(view.ScreenChanged).CallDeferred();      // the change comes from the open window's own save
+        }
     }
 
     /// <summary>CUIService::CloseDialog(0x4ef3) (uiserverlistdialog.cpp:739).</summary>
@@ -127,13 +122,14 @@ public sealed partial class FrontEndOptions : Node
             if (IsInstanceValid(vp)) vp.SetInputAsHandled();
             return;
         }
-        if (dialog.OnKey(k.Keycode == Key.Escape) && IsInstanceValid(vp)) vp.SetInputAsHandled();
+        if ((k.Keycode == Key.Escape ? view.Escape() : dialog.OnKey(false)) && IsInstanceValid(vp)) vp.SetInputAsHandled();
     }
 
     /// <summary>vfunc_15 (@0x141942bf0): the pages' frame step while open (no allocation; the page snapshot is kept).</summary>
     public override void _Process(double delta)
     {
         dialog.Update();
+        view.Watch(delta);
         // A resolution switch can change the logical viewport without resizing the
         // borderless OS window. Reposition the open dialog and its hit targets together.
         if (IsViewShown)

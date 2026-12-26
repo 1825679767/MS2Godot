@@ -30,7 +30,7 @@ public class ScreenReaderTests
         src = TestData.Movies(packs);
         tables = GameTables.Shared(packs, "en");
         var strs = new Dictionary<string, string>();
-        using (var xr = System.Xml.XmlReader.Create(new MemoryStream(packs.Read("Xml", "string/en/korflash.xml"))))
+        using (var xr = System.Xml.XmlReader.Create(new MemoryStream(packs.Read("Xml", $"string/{Ms2.Formats.World.GameStrings.Folder(packs, "en")}/korflash.xml"))))
             while (xr.Read())
                 if (xr.NodeType == System.Xml.XmlNodeType.Element && xr.Name == "key" && xr.GetAttribute("id") is { } id && xr.GetAttribute("value") is { } v)
                     strs[id] = v.Replace("\\n", "\n");
@@ -419,9 +419,8 @@ public class ScreenReaderTests
         // nothing changed: the poll reads nothing and allocates nothing
         for (int i = 0; i < ScreenReaderFocus.PollFrames * 2; i++) f.Tick();
         said.Clear();
-        long bytes = GC.GetAllocatedBytesForCurrentThread();
-        for (int i = 0; i < ScreenReaderFocus.PollFrames * 20; i++) f.Tick();
-        Assert.That(GC.GetAllocatedBytesForCurrentThread() - bytes, Is.Zero, "an unchanged window costs no allocation");
+        long bytes = Alloc.Least(() => { for (int i = 0; i < ScreenReaderFocus.PollFrames * 20; i++) f.Tick(); });
+        Assert.That(bytes, Is.Zero, "an unchanged window costs no allocation");
         Assert.That(said, Is.Empty);
     }
 

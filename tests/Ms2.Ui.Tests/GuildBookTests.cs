@@ -439,9 +439,9 @@ public class GuildBookTests {
         Assert.That(b.Capacity, Is.EqualTo(server), "no property row");
         b.Property = level => new GuildProperty(0, 0, server + level * 10);
         Assert.That(b.Capacity, Is.EqualTo(server + 20), "the level's capacity");
-        b.LevelCapacity = false;
+        b.OldLevels = true;
         Assert.That(b.Capacity, Is.EqualTo(server), "a global server without guild levels");
-        b.LevelCapacity = true;
+        b.OldLevels = false;
         b.Property = _ => new GuildProperty(0, 0, server - 1);
         Assert.That(b.Capacity, Is.EqualTo(server), "the server's limit");
         Assert.That(new GuildBook { Property = _ => new GuildProperty(0, 0, 60) }.Capacity, Is.EqualTo(0), "outside a guild");
@@ -566,6 +566,63 @@ public class GuildBookTests {
         b.PlayerName = () => "Ma"; b.Info.EventFund = 90;
         Assert.That(b.UpgradeSkill(2000), Is.True);
         Assert.That(sent.Single(), Is.EqualTo(new GuildSkillUpgradeRequest(2000)));
+    }
+
+    [Test]
+    public void TheGlobalClientHasOneFundAndItsOwnRefusal() {
+        var sent = new List<IOutPacket>(); var notices = new List<string>();
+        var b = SkillBook(sent, notices, 3, 9999, 0);
+        b.Global = true;
+        b.GuildSkillSaleRate = () => 5000;
+        Assert.That(b.SkillCostWithEventDiscount(2000, 1), Is.EqualTo(b.SkillCost(2000, 1) / 2), "the sale is for every skill");
+        Assert.That(b.UpgradeSkill(2000), Is.True, "paid from the guild's fund");
+        b.PlayerName = () => "bo";
+        Assert.That((b.UseSkill(1), notices.Last()), Is.EqualTo((false, "c416")));
+    }
+
+    /// <summary>The older guilds of the global client: whoever has the right uses the skills, for a price that grows with the members; the fund's
+    /// limit goes with the places, and what the newer guilds have is not asked for.</summary>
+    [Test]
+    public void TheOlderGuildsHaveTheirOwnRules() {
+        var sent = new List<IOutPacket>(); var notices = new List<string>();
+        var b = SkillBook(sent, notices, 3, 9999, 0);
+        (b.Global, b.OldLevels) = (true, true);
+        b.PlayerName = () => "bo";
+        Assert.That((b.UseSkill(1), notices.Last()), Is.EqualTo((false, "c415")));
+        b.Info.Grades[1] = new GuildGrade(1, "Member", 0x200);
+        Assert.That(b.UseSkill(1), Is.True);
+        Assert.That(sent.Single(), Is.EqualTo(new GuildSkillUseRequest(1)));
+        sent.Clear();
+        b.PlayerName = () => "Ma";
+        int before = notices.Count;
+        Assert.That((b.UpgradeSkill(1), b.UsePersonalSkill(10001), b.UpgradeNpc(1), sent.Count, notices.Count), Is.EqualTo((false, false, false, 0, before)));
+        int cost = b.SkillCost(1, 1);
+        for (int i = b.MemberCount; i < 20; i++) b.Info.Members.Add(Member("n" + i, 100 + i, 1, 20, 200, 1, 2, 3));
+        Assert.That(b.SkillCost(1, 1), Is.EqualTo(cost * 3 / 2), "twenty members: half as much again");
+        b.Info.MaxMembers = 60;
+        Assert.That(b.MaxFund, Is.EqualTo(OldGuildLevels.FundMax(60)).And.GreaterThan(0));
+    }
+
+    [Test]
+    public void OnlyTheMasterOfAnOlderGuildBuysPlacesUpToTheMost() {
+        var sent = new List<IOutPacket>();
+        var b = InGuild(sent, new List<string>());
+        Assert.That((b.ExtendCapacity(), sent.Count), Is.EqualTo((false, 0)), "a newer guild");
+        b.OldLevels = true;
+        b.PlayerName = () => "bo";
+        Assert.That((b.ExtendCapacity(), sent.Count), Is.EqualTo((false, 0)), "not the master");
+        b.PlayerName = () => "Ma";
+        Assert.That(b.ExtendCapacity(), Is.True);
+        Assert.That(sent.Single(), Is.EqualTo(new GuildExtendCapacityRequest()));
+        b.Apply(new GuildMessage(0x42) { Value = OldGuildLevels.MostPlaces });
+        Assert.That((b.Capacity, b.ExtendCapacity(), sent.Count), Is.EqualTo((OldGuildLevels.MostPlaces, false, 1)), "full");
+    }
+
+    [Test]
+    public void TheOlderLevelsComeFromTheirOwnTable() {
+        var levels = OldGuildLevels.Levels(System.Xml.Linq.XDocument.Parse("<ms2><guildExp level='1' value='6500'/><guildExp level='2' value='13600'/><guildExp/></ms2>"));
+        Assert.That(levels, Is.EqualTo(new Dictionary<int, int> { [1] = 6500, [2] = 13600 }));
+        Assert.That(OldGuildLevels.Levels(null), Is.Empty);
     }
 
     [Test]
@@ -1344,6 +1401,19 @@ public class GuildBookTests {
         Assert.That(r.Lines, Is.EqualTo(new[] { ("c3bb(Ga,{1})", 0xd), ("c3bc(Unknown,{1})", 0xd), ("c3b9(Ga,{1})", 0xd), ("c3ba(Ga,{1})", 0xd), ("c450(1970,1)", 0xd) }));
     }
 
+    /// <summary>OnServerEnter (scenestategame.cpp:2123-2125): the login's and every channel's enter names the guild the championship
+    /// takes, so its members can still join after a move; the global form has the id alone.</summary>
+    [Test]
+    public void TheServerEnterNamesTheChampionshipGuild() {
+        var b = new GuildBook { CommonByKey = k => k };
+        b.ServerEnter(new ServerEnter { CharacterId = 1, ChampionGuildId = 42, ChampionGuildName = "Gd" });
+        Assert.That((b.TargetGuildId, b.TargetGuildName), Is.EqualTo((42L, "Gd")));
+        b.ServerEnter(new ServerEnter { CharacterId = 1, ChampionGuildId = 43 });
+        Assert.That((b.TargetGuildId, b.TargetGuildName), Is.EqualTo((43L, "")));
+        b.ServerEnter(new ServerEnter { CharacterId = 1 });
+        Assert.That(b.TargetGuildId, Is.Zero, "none chosen");
+    }
+
     /// <summary>NotifyGuildNoticeIfChanged (guildmanager.cpp:1394): the notice is one chat line per character entering, kept
     /// until a chat log listens; the same character's next server says nothing, no guild or an empty notice neither.</summary>
     [Test]
@@ -1364,6 +1434,13 @@ public class GuildBookTests {
         Assert.That(lines.Count, Is.EqualTo(1));
         b.NotifyNoticeIfChanged(2);
         Assert.That(lines.Count, Is.EqualTo(2), "another character");
+
+        // what a member typed is no markup of the chat's, and streamer mode has a line without it
+        var told = new List<(string, string, int)>();
+        var typed = In("<b>8</b>");
+        typed.NoticeLine += (t, hidden, k) => told.Add((t, hidden, k));
+        typed.NotifyNoticeIfChanged(1);
+        Assert.That(told, Is.EqualTo(new[] { ("s_guild_notify_notify_message &lt;b&gt;8&lt;/b&gt;", "s_guild_notify_notify_message " + Ms2.Formats.Options.StreamerMode.HiddenNoticeText, 0xd) }));
 
         lines.Clear();
         var empty = In("");

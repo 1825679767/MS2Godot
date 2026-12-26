@@ -65,14 +65,17 @@ public sealed class FurnishingStock
     public IEnumerable<Stocked> StockItems => stock.Values;
     public int StorageCount => storage.Count;
     public int StockCount => stock.Count;
+    /// <summary>Counts every change of the two lists, for a reader that keeps a sum of them (<see cref="FurnishingRoom"/>).</summary>
+    public long Revision { get; private set; }
 
     /// <summary>Clears both furnishing storage and stocked UGC items (used on disconnect / return to login / ServerEnter).</summary>
-    public void Clear() { storage.Clear(); stock.Clear(); }
+    public void Clear() { Revision++; storage.Clear(); stock.Clear(); }
 
     /// <summary>OnFurnishingStorage (scenestategame.cpp:2734-2815): 1 clears, 3 adds a stack whose item the data knows (an
     /// unknown id reads no body and is skipped, :2749), 4 removes, 5 is the obtained notice, 7 sets an amount.</summary>
     public void Apply(FurnishingStorage m)
     {
+        Revision++;
         switch (m.Mode)
         {
             case 1: storage.Clear(); break;
@@ -99,6 +102,7 @@ public sealed class FurnishingStock
     /// 3 sets the amount; 4 has no case.</summary>
     public void Apply(FurnishingInventory m)
     {
+        Revision++;
         switch (m.Mode)
         {
             case 0: stock.Clear(); break;

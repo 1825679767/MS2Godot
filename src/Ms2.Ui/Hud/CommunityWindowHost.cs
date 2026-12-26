@@ -9,7 +9,7 @@ namespace Ms2.Ui.Hud;
 /// The friends window drawn by the engine, on the stage of the dialogs (<see cref="NativeWindowHost"/>). What it reports reaches its
 /// <see cref="CommunityController"/> under the names of the movie's callbacks.
 /// </summary>
-public sealed class CommunityWindowHost : NativeWindowHost
+public sealed partial class CommunityWindowHost : NativeWindowHost
 {
     public readonly CommunityWindow Window;
 

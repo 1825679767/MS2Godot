@@ -104,7 +104,7 @@ public partial class QuestWindowMovieTests
         int quest = (int)RowsOf(w).First(n => n.Renderer == QuestWindowState.QuestRow).Id;
         j.C.FocusQuest(quest);
         w.SearchFocus(true);
-        j.P.TypeText("a");
+        j.P.TypeText(DataSets.Name == "cms2" ? j.C.Log.Table.QuestName(quest).First(char.IsLetter).ToString() : "a");
         int chapter = RowsOf(w).FindIndex(n => n.Renderer == QuestWindowState.ChapterRow);
         j.Said.Clear();
         w.PickRow(chapter);

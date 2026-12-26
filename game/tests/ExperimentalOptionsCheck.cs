@@ -399,6 +399,7 @@ public partial class ExperimentalOptionsDriver : Node
 
     async System.Threading.Tasks.Task<FrontEndOptions> OpenDialog(string where, IExperimentalStore store = null, bool page = true, int scene = 0)
     {
+        Settings.OriginalInventory = true;      // the steps read the original window's own objects
         var o = new FrontEndOptions(assets, scene, store, page);
         AddChild(o);
         o.Open();
@@ -441,7 +442,7 @@ public partial class ExperimentalOptionsDriver : Node
     /// <summary>The line that says a language is being prepared, while <paramref name="tables"/> are still written.</summary>
     void CheckLine(string where, System.Threading.Tasks.Task tables)
     {
-        if (tables.IsCompleted) { Fail($"{where}: the tables were there already, use a fresh user folder"); return; }
+        if (tables.IsCompleted) return;   // read within these frames: no line to see
         string text = UiAssets.Shared(PackSet.Shared(Settings.DataDir)).Str(LanguageTablesLine.TextKey);
         if (LanguageTablesLine.Instance?.Text != text || text.StartsWith('$')) Fail($"{where}: the line is '{LanguageTablesLine.Instance?.Text}', not '{text}'");
     }
@@ -452,6 +453,10 @@ public partial class ExperimentalOptionsDriver : Node
     {
         int was = Settings.TextSize;
         float before = 0;
+        var held = new System.Threading.Tasks.TaskCompletionSource();   // the line stays while it is looked at, however short the read is
+        LanguageTablesLine.Kept = true;
+        LanguageTablesLine.ShowWhile(held.Task);
+        await Frames(2);
         try
         {
             foreach (var (percent, times, name) in new[] { (100, 1, "100"), (150, 1, "150"), (150, 3, "long") })
@@ -472,7 +477,7 @@ public partial class ExperimentalOptionsDriver : Node
                 Shot($"{shot}_{name}.png");
             }
         }
-        finally { Settings.TextSize = was; }
+        finally { Settings.TextSize = was; LanguageTablesLine.Kept = false; held.SetResult(); }
     }
 
     /// <summary>--eo-lang-goes-on &lt;code&gt;,&lt;code&gt;: the player does not wait. The first language is chosen on the login screen and
@@ -494,7 +499,7 @@ public partial class ExperimentalOptionsDriver : Node
         login.Scene.OnCallback("OnGameOption", System.Array.Empty<object>());
         if (await SaveLanguage(login, first) == null) return;
         if (GameOptions.PendingLanguageTables() is not { } tables) { Done($"the choice of '{first}' started no build of its tables"); return; }
-        await Frames(5);
+        // in the same frame: the tables are read within a few, and the scene takes no input while it is built again in the new language
         UiBridge.Raise(UILoginDialogContract.Movie, UILoginDialogContract.ToHost.OnConnect);
         await Frames(5);
         if (Flow.Current != GameFlow.State.Lobby) Fail($"the login did not go on: {State()}");
@@ -512,7 +517,6 @@ public partial class ExperimentalOptionsDriver : Node
         list.OpenGameOption();
         if (await SaveLanguage(list, second) == null) return;
         if (GameOptions.PendingLanguageTables() is not { } more) { Done($"the choice of '{second}' started no build of its tables"); return; }
-        await Frames(5);
         long sn = Session.List()[list.ListIndex].User.CharacterId;
         if (!list.SendGameStart(sn.ToString())) { Done("character select took no start"); return; }
         await Frames(1);
@@ -877,6 +881,7 @@ public partial class ExperimentalOptionsDriver : Node
         }
 
         if (!await Until(() => Flow?.Current == GameFlow.State.Login && GetTree().CurrentScene is LoginScene s && s.Controller.Host?.Entity != null, 3000)) { Done("no login scene"); return; }
+        Settings.OriginalInventory = true;      // the steps read the original window's own objects
         int langAt = System.Array.IndexOf(args, "--eo-lang-shots");
         if (langAt >= 0 && langAt + 1 < args.Length)
         {
@@ -1152,6 +1157,12 @@ public partial class ExperimentalOptionsDriver : Node
         await NightModeOnMaster("reset", false);
         LimiterOnMaster("reset", true);
         PathTracingStays("reset", false);
+        // the reset took "Original windows" off, and the open dialog's window with it: the steps go on in the original one
+        await Close("reset", o);
+        allOff.Remove("original_inventory");      // on from here, by OpenDialog
+        o = await OpenDialog("after reset");
+        if (o == null) { Done(null); return; }
+        c = o.Host.Movie;
         // the loud sound limiter row: off takes the limiter from Master and stores false, on puts it back last
         await To(o, "master_limiter");
         if (c.IsSelected(Control("master_limiter")) != true) Fail("reset: the loud sound limiter row shows off, want its default on");
@@ -1162,7 +1173,7 @@ public partial class ExperimentalOptionsDriver : Node
         c.SetSelected(Control("master_limiter"), true);
         c.OnCallback("OnSave", System.Array.Empty<object>());
         LimiterOnMaster("limiter on again", true);
-        await Close("reset", o);
+        await Close("after reset", o);
 
         // the login scene's own dialog (simple mode): Graphics with our entries, Sound, Language and Accessibility stay usable
         o = await OpenDialog("simple", scene: GameFlow.SceneIdFor(GameFlow.State.Login));

@@ -5,16 +5,17 @@ build holds no game files. It was tried on an emulator (x86_64, Android 15) and 
 numbers here as a guide.
 
 What works: login, character select, towns and fields, windows, touch controls ([touch-controls.md](touch-controls.md)), the
-keyboard and a game pad. What does not yet: small windows are not made for a finger (a tap is a mouse click there), and the
-mobile keyboard is only looked at for the chat.
+phone's own keyboard, a real keyboard and a game pad. What does not yet: some windows are still the desktop's own, small for a
+finger (a tap is a mouse click there).
 
 ## What the phone needs
 
 - Android 8 or newer, 64-bit ARM, Vulkan 1.1 or newer.
-- About 16 GB free: 14 GB of game data, the app (115 to 130 MB) and 1.1 GB of caches made at the first start. A phone
+- About 16 GB free: 14 GB of game data, the app (120 to 135 MB) and 0.7 GB of caches made at the first start. A phone
   whose GPU cannot read desktop textures keeps converted ones too, up to 1 GB (see below).
 - 6 GB of memory or more is advised.
-- A Bluetooth or USB keyboard to type with; a pad if you like one better than the touch controls.
+- No keyboard: the phone's own opens for every text field. With a Bluetooth or USB keyboard connected it stays closed. A pad
+  if you like one better than the touch controls.
 
 ## Build it
 
@@ -27,9 +28,14 @@ mobile keyboard is only looked at for the chat.
 
    ```sh
    export ANDROID_HOME=<sdk> JAVA_HOME=<jdk 17> GODOT_VERSION_STATUS=stable
-   scons platform=android arch=arm64 target=template_debug production=yes module_mono_enabled=yes
+   python3 misc/scripts/install_swappy_android.py     # once: the frame pacing library, without it scons stops
+   scons platform=android arch=arm64 target=template_debug production=yes module_mono_enabled=yes etcpak_export_templates=yes
    cd platform/android/java && ./gradlew generateGodotMonoTemplates
    ```
+
+   `etcpak_export_templates=yes` keeps the converter for the textures ([Textures](#textures)) in the app. For the debug
+   symbols of a release library add `debug_symbols=yes` and keep the `.so` in `platform/android/java/lib/libs` before
+   gradle packs it. The object files and the packing take about 17 GB; the templates are what is needed later.
 4. **The engine folder** for the export: the editor (`godot.linuxbsd.editor.x86_64.mono`), its `GodotSharp/`, the two
    templates from `<work>/godot/bin` (`android_monoDebug.apk` as `android_debug.apk`, `android_monoRelease.apk` as
    `android_release.apk`), and an empty file `._sc_` (it keeps the editor's settings in this folder). In
@@ -66,7 +72,7 @@ If the game says it finds no data although the push went through, make the files
 
 ## Start it
 
-Start it from the app list. The first start prepares the game once and takes long (18 minutes on the emulator): keep the
+Start it from the app list. The first start prepares the game once and takes long (about 10 minutes on the emulator): keep the
 phone on power and the screen on. Later starts take under a minute.
 
 Servers are added on the first page (Add). For a server on the PC the phone is connected to, run
@@ -87,6 +93,9 @@ adb exec-out screencap -p > ms2godot-screen.png
 
 Name the phone, its Android version and its GPU with it. The log holds messages of other apps as well: read it through
 before you post it, or keep only the game's own lines with `adb logcat -d -s godot:V DOTNET:V DEBUG:V AndroidRuntime:E`.
+
+`wrong maximal instruction length of instruction ...` in it means a method too large for the phone's compiler: see
+[stack-frames.md](stack-frames.md).
 
 ## Textures
 
@@ -148,6 +157,9 @@ Measured on the emulator, not on a phone (`dumpsys meminfo`, TOTAL PSS, in MiB):
 | A town on a server, just entered | 2892 | 1710 |
 | The same after a fight | | 1723 |
 | The same 10 minutes later | | 1716 |
+
+Changing maps adds to it. Two big towns on a server with all their npcs, 30 seconds after each change of map, two runs of
+the build of 2026-12-25: 2244 and 2266 in the first town, 2164 and 2282 in the second, 2361 and 2464 back in the first.
 
 The largest cut is engine patch 0047: the engine kept a parsed copy of every shader, about 770 MiB, and now parses a
 shader when a pipeline first needs it. What is left in a town is about half native memory (Mono, the caches of the

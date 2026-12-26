@@ -42,8 +42,6 @@ public class LivePortalTests
         public void UpdateBoxError(int id) => BoxErrors.Add(id);
         public readonly List<string> TextBoxes = new();
         public void ShowTextBox(string text) => TextBoxes.Add(text);
-        public readonly List<string> Open = new();
-        public void StillOpen(string what) => Open.Add(what);
         public readonly List<string> Dungeon = new();
         public void OpenDungeonRoomDialog(int portalId) => Dungeon.Add($"open {portalId}");
         public void OpenDungeonRoomDialogWithMode(int portalId, int mode) => Dungeon.Add($"mode {mode} portal {portalId}");
@@ -458,7 +456,6 @@ public class LivePortalTests
         Assert.That(w.Buffer.AsSpan(0, w.Length).ToArray(), Is.EqualTo(new byte[] { 10, 5, 0xD0, 0x07, 0, 0, 7, 0, 0, 0 }), "u8 10, u8 5, i32 target 2000, i32 portal 7");
         Assert.That(((HomeActionPortalRequest)host.Sent[0]).Target, Is.EqualTo(2000));
         Assert.That(((HomeActionPortalRequest)host.Sent[0]).PortalId, Is.EqualTo(7));
-        Assert.That(host.Open, Is.Empty);
         Assert.That(host.Dungeon, Is.Empty);
     }
 
@@ -474,7 +471,6 @@ public class LivePortalTests
         Enter(action);
         Assert.That(host.Dungeon, Is.EqualTo(new[] { expected }));
         Assert.That(host.Sent, Is.Empty);
-        Assert.That(host.Open, Is.Empty);
     }
 
     // PortalAction::vfunc_3 (:853): leaving the portal closes the dungeon room dialog.
@@ -677,7 +673,6 @@ public class LivePortalTests
         Assert.That(host.Sent, Is.Empty);
         // no privilege: the client's no-permission box, nothing left as still-open
         Assert.That(host.Boxes, Is.EqualTo(new[] { (0x656, 0, "") }));
-        Assert.That(host.Open, Is.Empty);
         Assert.That(action.LastUsed, Is.EqualTo(7));
         // without the prop the same portal moves
         var (host2, action2, portals2) = Field(Xblock(7));
@@ -693,7 +688,6 @@ public class LivePortalTests
         portals.Apply(Add(7, owner: 77));
         Enter(action);
         Assert.That(host.Sent, Is.EqualTo(new IOutPacket[] { new RequestMoveFieldPortal(1000, 7) }));
-        Assert.That(host.Open, Is.Empty);
         // a cube map and a pose, but the cell in front is empty: the same
         var (host2, action2, portals2) = Field(Xblock(7));
         host2.Cubes = new CubeCellMap();
@@ -731,7 +725,6 @@ public class LivePortalTests
         Enter(action);
         Assert.That(host.Sent, Is.EqualTo(new IOutPacket[] { new RequestMoveFieldPortal(1000, 7, 3, kind) }));
         Assert.That(host.Apartments, Is.Empty);
-        Assert.That(host.Open, Is.Empty);
     }
 
     [Test]
@@ -764,7 +757,6 @@ public class LivePortalTests
         var (host, action, _) = Field();
         action.OnEnterUgcMap(new EnterUgcMapMessage { Mode = 1 });
         Assert.That(host.ApartmentErrors, Is.EqualTo(new[] { 1 }));
-        Assert.That(host.Open, Is.Empty);
         Assert.That(host.Boxes, Is.Empty);
         Assert.That(host.Sent, Is.Empty);
     }

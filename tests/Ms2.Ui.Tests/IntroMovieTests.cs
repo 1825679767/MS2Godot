@@ -44,7 +44,7 @@ public class IntroMovieTests
     public void TheIntroUsmIsInTheMoviePack()
     {
         // the client plays Common/MS2Intro.usm (the uiscenelogo play call); the pack names it in lower case
-        var name = Packs().FindByFileName("Resource/Movie/Common", "MS2Intro.usm");
+        var name = MovieFiles.Find(Packs(), "MS2Intro.usm").Entry;
         Assert.That(name, Is.Not.Null, "MS2Intro.usm is in the movie pack of " + DataSets.Name);
     }
 

@@ -128,7 +128,7 @@ public class BingoEventTests
 
     static IEnumerable<TestCaseData> Sets()
     {
-        yield return DataSets.Name == "kms" ? new TestCaseData("restore").SetName("Restore") : new TestCaseData("gms2").SetName("Gms2");
+        yield return DataSets.Name != "gms2" ? new TestCaseData("restore").SetName("Restore") : new TestCaseData("gms2").SetName("Gms2");
     }
 
     sealed class Opened
@@ -212,7 +212,7 @@ public class BingoEventTests
         Assert.That(box.Type, Is.EqualTo(1));
         Assert.That(box.Listener, Is.SameAs(c));
         Assert.That(c.MessageOpen, Is.True);
-        Assert.That(box.Listener.OnMessageBox(null, 1, box.Extra), Is.True, "no");
+        Assert.That(box.Listener.OnMessageBox(null, 1, box.Extra), Is.False, "no: the box closes");
         Assert.That(r.Sent, Is.Empty);
         Assert.That(c.MessageOpen, Is.False);
         box.Listener.OnMessageBox(null, 0, box.Extra);

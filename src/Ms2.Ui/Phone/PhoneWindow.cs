@@ -174,7 +174,7 @@ public abstract partial class PhoneWindow : IDrawnWindow
         if (Dims) Frame.Parts.Add(new PhonePart { Name = "behind", Kind = PhoneKind.Panel, Look = PhoneLook.Dim, Box = Frame.Box });
         Frame.Parts.Add(new PhonePart { Name = "window", Kind = PhoneKind.Panel, Look = PhoneLook.Window, Box = Window });
         foreach (var a in areas)
-            if (a.Look == PhoneLook.Panel && a != Popup && a != Note)
+            if (a.Look == PhoneLook.Panel && !a.Hidden && a != Popup && a != Note)
                 Frame.Parts.Add(new PhonePart { Name = a.Name, Kind = PhoneKind.Panel, Look = PhoneLook.Panel, Box = a.Box });
     }
 
@@ -326,8 +326,12 @@ public abstract partial class PhoneWindow : IDrawnWindow
     bool pressedOff;
     int pressedPopup;
     PhoneRect pressedBox;
-    double downX, downY, downAt, tapAt = double.NegativeInfinity;
+    double downX, downY, downAt, movedAt, tapAt = double.NegativeInfinity;
     bool down, swiped, stopped, acted, shown, dragging;
+    /// <summary>A slider in a list was pressed: the finger's way tells whether it is meant or the list.</summary>
+    bool slideWaits;
+    /// <summary>A slider in a list shows its press by its knob, not by a light over the whole row's end.</summary>
+    bool inSlide;
     bool repeating;         // the part under the finger has repeated: its tap is spent
     double repeatAt;
     Action repeatEnd;
@@ -354,8 +358,8 @@ public abstract partial class PhoneWindow : IDrawnWindow
     {
         Settle();
         if (down) Lose();
-        (down, swiped, stopped, acted, shown) = (true, false, false, false, false);
-        (downX, downY, downAt) = (x, y, Clock());
+        (down, swiped, stopped, acted, shown, slideWaits, inSlide) = (true, false, false, false, false, false, false);
+        (downX, downY, downAt) = (x, y, movedAt = Clock());
         repeatAt = downAt + RepeatDelay;
         pressedArea = AreaAt(x, y);
         (pressedName, pressedPopup) = (null, popups);
@@ -367,7 +371,12 @@ public abstract partial class PhoneWindow : IDrawnWindow
         if (p is not { Again: true } && Second(x, y, downAt)) { acted = true; return; }
         if (p == null || stopped) return;
         (pressedName, pressedBox, pressedKey, pressedOff) = (p.Name, p.Box, p.Key, p.Off);
-        if (p.Slide != null) { p.Slide(Along(p.Box, x)); return; }
+        if (p.Slide != null)
+        {
+            slideWaits = inSlide = inList;
+            if (inList) pressedBox = p.Box.Moved(list.View.X, 0); else p.Slide(Along(p.Box, x));
+            return;
+        }
         if (inList) Wake();        // a window at rest counts no time: neither the press would show nor the hold end
         else Show(true);
     }
@@ -392,19 +401,33 @@ public abstract partial class PhoneWindow : IDrawnWindow
     public void MouseMove(double x, double y)
     {
         if (!down || pressedArea == null) return;
-        if (pressedName != null && pressedArea.Find(pressedName) is { Slide: { } slide }) { slide(Along(pressedBox, x)); return; }
         if (repeating)
         {
             if (!Near(x, y, downX, downY, M.Swipe)) StopRepeat();
             return;
         }
         var list = pressedArea.List;
+        if (slideWaits && !Near(x, y, downX, downY, M.Swipe))
+        {
+            slideWaits = false;
+            if (Math.Abs(x - downX) > Math.Abs(y - downY)) list.Scroll.Cancel();
+            else pressedName = null;
+        }
+        if (!slideWaits && !swiped && pressedName != null && pressedArea.Find(pressedName) is { Slide: { } slide }) { slide(Along(pressedBox, x)); return; }
         if (!swiped)
         {
+            double before = movedAt;
+            movedAt = Clock();
             if (Near(x, y, downX, downY, M.Swipe)) return;
             swiped = true;
             Show(false);
-            if (list != null && list.Scroll.Held) list.Scroll.Take(y, Clock());
+            if (list != null && list.Scroll.Held)
+            {
+                // a slow frame tells of the whole way at once: only what makes it a swipe is left out
+                double way = y - downY;
+                list.Scroll.Take(Math.Abs(way) > M.Swipe ? downY + Math.Sign(way) * M.Swipe : y, before);
+                if (list.Scroll.Drag(y, movedAt)) ListMoved?.Invoke(pressedArea);
+            }
             else if (pressedName == null && !stopped) dragging = DragBegun(pressedArea, x, y);
             return;
         }
@@ -445,7 +468,7 @@ public abstract partial class PhoneWindow : IDrawnWindow
         if (name != null && (p == null || p.Name != name || p.Key != pressedKey || pressedOff && !p.Off)) return;
         if (placing != null && !area.Popup && p is not { Keeps: true, Off: false }) { Placed(area, p); return; }
         if (p == null) { Tapped(area, x, y); return; }
-        if (p.Slide != null) return;
+        if (p.Slide != null) { if (slideWaits) p.Slide(Along(pressedBox, x)); return; }
         if (p.Why is { Length: > 0 } why) { Say(why); return; }
         if (p.Tap != null && (p.Clicks || p.Kind is not (PhoneKind.Slot or PhoneKind.Field))) Click?.Invoke();
         p.Tap?.Invoke();
@@ -519,7 +542,7 @@ public abstract partial class PhoneWindow : IDrawnWindow
         if (down && !swiped && !stopped && !acted && pressedName != null)
         {
             double held = Clock() - downAt;
-            if (held >= PressShown) Show(true);
+            if (held >= PressShown && !inSlide) Show(true);
             if (held >= HoldTime && pressedArea.Find(pressedName)?.Hold is { } hold && placing == null) { (acted, LastTap) = (true, (downX, downY)); Show(false); hold(); }
         }
         if (noteLeft > 0 && (noteLeft -= dt) <= 0) { Note.Hidden = true; Mark(Note); }

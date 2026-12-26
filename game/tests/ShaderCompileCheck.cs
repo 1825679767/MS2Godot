@@ -98,11 +98,12 @@ public partial class ShaderCompileCheck : Node
     /// the including shader defines MS2_FOG_SHARE_PACKED and names it a component of its own varying (field_lit does, the
     /// character shader does not), so that define on the character shader is not a form but a shader without fog_share.
     /// BLEND and ONE are set by the character form (ModelBuilder.CharacterForms) with its render mode line, not crossed with it.
-    /// OWN_LIGHTS goes with a blend form and a cull alone (ModelBuilder.OwnLightsShaderForms, in <see cref="BuiltForms"/>).</summary>
+    /// OWN_LIGHTS goes with a blend form and a cull alone (ModelBuilder.OwnLightsShaderForms, in <see cref="BuiltForms"/>);
+    /// CHARACTER and DYE with a blend form (ModelBuilder.CharacterFieldForms, there too).</summary>
     static readonly Dictionary<string, string[]> NotForms = new()
     {
         ["character_lit.gdshader"] = new[] { "MS2_FOG_SHARE_PACKED", "BLEND", "ONE" },
-        ["field_lit.gdshader"] = new[] { "OWN_LIGHTS" },
+        ["field_lit.gdshader"] = new[] { "OWN_LIGHTS", "CHARACTER", "DYE" },
     };
 
     /// <summary>The names a source's conditionals test: #ifdef and #ifndef names, defined(NAME) terms, and every other word of an
@@ -175,6 +176,7 @@ public partial class ShaderCompileCheck : Node
             .Concat(Ui.Native.NativeMask.ShaderForms())
             .Concat(Ui.DamageText.ShaderForms())
             .Concat(ModelBuilder.OwnLightsShaderForms())
+            .Concat(ModelBuilder.CharacterFieldForms())
             .Concat(Field.ShaderForms());
 
     static string GroupOf(string name)

@@ -26,6 +26,8 @@ namespace Ms2Godot.Tests;
 /// - A dead player (PCBase::IsDead) is not pushed.
 /// - A shown player on a mount (FieldAddUser's ride): the ridee is a PCBase (ridee.h:39) whose own vfunc_68 runs the zone, so
 ///   the mount, and the rider on its seat, move straight away from the centre at the zone's speed.
+/// - A shown player that climbs up a wall is pushed along it (StateClimb's moves are vfunc_68's, state.cpp:1433-1567), one that
+///   hangs on it is not (no move).
 /// - The zone step a shown player runs in every move (RemotePc.ForcePush) allocates nothing.
 /// Quits with 0 when all hold, else 1.
 /// </summary>
@@ -53,6 +55,13 @@ public partial class RemotePcForceCheck : Node3D
         FieldBuilder.TagGround(cs, "stone");
         floor.AddChild(cs);
         field.AddChild(floor);
+        // the climbers' wall: its face is along the zone's way out, 28 from their feet
+        var wall = new StaticBody3D { CollisionLayer = 1, Position = new Vector3(1500, 1500, -(28 + 150)) };
+        wall.SetMeta(FieldBuilder.GroupMeta, 0);
+        var ws = new CollisionShape3D { Shape = new BoxShape3D { Size = new Vector3(1500, 3000, 300) } };
+        FieldBuilder.TagGround(ws, "stone");
+        wall.AddChild(ws);
+        field.AddChild(wall);
         layer = new RemoteLayer(field, builder, 1);
         // by name, so the check builds and fails without the port
         var hook = typeof(RemoteLayer).GetField("ForceRegionsOf");
@@ -85,6 +94,39 @@ public partial class RemotePcForceCheck : Node3D
             u.Stats[0].Health = 100; u.Stats[2].Health = id == 7 ? 0 : 100;   // no current hp: added dead (FUN_14166ce50(1))
             layer.Tracker.Events.Enqueue(new UserAddedEvent(0, u, false));
         }
+        foreach (int id in new[] { Climber, Hanger })
+        {
+            var u = new FieldAddUser { ObjectId = id, Position = WallStart(id), User = new UserBlock { Name = "r" + id, CharacterId = 100 + id, Gender = 1 } };
+            u.Stats[0].Health = u.Stats[2].Health = 100;
+            layer.Tracker.Events.Enqueue(new UserAddedEvent(0, u, false));
+        }
+    }
+
+    const int Climber = 9, Hanger = 10;
+    static System.Numerics.Vector3 WallStart(int id) => new(id == Climber ? 1100 : 1500, 0, 1200);
+    readonly System.Numerics.Vector3[] wallFrom = new System.Numerics.Vector3[2], wallTo = new System.Numerics.Vector3[2];
+    bool sentUp;
+
+    /// <summary>A climb record of the player where it is, facing the wall (+y), with the stick at <paramref name="up"/>.</summary>
+    void ClimbRecord(int id, System.Numerics.Vector3 at, float up) =>
+        layer.Tracker.Events.Enqueue(new UserMovedEvent(0, id, false, at, 180f, new StateSync
+        {
+            State = RemotePcStates.StateClimb, Position = new Vector3S((short)at.X, (short)at.Y, (short)at.Z), Rotation = 1800, Rotation2 = 1800,
+            Flags = StateSync.Flag.Flag1 | StateSync.Flag.Flag3, Flag1Value = Player.ClimbSkillId, Flag3Value = 1,   // the climb skill, without which the state is refused
+            Unknown1 = 2, Animation = SyncRecord.PackMove(0f, up, out _, out _), SyncNumber = 0x7fffffff,
+        }));
+
+    /// <summary>Both players hang on the wall, then the climber goes up: true once it does.</summary>
+    bool OnTheWall()
+    {
+        if (frame == 5) { ClimbRecord(Climber, WallStart(Climber), 0f); ClimbRecord(Hanger, WallStart(Hanger), 0f); }
+        if (PcOf(Climber) is not { } up || PcOf(Hanger) is not { } hang) return false;
+        if (!sentUp && up.States.Sub == RemotePcStates.SubClimbHang && hang.States.Sub == RemotePcStates.SubClimbHang)
+        {
+            ClimbRecord(Climber, up.Position, 1f);
+            sentUp = true;
+        }
+        return sentUp && up.States.Sub == RemotePcStates.SubClimbUp;
     }
 
     delegate Vector3 PushStep(float dt, out bool lifted);
@@ -102,13 +144,19 @@ public partial class RemotePcForceCheck : Node3D
         // the layer runs its own frame (it is in the tree, under this node), after this one with the same delta: a change made
         // here acts in the layer's frame of the same number, and the players read here are the last frame's
         frame++;
+        if (zoneTime == 0f && !OnTheWall() && frame < 3000) return;
         if (frame < 60) return;   // the players land on the floor first
-        if (frame == 60)
+        if (zoneTime == 0f)
         {
+            for (int i = 0; i < 2; i++)
+            {
+                wallFrom[i] = PcOf(Climber + i)?.Position ?? default;
+                Check(PcOf(Climber + i)?.States is { Cur: RemotePcStates.StateClimb }, $"player {Climber + i} is not on the wall: {PcOf(Climber + i)?.States.Cur:x} {PcOf(Climber + i)?.States.Sub:x}");
+            }
             for (int i = 0; i < Ids.Length; i++) landed[i] = PcOf(Ids[i])?.Position ?? default;
             rideLanded = RideeOf(Mounted)?.Position ?? default;
             // the zone: a region skill object at the field's origin whose motion 0 pushes out at 300/s
-            regions.Add(new RegionSkillObject { Id = 1, Points = new[] { new Vec3(0, 0, 0) }, Attr = new SkillMotion { PushCylinder = new PushCylinder(300, 0, 3000, 100, 350) } });
+            regions.Add(new RegionSkillObject { Id = 1, Points = new[] { new Vec3(0, 0, 0) }, Attr = new SkillMotion { PushCylinder = new PushCylinder(300, 0, 3000, 100, 3000) } });
             zoneTime = (float)delta;
             return;
         }
@@ -130,6 +178,7 @@ public partial class RemotePcForceCheck : Node3D
             zoneEnd = frame;
             regions.Clear();
             for (int i = 0; i < Ids.Length; i++) pushed[i] = PcOf(Ids[i])?.Position ?? default;
+            for (int i = 0; i < 2; i++) wallTo[i] = PcOf(Climber + i)?.Position ?? default;
             ridePushed = RideeOf(Mounted)?.Position ?? default;
             return;
         }
@@ -164,6 +213,12 @@ public partial class RemotePcForceCheck : Node3D
             var back = PcOf(Ids[i])?.Position ?? default;
             Check(System.Numerics.Vector3.Distance(back, landed[i]) < 2f, $"player {Ids[i]}'s idle record did not put it back: at {back}, record {landed[i]}");
         }
+        var climbed = wallTo[0] - wallFrom[0];
+        var hung = wallTo[1] - wallFrom[1];
+        GD.Print($"remote pc force: the climber went {climbed:0.#} in {zoneTime:0.00} s, the one that hangs {hung:0.#}");
+        Check(System.Math.Abs(climbed.X - 300f * zoneTime) < 15f && System.Math.Abs(climbed.Y) < 2f && climbed.Z > 200f * zoneTime,
+            $"the player climbing up the wall went {climbed:0.#} in {zoneTime:0.00} s, not {300f * zoneTime:0.#} along it and up");
+        Check(hung.Length() < 1f, $"the player that hangs on the wall was moved {hung:0.#}");
         Check(pushBytes == 0, $"1000 zone steps of a shown player allocated {pushBytes} bytes");
         // the mount: its own move took the zone, and the rider sits on it
         var ridee = RideeOf(Mounted);

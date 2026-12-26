@@ -104,6 +104,10 @@ public sealed class CubeCraftState
 
         /// <summary>FUN_1410aa590: m_tPulse.Start(200).</summary>
         public void StartPulse() => Pulses++;
+
+        /// <summary>m_fScale (1 in the ctor, cubecraft_2.cpp:283): the own scale of the cube the craft points at, which it gets
+        /// back when the craft moves on or ends (<see cref="MarkCube"/>).</summary>
+        internal float CubeScale = 1f;
     }
 
     /// <summary>The craft's owner as it reads the local pc. Null while there is no pc to read.</summary>
@@ -120,8 +124,9 @@ public sealed class CubeCraftState
     public bool InCubeMode => CubeMode != 0;
     /// <summary>MyPC::vfunc_104's first refusal (@0x1415219d0, mypc.cpp:1673): in cube mode (a lifted object carried, or
     /// building) no skill is picked, so the attack and quick slot keys cast nothing; the compact pick (:1682) comes after it
-    /// and is held too. STILL-OPEN: its other refusals, the instrument state 0x2f and the character list scene (:1675-1678).</summary>
-    public bool HoldsSkillPick => InCubeMode;
+    /// and is held too. The next refusal is the instrument state 0x2f (:1675, <paramref name="curState"/> = GetCurStateId). The
+    /// last, scene 0x620000d (:1677), is the character list, where this client has no skill keys at all.</summary>
+    public bool HoldsSkillPick(int curState) => InCubeMode || curState == Skills.SkillUseCheck.StatePlayInstrument;
     /// <summary>MyPC::SendCraftModeOff's gate (@0x141530200, mypc.cpp:4501): GetActiveCubeCraft (@0x141530290: not dead, in cube mode, the craft set)
     /// and the craft is not the lift's mode 2 (FUN_1410aa1f0).</summary>
     public bool CanSendCraftModeOff(bool dead) => !dead && InCubeMode && Current is { HoldsLift: false };
@@ -238,6 +243,7 @@ public sealed class CubeCraftState
     /// </summary>
     void SetCraft(int craftMode, CubeItemInfo item)
     {
+        if (Current != null) UnmarkCube(Current, Current.Cell);   // FUN_1410a8af0(false), :400-407
         Current = null;
         if (InCubeMode)
         {
@@ -253,7 +259,8 @@ public sealed class CubeCraftState
     /// (GetCellInFrontOfActor with the lift and 1, then GetCellPosition); in cube mode 1 it is the construction guide's cell
     /// (FUN_1410b7ba0 with -200, :355-359, <see cref="GuideCell"/>), unset without a guide. RebuildGuides (:398) then makes the guide through
     /// CreateGuide (:421-464): only for the local owner and craft modes 0, 1 and 2, with the yaw FUN_1410aa6f0 gives it
-    /// (:463). The second FUN_1410aa6f0 when a cube is in the cell (:375-381) gives the same yaw.
+    /// (:463). The second FUN_1410aa6f0 when a cube is in the cell (:375-381) gives the same yaw and marks the cube
+    /// (<see cref="MarkCube"/>).
     /// STILL-OPEN: CreateGuide's m_spItem-&gt;Clear() in craft mode 1 (:439).
     /// </summary>
     void Start(Craft c)
@@ -268,6 +275,7 @@ public sealed class CubeCraftState
             else if (Guide != null) c.Cell = GuideCell(Guide);
         }
         RebuildGuides(c);
+        MarkCube(c);   // :373-380
     }
 
     /// <summary>Unk_PCCubeCraft::RebuildGuides (@0x1410a9cc0, cubecraft_2.cpp:526-532), as far as it is state: the cell's
@@ -304,8 +312,46 @@ public sealed class CubeCraftState
     }
 
     /// <summary>UISwfEntityManager::FUN_1410af770: the player hid the UI with the hide-UI key (<see cref="MovieLayers.HudHidden"/>);
-    /// null for never. The client's own hide of the guide at the key itself is for region CN only.</summary>
+    /// null for never. The client's own hide of the guide at the key itself is for region CN only
+    /// (<see cref="OnUiHideKey"/>).</summary>
     public Func<bool> UiHidden { get; set; }
+
+    /// <summary>CFeatureManager::IsRegionCN: the Chinese client's files. There the hide-UI key takes the guides along
+    /// (<see cref="OnUiHideKey"/>) and the cube the craft points at is drawn a little smaller (<see cref="MarkCube"/>).</summary>
+    public Func<bool> RegionCn = static () => false;
+
+    /// <summary>The field's cube scales (CCubeMotionManager's scale map); null (or no function) without a field.</summary>
+    public Func<CubeScales> Scales;
+
+    /// <summary>CUIService::FUN_141adbbb0 after the toggle (@0x141adbbb0, uiservice.cpp:1072-1084), region CN only: the pc's
+    /// construction guide hides with the UI (vfunc_23) and the active craft's guide with it (SetGuideVisible).</summary>
+    public void OnUiHideKey(bool hidden, bool dead)
+    {
+        if (!RegionCn()) return;
+        if (Guide != null) Guide.Hidden = hidden;
+        Active(dead)?.SetGuideVisible(!hidden);
+    }
+
+    /// <summary>FUN_1410aa6f0's scale (@0x1410aa6f0, cubecraft_2.cpp:896-913) on the cube at the craft's cell once the craft points
+    /// at it, region CN with the guide shown: its scale is kept (the end of a blend in flight, :901-904) and it blends to 0.05
+    /// less.</summary>
+    void MarkCube(Craft c)
+    {
+        if (!RegionCn() || !c.HasGuide || Owner?.Cubes is not { } cubes || Scales?.Invoke() is not { } scales) return;
+        int key = CubeCell.Key(c.Cell);
+        if (!cubes.HasCubeAtKey(key)) return;
+        c.CubeScale = scales.TryTarget(key, out float to) ? to : scales.Of(key);
+        if (c.GuideVisible) scales.Add(key, c.CubeScale - 0.05f);
+    }
+
+    /// <summary>The cube at <paramref name="cell"/>, which the craft no longer points at, blends back to its own scale (:873-883,
+    /// and the craft's end :400-407).</summary>
+    void UnmarkCube(Craft c, Vector3 cell)
+    {
+        if (!RegionCn() || Owner?.Cubes is not { } cubes || Scales?.Invoke() is not { } scales) return;
+        int key = CubeCell.Key(cell);
+        if (cubes.HasCubeAtKey(key) && (scales.TryTarget(key, out _) || scales.Of(key) != c.CubeScale)) scales.Add(key, c.CubeScale);
+    }
 
     /// <summary>FUN_1410aa6f0's SetGuideVisible(true) (cubecraft_2.cpp:892-894, :917-919), on both of its paths only while the UI is
     /// not hidden: a guide a placement hid stays hidden on the next cell in a picture without the UI.</summary>
@@ -439,6 +485,9 @@ public sealed class CubeCraftState
 
         /// <summary>The guide's object id (the packet's guide id).</summary>
         public int Id;
+        /// <summary>vfunc_23 (@0x1410a3d70, cubecraft_1.cpp:887-896): the guide's model, item and centre mark are not drawn
+        /// (<see cref="OnUiHideKey"/>).</summary>
+        public bool Hidden { get; internal set; }
         public long OwnerUid;
         /// <summary>vfunc_18: the guide's point.</summary>
         public Vector3 Position;
@@ -477,6 +526,9 @@ public sealed class CubeCraftState
         /// Unk_PCMove::FUN_141683900): the move input, x +1 left, y +1 forward (unit_141682f80.cpp:313-335), before the camera turns it; the sync record's
         /// m_pos3c (cubecraft_1.cpp:435).</summary>
         public Vector3 MoveInput;
+        /// <summary>The guide's own Unk_PCMove (m_unk_6d8): its diagonal hold and the keys it read last (<see cref="GuideKeys"/>).</summary>
+        internal DiagonalHold Hold;
+        internal Vector2 Keys;
         /// <summary>CConstructionGuideObject m_bBusy (cubecraft_1.cpp:870, :880): the last move step was undone at the edge of
         /// the build cells; the sync record then carries no move input (:446-447).</summary>
         public bool Busy;
@@ -604,6 +656,22 @@ public sealed class CubeCraftState
     public const float GuideMoveSpeed = 3.5f;
 
     /// <summary>
+    /// The own construction guide's Unk_PCMove each frame: CGuideObject::vfunc_125 (@0x1410a11e0, cubecraft_1.cpp:390-395) runs
+    /// UpdateMoveDirection before its state reads FUN_141683900, so the guide too keeps a diagonal for 50 ms when one of its keys is
+    /// let go (<see cref="DiagonalHold"/>). <paramref name="keys"/>: the move keys (x right, y forward), <paramref name="open"/>: the
+    /// guide's move gate (FUN_141683ef0) lets them through; shut it gives nothing and forgets the keys.
+    /// Returns the direction the guide moves by. No allocation.
+    /// </summary>
+    public Vector2 GuideKeys(Vector2 keys, bool open, float seconds, bool crisp)
+    {
+        if (Guide is not { } g) return Vector2.Zero;
+        if (!open) { g.Hold = default; g.Keys = default; return Vector2.Zero; }
+        var d = g.Hold.Step(g.Keys, keys, seconds, crisp, lastFrame: true);
+        g.Keys = keys;
+        return d;
+    }
+
+    /// <summary>
     /// The own construction guide's StateFloat each frame (StateFloat::vfunc_3 @0x1417c8310, statefloat.cpp:74-85, for an
     /// owner whose vfunc_63 holds): the flight step is CalcMoveDirectionNoYaw of the move input (<paramref name="moveWorld"/>,
     /// unit length or zero, x and y on the ground; <paramref name="moveInput"/> is the input itself, kept as m_pos98) times
@@ -619,8 +687,11 @@ public sealed class CubeCraftState
     /// The move input is the guide's own Unk_PCMove (CConstructionGuideObject ctor, :504-518), whose gate
     /// (FUN_141683ef0, unit_141682f80.cpp:495-519) passes for the guide in cube mode 1 where the owner's own is shut (pc.cpp:1862).
     /// Returns whether the guide moved. No allocation.
-    /// STILL-OPEN: the physics controller's cube collision inside PCBase::vfunc_68 (the guide passes through cubes here);
-    /// UpdateMoveDirection's 50 ms diagonal hold (unit_141682f80.cpp:454-492) and the click move for the guide's buffer.
+    /// The guide passes through everything, as the client's does: its controller hits group 3 alone (vfunc_10's SetGroups(8),
+    /// cubecraft_1.cpp:785-796), the cubes are in 8 and 9, and no field one can build in has anything in 3.
+    /// The input is the keys' and the pad's after the diagonal hold (<see cref="GuideKeys"/>). GetMoveDirection's click move
+    /// (:352-360) never reaches the guide: CMouseController takes no click in cube mode 1 (FUN_140ad23f0,
+    /// mousecontroller.cpp:492) and ends a walk that runs (FUN_140ad3040, :726-729).
     /// </summary>
     public bool FloatStep(double seconds, Vector3 moveInput = default, Vector3 moveWorld = default)
     {
@@ -895,9 +966,11 @@ public sealed class CubeCraftState
         CheckCell(c);
         if (oldCheck != c.Check) CreateGuide(c);
         if (down == c.Cell) return;
+        if (c.HasGuide) UnmarkCube(c, c.Cell);
         c.Cell = down;                                  // the drawn guide slides there (m_ptLast, m_tSlide.Start(200), :1576-1580: CubeGuide.Slide)
         c.GuideYaw = GuideYawOf(o.TargetYaw);
         ShowGuideOnCell(c);                             // FUN_1410aa6f0 (:883-919) shows the guide on the new cell
+        MarkCube(c);
         if (c.Moved && !c.HoldsLift) UiSound.Play(MoveSound);
         c.Moved = true;
     }
@@ -1492,4 +1565,17 @@ public interface ICubeCraftOwner
     int StateId { get; }
     /// <summary>The cube map's cubes.</summary>
     ICubeCells Cubes { get; }
+}
+
+/// <summary>The question before a placed cube is taken away: UIMainPlayerInfo::OnMessage "remove" (uimainplayerinfo.cpp:539-585). The first
+/// button does it, and every answer goes on to the next box (FUN_14151f200).</summary>
+public sealed class CubeRemoveQuestion(Action remove) : Hud.IMessageBoxListener
+{
+    public const string Tag = "remove";
+    public bool OnMessageBox(Hud.MessageBoxController sender, int button, string tag)
+    {
+        if (tag == Tag && button == 0) remove();
+        Hud.MessageBoxQueue.Next();
+        return true;
+    }
 }

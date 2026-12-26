@@ -87,7 +87,7 @@ public sealed class ModelBuilder
     /// <summary>Archives searched (in order) for a texture file name.</summary>
     public string[] TextureArchives = { TextureArchive };
 
-    public ModelBuilder(NifSpec spec, PackSet packs) { this.spec = spec; this.packs = packs; }
+    public ModelBuilder(NifSpec spec, PackSet packs) { this.spec = spec; this.packs = packs; NativeMeshes.Start(); }
 
     /// <summary>The day and night cycle runs on the field this builder builds: only then do lamp materials take their night
     /// glow parameter (<see cref="ModelMesh.NightGlow"/>).</summary>
@@ -484,6 +484,24 @@ public sealed class ModelBuilder
         return own;
     }
 
+    /// <summary>A mesh of one face with no size, with the material, the marks and the kinds of arrays of <see cref="SharedMesh"/>'s
+    /// (<see cref="AnimBake.StandIns"/>).</summary>
+    internal ArrayMesh StandInMesh(ModelMesh m)
+    {
+        var arrays = new Godot.Collections.Array();
+        arrays.Resize((int)Mesh.ArrayType.Max);
+        arrays[(int)Mesh.ArrayType.Vertex] = new Vector3[3];
+        arrays[(int)Mesh.ArrayType.TexUV] = new Vector2[3];
+        if (DetailOnUv2(m)) arrays[(int)Mesh.ArrayType.TexUV2] = new Vector2[3];
+        var mesh = new ArrayMesh();
+        using (arrays) mesh.AddSurfaceFromArrays(Mesh.PrimitiveType.Triangles, arrays);
+        SpawnCost.Enter(SpawnCost.Part.Material);
+        mesh.SurfaceSetMaterial(0, BuildMaterial(m, false));
+        SpawnCost.Leave();
+        TagMaterialType(mesh, m);
+        return mesh;
+    }
+
     ArrayMesh KeptMesh(ModelMesh m)
     {
         if (keep == null) return OwnMesh(m);
@@ -720,9 +738,15 @@ public sealed class ModelBuilder
     /// field mesh drawn as no MultiMesh instance</param>
     public ArrayMesh BuildMesh(ModelMesh m, bool skin = true, bool instanceColor = false, bool uv2 = false, bool vertexColor = false, MorphAnim effectMorph = null, Color? fieldColor = null)
     {
-        var arrays = MeshArrays(m, out ulong format, skin, instanceColor, uv2, vertexColor, effectMorph, fieldColor);
-        var mesh = new ArrayMesh();
-        mesh.AddSurfaceFromArrays(Mesh.PrimitiveType.Triangles, arrays, null, null, (Mesh.ArrayFormat)format);
+        // the character form of a mesh the engine read itself is made there, with no array of it here
+        var mesh = m.Geometry != null && !instanceColor && !vertexColor && effectMorph == null
+            ? NativeMeshes.Take(m, skin, uv2) : null;
+        if (mesh == null)
+        {
+            var arrays = MeshArrays(m, out ulong format, skin, instanceColor, uv2, vertexColor, effectMorph, fieldColor);
+            mesh = new ArrayMesh();
+            mesh.AddSurfaceFromArrays(Mesh.PrimitiveType.Triangles, arrays, null, null, (Mesh.ArrayFormat)format);
+        }
         SpawnCost.Enter(SpawnCost.Part.Material);
         mesh.SurfaceSetMaterial(0, BuildMaterial(m, instanceColor));
         SpawnCost.Leave();
@@ -865,12 +889,12 @@ public sealed class ModelBuilder
             for (int i = 0; i < nv; i++) n[i] = new Vector3(m.Normals[i * 3], m.Normals[i * 3 + 1], m.Normals[i * 3 + 2]);
             arrays[(int)Mesh.ArrayType.Normal] = n;
         }
-        if (!instanceColor)
+        if (!instanceColor || m.TakesCharacterLight())
         {
-            // character_lit reads TANGENT/BINORMAL, so every surface it draws needs a tangent array (Godot warns otherwise).
+            // character_lit and field_lit's CHARACTER form read TANGENT/BINORMAL, so every surface they draw needs a tangent array (Godot warns otherwise).
             // Godot keeps the tangent and a handedness sign; it rebuilds the binormal as cross(normal, tangent) * sign.
             // Meshes without the NIF's tangent frame get a placeholder frame; their normal map and hair term stay off
-            // (CharacterMaterial gates both on m.Tangents).
+            // (SetCharacterLight gates both on m.HasTangents).
             var t = new float[nv * 4];
             for (int i = 0; i < nv; i++)
             {
@@ -1368,7 +1392,7 @@ public sealed class ModelBuilder
         // character_lit's (ModelMesh.VertexColors) for a character mesh
         sm.SetShaderParameter(ShaderParam.MatAlpha, m.MaterialAlpha);
         SetAlphaAnim(sm, m);
-        sm.SetShaderParameter(ShaderParam.VcSource, m.Colors == null ? 0 : field ? 1 : m.VertexColors.Any ? 2 : 0);
+        sm.SetShaderParameter(ShaderParam.VcSource, !m.HasColors ? 0 : field ? 1 : m.VertexColors.Any ? 2 : 0);
         sm.SetShaderParameter(ShaderParam.VcOpacity, field ? m.VertexColorsAmbDiff : m.VertexColors.Opacity);
         sm.SetShaderParameter(ShaderParam.AlphaTest, m.AlphaTests);
         sm.SetShaderParameter(ShaderParam.AlphaRef, m.AlphaTestRef);
@@ -1604,6 +1628,19 @@ public sealed class ModelBuilder
         return new Vector4(k, lo, hi, 0f);
     }
 
+    // the character light (MeshDye.TakesCharacterLight) and the dye step (MeshDye.DyeMap, under those materials alone) are forms
+    // of their own: a few placed models have one, the rest pay nothing for it
+    static string CharacterDefines(ModelMesh m) => !m.TakesCharacterLight() ? "" : m.DyeMap() != null ? "#define CHARACTER\n#define DYE\n" : "#define CHARACTER\n";
+
+    /// <summary>The code of the forms a placed character material takes, dyed or not, for the shader check (the lamp shadow and culling lines meet no dye line).</summary>
+    internal static IEnumerable<(string Name, string Code)> CharacterFieldForms()
+    {
+        foreach (var forms in new[] { "", "#define BLEND\n", "#define BLEND\n#define ADD\n", "#define BLEND\n#define FADE\n", "#define BLEND\n#define ADD\n#define FADE\n" })
+            foreach (var kind in new[] { "#define CHARACTER\n", "#define CHARACTER\n#define DYE\n" })
+                foreach (var use in new[] { "", "#define CASTER\n", OwnLightsDefine })
+                    yield return ($"field {(forms + kind + use).Replace("#define ", "").Replace('\n', ' ')}", FieldVariant(forms + kind + use, null).Code);
+    }
+
     /// <summary>The field shader for a NiAlphaProperty: opaque, blended, or additive (destination factor ONE), with the mesh's culling.
     /// An unblended alpha property with dest ONE draws opaque here, height fog included, where the client's bAdditive reads
     /// the dest alone (NiStandardMaterial.cpp:692); no Map or Item mesh has one, so no variant.</summary>
@@ -1612,8 +1649,9 @@ public sealed class ModelBuilder
         var cull = CullDefine(m);
         // a shimmer mesh draws the heat shimmer's offset instead of its colour (field_lit SHIMMER, ms2_shimmer.gdshaderinc)
         if (m.Shimmer) return FieldVariant("#define SHIMMER\n", cull);
-        if (!m.AlphaBlendOn) return FieldVariant("", cull);
-        return FieldVariant(((m.AlphaFlags >> 5) & 15) == 0 ? "#define BLEND\n#define ADD\n" : "#define BLEND\n", cull);
+        var kind = CharacterDefines(m);
+        if (!m.AlphaBlendOn) return FieldVariant(kind, cull);
+        return FieldVariant((((m.AlphaFlags >> 5) & 15) == 0 ? "#define BLEND\n#define ADD\n" : "#define BLEND\n") + kind, cull);
     }
 
     /// <summary>
@@ -1701,7 +1739,7 @@ public sealed class ModelBuilder
     {
         var fade = MaterialCopy.Of(colour);
         var (add, cull) = FadeForm(m);
-        fade.Shader = FieldVariant(add ? "#define BLEND\n#define ADD\n#define FADE\n" : "#define BLEND\n#define FADE\n", cull);
+        fade.Shader = FieldVariant((add ? "#define BLEND\n#define ADD\n#define FADE\n" : "#define BLEND\n#define FADE\n") + CharacterDefines(m), cull);
         fade.SetShaderParameter(ShaderParam.AlphaTest, m.AlphaTests);
         // the mesh's own NiVertexColorProperty is swapped for one with source mode 3 (TransparencyMaterial::FUN_141860140,
         // TransparencyStandardMaterial::vfunc_2); an inherited one is left as it is
@@ -1785,10 +1823,15 @@ public sealed class ModelBuilder
             TrackFieldMaterial(sm);
             sm.SetShaderParameter(ShaderParam.HasTex, tex != null);
             if (tex != null) sm.SetShaderParameter(ShaderParam.BaseTex, tex);
+            if (m.DyeMap() is { } dye)
+            {
+                sm.SetShaderParameter(ShaderParam.CtrlTex, Texture(dye));
+                SetDyeColors(sm, m);
+            }
             var dark = m.Textures.TryGetValue("dark", out var darkName) ? Texture(darkName) : null;
             sm.SetShaderParameter(ShaderParam.HasDark, dark != null);
             if (dark != null) sm.SetShaderParameter(ShaderParam.DarkTex, dark);
-            sm.SetShaderParameter(ShaderParam.DarkUv2, m.Uvs1 != null);
+            sm.SetShaderParameter(ShaderParam.DarkUv2, m.HasUvs1);
             var decal = m.Textures.TryGetValue("decal0", out var decalName) ? Texture(decalName) : null;
             sm.SetShaderParameter(ShaderParam.HasDecal, decal != null);
             if (decal != null) sm.SetShaderParameter(ShaderParam.DecalTex, decal);
@@ -1800,9 +1843,9 @@ public sealed class ModelBuilder
             {
                 sm.SetShaderParameter(ShaderParam.DetailTex, detail);
                 sm.SetShaderParameter(ShaderParam.DetailOpacity, ModelData.IsStandardMaterial(m.ActiveMaterial));
-                sm.SetShaderParameter(ShaderParam.DetailUv2, m.Uvs1 != null && m.Maps.TryGetValue("detail", out var dm) && dm.UvSet == 1);
+                sm.SetShaderParameter(ShaderParam.DetailUv2, m.HasUvs1 && m.Maps.TryGetValue("detail", out var dm) && dm.UvSet == 1);
             }
-            sm.SetShaderParameter(ShaderParam.HasVcolor, m.Colors != null);
+            sm.SetShaderParameter(ShaderParam.HasVcolor, m.HasColors);
             sm.SetShaderParameter(ShaderParam.VcolorAmbDiff, m.VertexColorsAmbDiff);
             sm.SetShaderParameter(ShaderParam.MatAlpha, m.MaterialAlpha);
             SetAlphaAnim(sm, m);
@@ -1814,7 +1857,7 @@ public sealed class ModelBuilder
             if (DayNight && m.NightGlow != Ms2.Formats.World.NightGlowForm.None) sm.SetShaderParameter(ShaderParam.NightGlow, NightGlowParam(m));
             if (m.Ambient != null) sm.SetShaderParameter(ShaderParam.MatAmbient, new Vector3(m.Ambient[0], m.Ambient[1], m.Ambient[2]));
             if (m.Diffuse != null) sm.SetShaderParameter(ShaderParam.MatDiffuse, new Vector3(m.Diffuse[0], m.Diffuse[1], m.Diffuse[2]));
-            var glow = m.Textures.TryGetValue("glow", out var glowName) ? Texture(glowName) : null;
+            var glow = m.AddedGlow() != null ? Texture(m.Textures["glow"]) : null;   // a chaos material adds none
             sm.SetShaderParameter(ShaderParam.HasGlow, glow != null);
             if (glow != null) sm.SetShaderParameter(ShaderParam.GlowTex, glow);
             // a sphere-mapped environment map adds env * gloss to the specular (HandleMS2PostLightTextureApplication,
@@ -1830,6 +1873,8 @@ public sealed class ModelBuilder
                 sm.SetShaderParameter(ShaderParam.HasGloss, gloss != null);
                 if (gloss != null) sm.SetShaderParameter(ShaderParam.GlossTex, gloss);
             }
+            // a character material is lit as an npc's (field_lit's CHARACTER form)
+            if (m.TakesCharacterLight()) SetCharacterLight(sm, m);
             // the material the mesh draws with (ModelMesh.ActiveMaterial): a mesh swapped to MS2AlphaBoostMaterial is no
             // glass, and its final node boosts and saturates (field_lit alpha_boost)
             sm.SetShaderParameter(ShaderParam.Glass, m.ActiveMaterial == "MS2GlassMaterial");
@@ -1967,7 +2012,7 @@ public sealed class ModelBuilder
     /// <summary>The hair tangent map character_lit reads (hair_tex): custom map 1 of a mesh drawn with
     /// MS2CharacterHairMaterial that has tangents.</summary>
     internal static string HairMap(ModelMesh m) =>
-        m.ActiveMaterial == "MS2CharacterHairMaterial" && m.Tangents != null ? "shader1" : null;
+        m.ActiveMaterial == "MS2CharacterHairMaterial" && m.HasTangents ? "shader1" : null;
 
     /// <summary>
     /// field_uv's uv_filter: per map (<see cref="FilterMaps"/> order) its filter mode (TexMap.Filter), 2 bits a map: 1 NEAREST,
@@ -2039,7 +2084,7 @@ public sealed class ModelBuilder
 
     /// <summary>Whether the mesh's standard detail map reads the second uv set (its map's UvSet 1), which its mesh then carries.</summary>
     internal static bool DetailOnUv2(ModelMesh m) =>
-        m.Uvs1 != null && HasStandardDetail(m) && m.Maps.TryGetValue("detail", out var dm) && dm.UvSet == 1;
+        m.HasUvs1 && HasStandardDetail(m) && m.Maps.TryGetValue("detail", out var dm) && dm.UvSet == 1;
 
     static string BlendModes(BlendForm blend, string state) =>
         $"{blend switch { BlendForm.Mix => "blend_mix", BlendForm.Add => "blend_add", _ => "blend_premul_alpha" }}, {state}";
@@ -2453,6 +2498,14 @@ public sealed class ModelBuilder
     /// <summary>Whether <paramref name="s"/> is the character shader or one of its blended forms.</summary>
     internal static bool IsCharacterShader(Shader s) => s != null && (s == characterShader || characterShaders.ContainsValue(s));
 
+    // the material's OverrideColor0..2 (the shaders' defaults are the attributes' own: red, green, blue)
+    static void SetDyeColors(ShaderMaterial sm, ModelMesh m)
+    {
+        for (int i = 0; i < 3; i++)
+            if (m.ExtraColors.TryGetValue("OverrideColor" + i, out var c))
+                sm.SetShaderParameter(ShaderParam.Color[i], new Vector3(c[0], c[1], c[2]));
+    }
+
     /// <summary>
     /// Character meshes: shaders/character_lit.gdshader with the NIF's material colours and the shader attributes the
     /// exporter stores as extra data (OverrideColor0..2, FresnelBoost, FresnelExponent, ColorBoost). The dye control map
@@ -2482,19 +2535,14 @@ public sealed class ModelBuilder
         var ctrl = m.Textures.TryGetValue("shader" + ctrlIndex, out var ctrlName) ? Texture(ctrlName) : null;
         sm.SetShaderParameter(ShaderParam.HasCtrl, ctrl != null);
         if (ctrl != null) sm.SetShaderParameter(ShaderParam.CtrlTex, ctrl);
-        for (int i = 0; i < 3; i++)
-            if (m.ExtraColors.TryGetValue("OverrideColor" + i, out var c))
-                sm.SetShaderParameter(ShaderParam.Color[i], new Vector3(c[0], c[1], c[2]));
+        SetDyeColors(sm, m);
         Vector3 V(float[] a, float d) => a == null ? new Vector3(d, d, d) : new Vector3(a[0], a[1], a[2]);
         sm.SetShaderParameter(ShaderParam.MatAmbient, V(m.Ambient, 1f));
         sm.SetShaderParameter(ShaderParam.MatDiffuse, V(m.Diffuse, 1f));
         sm.SetShaderParameter(ShaderParam.Emissive, V(m.Emissive, 0f));
-        sm.SetShaderParameter(ShaderParam.FresnelBoost, m.ExtraFloats.GetValueOrDefault("FresnelBoost", 5f));
-        sm.SetShaderParameter(ShaderParam.FresnelExponent, m.ExtraFloats.GetValueOrDefault("FresnelExponent", 4f));
-        sm.SetShaderParameter(ShaderParam.ColorBoost, m.ExtraFloats.GetValueOrDefault("ColorBoost", 1f));
+        SetCharacterLight(sm, m);
         // the material the mesh draws with: MS2AlphaBoostMaterial where the client swaps it (ModelMesh.ActiveMaterial)
         var active = m.ActiveMaterial;
-        sm.SetShaderParameter(ShaderParam.Skin, active == "MS2CharacterSkinMaterial");
         sm.SetShaderParameter(ShaderParam.LightForm, LightForm(m));
         sm.SetShaderParameter(ShaderParam.AlphaBoost, m.AlphaBoost);
         sm.SetShaderParameter(ShaderParam.Glass, active == "MS2GlassMaterial");
@@ -2510,32 +2558,14 @@ public sealed class ModelBuilder
         // the engine's bAdditive: the mesh's own NiAlphaProperty with dest blend ONE, blending on or not
         // (NiStandardMaterial.cpp:690-692; NifModel reads only the mesh's own properties into AlphaFlags)
         if (m.AlphaFlags >= 0 && m.BlendDst == 0) sm.SetShaderParameter(ShaderParam.HeightFog, false);
-        // normal map and specular (on with an enabled NiSpecularProperty; the gloss map scales it; hair adds the
-        // anisotropic term from its tangent map, custom map 1)
-        var normal = m.Tangents != null && m.Textures.TryGetValue("normal", out var nn) ? Texture(nn) : null;
-        sm.SetShaderParameter(ShaderParam.HasNormal, normal != null);
-        if (normal != null) sm.SetShaderParameter(ShaderParam.NormalTex, normal);
-        sm.SetShaderParameter(ShaderParam.SpecularOn, m.SpecularOn && m.Specular != null);
-        sm.SetShaderParameter(ShaderParam.MatSpecular, V(m.Specular, 0f));
-        sm.SetShaderParameter(ShaderParam.SpecPower, m.Glossiness > 0 ? m.Glossiness : 1f);
-        var gloss = m.Textures.TryGetValue("gloss", out var gn) ? Texture(gn) : null;
-        sm.SetShaderParameter(ShaderParam.HasGloss, gloss != null);
-        if (gloss != null) sm.SetShaderParameter(ShaderParam.GlossTex, gloss);
-        var hair = HairMap(m) is { } hk && m.Textures.TryGetValue(hk, out var hn) ? Texture(hn) : null;
-        sm.SetShaderParameter(ShaderParam.HasHair, hair != null);
-        if (hair != null) sm.SetShaderParameter(ShaderParam.HairTex, hair);
-        // MS2StandardMaterial (its alpha-boost name and MS2GlassMaterial) adds the glow map's colour after lighting
-        // (HandleMS2PostLightTextureApplication, ms2standardmaterial.cpp:1542-1555; NiStandardMaterial::HandleGlowMap:
-        // TEXTURE_RGB_APPLY_ADD of the glow rgb), scaled by the GlowModifier attribute when the mesh has one (:252-257,
-        // HandleGlowModifier :1353-1363). The renderer's default NiStandardMaterial (no material name) adds it unscaled
-        // (NiStandardMaterial.cpp:4816-4824).
-        bool standardGlow = active is "MS2StandardMaterial" or "MS2AlphaBoostMaterial" or "MS2GlassMaterial";
-        var glow = (standardGlow || active == null) && m.Textures.TryGetValue("glow", out var gwn) ? Texture(gwn) : null;
+        // the glow map's rgb added after the lighting, by the material the mesh draws with (MeshDye.AddedGlow)
+        float? glowScale = m.AddedGlow();
+        var glow = glowScale != null ? Texture(m.Textures["glow"]) : null;
         sm.SetShaderParameter(ShaderParam.HasGlow, glow != null);
         if (glow != null)
         {
             sm.SetShaderParameter(ShaderParam.GlowTex, glow);
-            sm.SetShaderParameter(ShaderParam.GlowScale, standardGlow ? m.ExtraFloats.GetValueOrDefault("GlowModifier", 1f) : 1f);
+            sm.SetShaderParameter(ShaderParam.GlowScale, glowScale.Value);
         }
         sm.SetShaderParameter(ShaderParam.AlphaTest, m.AlphaTests);
         sm.SetShaderParameter(ShaderParam.AlphaRef, m.AlphaTestRef);
@@ -2558,6 +2588,34 @@ public sealed class ModelBuilder
             }
         }
         return sm;
+    }
+
+    /// <summary>
+    /// What the client's character light (MS2CharacterLight and its skin and hair forms) reads of a mesh's material, for both
+    /// shaders that draw it (ms2_char_light.gdshaderinc): character_lit for npcs and players, field_lit's CHARACTER form for
+    /// models placed in a field.
+    /// </summary>
+    void SetCharacterLight(ShaderMaterial sm, ModelMesh m)
+    {
+        sm.SetShaderParameter(ShaderParam.FresnelBoost, m.ExtraFloats.GetValueOrDefault("FresnelBoost", 5f));
+        sm.SetShaderParameter(ShaderParam.FresnelExponent, m.ExtraFloats.GetValueOrDefault("FresnelExponent", 4f));
+        sm.SetShaderParameter(ShaderParam.ColorBoost, m.ExtraFloats.GetValueOrDefault("ColorBoost", 1f));
+        // the material the mesh draws with: MS2AlphaBoostMaterial where the client swaps it (ModelMesh.ActiveMaterial)
+        sm.SetShaderParameter(ShaderParam.Skin, m.ActiveMaterial == "MS2CharacterSkinMaterial");
+        // normal map and specular (on with an enabled NiSpecularProperty; the gloss map scales it; hair adds the
+        // anisotropic term from its tangent map, custom map 1)
+        var normal = m.HasTangents && m.Textures.TryGetValue("normal", out var nn) ? Texture(nn) : null;
+        sm.SetShaderParameter(ShaderParam.HasNormal, normal != null);
+        if (normal != null) sm.SetShaderParameter(ShaderParam.NormalTex, normal);
+        sm.SetShaderParameter(ShaderParam.SpecularOn, m.SpecularOn && m.Specular != null);
+        sm.SetShaderParameter(ShaderParam.MatSpecular, m.Specular is { } spec ? new Vector3(spec[0], spec[1], spec[2]) : Vector3.Zero);
+        sm.SetShaderParameter(ShaderParam.SpecPower, m.Glossiness > 0 ? m.Glossiness : 1f);
+        var gloss = m.Textures.TryGetValue("gloss", out var gn) ? Texture(gn) : null;
+        sm.SetShaderParameter(ShaderParam.HasGloss, gloss != null);
+        if (gloss != null) sm.SetShaderParameter(ShaderParam.GlossTex, gloss);
+        var hair = HairMap(m) is { } hk && m.Textures.TryGetValue(hk, out var hn) ? Texture(hn) : null;
+        sm.SetShaderParameter(ShaderParam.HasHair, hair != null);
+        if (hair != null) sm.SetShaderParameter(ShaderParam.HairTex, hair);
     }
 
     /// <summary>
@@ -2738,8 +2796,7 @@ public sealed class ModelBuilder
             // worker decoded for it (Stage) are taken in place of a read and decode here
             if (!staged.Remove(key, out var img)) { img = Decode(archive, entry); Decodes++; DecodedKeys?.Add(key); }
             SpawnCost.Enter(SpawnCost.Part.Texture);
-            Texture2D made;
-            using (img) made = img == null ? null : ImageTexture.CreateFromImage(img);
+            Texture2D made = img == null ? null : TextureOf(img);
             SpawnCost.Leave();
             return made;
         });
@@ -2811,7 +2868,7 @@ public sealed class ModelBuilder
         }
         if (string.IsNullOrEmpty(entry) || !packs.Exists(archive, entry)) return true;
         if (preloads.Count >= PreloadSweepAt) SweepPreloads();
-        preloads[key] = System.Threading.Tasks.Task.Run(() => DecodeOffThread(archive, entry));
+        preloads[key] = System.Threading.Tasks.Task.Run(() => DecodeOffThread(archive, entry, true));
         Preloads++;
         return false;
     }
@@ -2877,12 +2934,35 @@ public sealed class ModelBuilder
         FindQuiet(fileName) is { Entry: not null } at ? DecodeOffThread(at.Archive, at.Entry) : null;
 
     /// <summary>A texture entry's pixels decoded on a worker, as <see cref="Dds"/> decodes them: the read off the gate, the
-    /// Image built under <see cref="EngineCalls.Gate"/> while the quit has not closed it (null then, or when it fails).</summary>
-    internal Image DecodeOffThread(string archive, string entry)
+    /// Image built under <see cref="EngineCalls.Gate"/> while the quit has not closed it (null then, or when it fails).
+    /// <paramref name="texture"/>: the pixels are drawn as a texture of their own (not a flipbook's frame); with
+    /// <see cref="NativeMeshes.On"/> the worker then makes that texture too and <see cref="Dds"/> finds it made.</summary>
+    internal Image DecodeOffThread(string archive, string entry, bool texture = false)
     {
         var bytes = packs.ReadRented(archive, entry, out int length, out bool rented);
-        try { lock (EngineCalls.Gate) return EngineCalls.Closed ? null : Decode(bytes.AsSpan(0, length), entry); }
+        try
+        {
+            if (!NativeMeshes.On) { lock (EngineCalls.Gate) return EngineCalls.Closed ? null : Decode(bytes.AsSpan(0, length), entry); }
+            if (!EngineCalls.Enter()) return null;
+            try
+            {
+                var img = Decode(bytes.AsSpan(0, length), entry);
+                if (img != null && texture) uploaded.AddOrUpdate(img, ImageTexture.CreateFromImage(img));
+                return img;
+            }
+            finally { EngineCalls.Leave(); }
+        }
         finally { if (rented) PackSet.Return(bytes); }
+    }
+
+    /// <summary>The textures workers made of the pixels they decoded (<see cref="DecodeOffThread"/>), for as long as the pixels wait.</summary>
+    static readonly System.Runtime.CompilerServices.ConditionalWeakTable<Image, ImageTexture> uploaded = new();
+
+    /// <summary>The texture of decoded pixels, which are let go: the one a worker made of them already, or a new one.</summary>
+    static ImageTexture TextureOf(Image img)
+    {
+        using (img)
+            return uploaded.TryGetValue(img, out var made) && uploaded.Remove(img) ? made : ImageTexture.CreateFromImage(img);
     }
 
     Image Decode(string archive, string entry)

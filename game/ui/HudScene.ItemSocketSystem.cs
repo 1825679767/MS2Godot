@@ -47,6 +47,7 @@ public partial class HudScene
         var table = hudModel.Tables.Items;
         var c = new ItemSocketSystemDialogController
         {
+            Region = GameOptions.RegionIndex,   // GetRegion: the fees of the Chinese client differ
             Send = p => { live.SendItemSocketSystem(p); return true; },
             InventoryItems = cat => BagItemsOf(live, cat, table),
             WornItems = layer => ItemEnchantDialogController.WornLayerItems(live.Me.Equips, table, hudModel.Tables.ItemModels, layer),   // CollectShownItemsInLayer

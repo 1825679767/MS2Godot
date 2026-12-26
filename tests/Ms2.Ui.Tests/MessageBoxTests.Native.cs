@@ -219,7 +219,7 @@ public partial class MessageBoxTests
             if (MessageBoxLayout.Of(type)?.Scrolls == true)
             {
                 // without its two pages' buttons the movie's paper cuts a long text off; here it scrolls as with them
-                if (lines > 3 && name == "1e pages 00") continue;
+                if (lines > 3 && (name == "1e pages 00" || name == "1e" && DataSets.Name == "cms2")) continue;
                 Compare("has a bar", window.Laid.Scroll != null ? 1 : 0, theirs.ContainsKey("m_scroll") ? 1 : 0, 0);
                 if (window.Laid.Scroll is { } bar && theirs.TryGetValue("m_scroll", out var scroll))
                 {

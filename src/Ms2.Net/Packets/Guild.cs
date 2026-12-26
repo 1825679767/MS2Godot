@@ -146,7 +146,7 @@ public sealed class GuildInviteInfo {
 /// Guild (0x8A): u8 type, then per type:
 /// <list type="bullet">
 /// <item>0 OnPacketGuildInfo (@0x1413bd680): CGuildInfo::Read (commonfiles/guilddef_1.cpp:1232), whose first field is the
-/// i64 guild id. Only the id is read here; the rest (name, mark, master, members, grades, skills, ...) is STILL-OPEN.</item>
+/// i64 guild id; the whole body is a <see cref="GuildInfo"/>.</item>
 /// <item>1 OnPacketCreateGuild (@0x1413bd8a0): u8 result; when 0, the guild name.</item>
 /// <item>0x52 FUN_1413c5360 and 0x53 FUN_1413c5440: i64 guild id, the guild name (a join request was sent or cancelled).</item>
 /// <item>0x56 FUN_1413c5840: i32 count, then per entry u8 has and, when set, a <see cref="GuildJoinRequest"/>.</item>

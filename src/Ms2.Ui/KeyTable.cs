@@ -277,6 +277,7 @@ public sealed class KeyTable : IKeyTable
         var snapshot = SnapshotBindings();
         KeysSentToServer?.Invoke(snapshot);
         IsDirty = false;
+        sentSinceBackup = true;
         return true;
     }
 
@@ -351,6 +352,7 @@ public sealed class KeyTable : IKeyTable
     public void BackupKeys()
     {
         backup.Clear();
+        sentSinceBackup = false;
         foreach (var (k, v) in keys)
             backup[k] = (v.Type, v.Code, v.Slot, v.Priority);
         photoModeBackupPrimary = photoModePrimary;
@@ -358,7 +360,11 @@ public sealed class KeyTable : IKeyTable
         photoModeBackupCustom = photoModeCustom;
     }
 
-    /// <summary>CKeyTable::RestoreKeysFromBackup (keytable.cpp; gameoptioninputdefault.cpp:595).</summary>
+    /// <summary>The server got a newer table than the backup (the pad's default keys are sent at once).</summary>
+    bool sentSinceBackup;
+
+    /// <summary>CKeyTable::RestoreKeysFromBackup (keytable.cpp; gameoptioninputdefault.cpp:595). Ours: when the server already got the
+    /// keys that are dropped here it gets the old ones again, else they would be back at the next login.</summary>
     public void RestoreKeysFromBackup()
     {
         if (backup.Count == 0) return;
@@ -369,6 +375,10 @@ public sealed class KeyTable : IKeyTable
         photoModeCustom = photoModeBackupCustom;
         localDirty = false;
         RebuildActionKeyMaps();
+        if (!sentSinceBackup) return;
+        IsDirty = true;
+        SendKeysToServer();
+        sentSinceBackup = false;
     }
 
     /// <summary>CKeyTable::SetKeyBindingAndSync (@0x14142b250, keytable.cpp:703-714): updates key (and its pair key) and sends mode 1 for each.</summary>
@@ -1021,9 +1031,12 @@ public sealed class KeyTable : IKeyTable
     /// </summary>
     public string GetKeyName(int key)
     {
+        const int PadStart = 0xa0, PadBack = 0xa1;
         if (!byId.TryGetValue(key, out var k)) return "";
         if (PadFeature?.Invoke() != true || !IsGamepadKey(key)) return k.Name;
-        string name = k.Name = (k.Name ?? "").ToLowerInvariant();
+        // the icon symbols are named after the English key names; the Chinese key table translates these two, and the client then asks
+        // for a symbol that no movie has
+        string name = k.Name = key switch { PadStart => "start", PadBack => "back", _ => (k.Name ?? "").ToLowerInvariant() };
         int padKind = PadKind?.Invoke() ?? PadKinds.None;
         var model = PadModelOf?.Invoke() ?? PadModel.None;
         var style = PadPrompts.Resolve(PadStyle?.Invoke() ?? Ms2.Formats.Options.PadPromptStyle.Original, model);
@@ -1038,6 +1051,16 @@ public sealed class KeyTable : IKeyTable
         }
         var (layout, icon) = PadPrompts.Glyph(style, padKind, name, model);
         return Ms2.Quest.ClientFormat.Format(common("s_gamepad_key_icon") ?? "", layout, icon);
+    }
+
+    /// <summary>The name of the exported picture <see cref="GetKeyName"/> draws for a pad button, null for a key that is none or is a combo.</summary>
+    public string PadGlyph(int key)
+    {
+        if (!IsGamepadKey(key) || !byId.TryGetValue(key, out var k) || k.Name is not { Length: > 0 } name || name.Contains(',')) return null;
+        var model = PadModelOf?.Invoke() ?? PadModel.None;
+        var (layout, icon) = PadPrompts.Glyph(PadPrompts.Resolve(PadStyle?.Invoke() ?? Ms2.Formats.Options.PadPromptStyle.Original, model),
+            PadKind?.Invoke() ?? PadKinds.None, name.ToLowerInvariant(), model);
+        return $"export_icon_key_{layout}_{icon}";
     }
 
     /// <summary>CKeyTable::GetKeyDisplayName @0x14142d580 (client/ms2/keytable.cpp:1372-1391): short display label for

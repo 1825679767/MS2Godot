@@ -81,7 +81,9 @@ public class GameOptionDialogTests
         public int SceneId => Scene;
         public bool GuideRestricted(int n) => false;
         public bool QuickSlotsBound => Bound;
-        public void SaveGameSettings() => Log.Add("save");
+        public void SaveGameSettings() { Log.Add("save"); if (DiskFull) FailedWrites++; }
+        public bool DiskFull;
+        public int FailedWrites { get; set; }
         public void SaveCharacterSettings() => Log.Add("savechar");
         public void SendBuddyMode20() => Log.Add("buddy");
         public void OpenSecondaryPassword() => Log.Add("password");
@@ -409,6 +411,25 @@ public class GameOptionDialogTests
         t.Selected["m_updateCheck"] = true;
         Apply();
         Assert.That(Notices(), Is.EqualTo(new[] { "notice 84e" }), "the update check is read at start");
+    }
+
+    /// <summary>A file that cannot be written is told of, instead of the notices that speak of the next start; once written again
+    /// nothing is said.</summary>
+    [Test]
+    public void ApplyTellsWhenTheFileCouldNotBeWritten()
+    {
+        var (d, h, _, _) = OpenWithOwn(13, new Store());
+        List<string> Notices() => h.Log.Where(l => l.StartsWith("notice ", StringComparison.Ordinal) || l.StartsWith("text ", StringComparison.Ordinal)).ToList();
+        void Apply() { h.Log.Clear(); d.Call("OnSave"); }
+        string told = "text " + Ms2.Formats.World.GameStrings.OwnFlashText[GameOptionDialog.NotSavedNoticeKey];
+        Show(d, OwnOptionTab.Backup);
+        h.T.Selected["m_updateCheck"] = true;
+        h.DiskFull = true;
+        Apply();
+        Assert.That(Notices(), Is.EqualTo(new[] { told }));
+        h.DiskFull = false;
+        Apply();
+        Assert.That(Notices(), Is.Empty);
     }
 
     /// <summary>Each check box's apply kind agrees with its tooltip's caveat line: "after a restart" only on the rows that
@@ -2369,6 +2390,38 @@ public class GameOptionDialogTests
         Assert.That(keys.Restores, Is.EqualTo(1));
     }
 
+    /// <summary>The default keys are a change: closing asks about them, "no" gives the old ones back, once.</summary>
+    [Test]
+    public void DefaultKeysAreAChangeToSave()
+    {
+        var (d, h, keys, slots, page) = OpenInput();
+        d.ResetPages(0);
+        Assert.That(page.HasChanges(), Is.EqualTo(1));
+        h.Log.Clear();
+        d.OnCloseDialog();
+        Assert.That(h.Log, Does.Contain("box 84b OnSaveAndCheck"));
+        d.OnMessage("OnSaveAndCheck", 1);
+        Assert.That((keys.Restores, page.HasChanges()), Is.EqualTo((1, 0)));
+    }
+
+    /// <summary>The next map, or Escape with "close all windows", closes the dialog without its question: the edited keys go back.</summary>
+    [Test]
+    public void ADialogClosedFromOutsideDropsItsChanges()
+    {
+        var (d, h, keys, slots, page) = OpenInput();
+        d.ResetPages(0);
+        d.Close();
+        Assert.That((keys.Restores, page.HasChanges()), Is.EqualTo((1, 0)));
+        slots.Calls.Clear();
+        page.Open(0);
+        page.DropChanges();
+        Assert.That(slots.Calls, Is.EqualTo(new[] { "refresh" }), "the slots of an earlier reset do not come back");
+
+        (d, _, keys, _, _) = OpenInput();
+        d.Close();
+        Assert.That(keys.Restores, Is.Zero, "nothing to drop");
+    }
+
     [Test]
     public void InputPageSaveDropsTheSnapshotAndUpdatesTheModifiedKeys()
     {
@@ -2936,13 +2989,13 @@ public class GameOptionDialogTests
     {
         var (d, h, page, keys) = OpenKeyEdit();
         d.Call("onFocusInPrimary", "200001");
-        d.OnKeyId(0x92);   // a pad key into a keyboard slot
+        Assert.That(d.OnKeyId(0x92), Is.True, "the refused key does nothing else");   // a pad key into a keyboard slot
         Assert.That(h.TextBoxes.Last().Text, Is.EqualTo("#854"));
         Assert.That(h.TextBoxes.Last().Type, Is.Zero);
         Assert.That(keys.FindKeyByActionAndPriority(EditKeys.Jump, 0), Is.EqualTo(0x26), "the edit is cancelled: the old key is back");
         page.OnMessage("", 0);
         d.Call("onFocusInThirdly", "200001");
-        d.OnKeyId(0x20);   // a keyboard key into the pad slot
+        Assert.That(d.OnKeyId(0x20), Is.True, "nor does a keyboard key");   // a keyboard key into the pad slot
         Assert.That(h.TextBoxes.Last().Text, Is.EqualTo("#855"));
         page.OnMessage("", 0);
         d.Call("onFocusInPrimary", "200001");
@@ -4189,8 +4242,7 @@ public class GameOptionDialogTests
         Assert.That(OptionSearch.RowMatches("other", rows, 0, "Other"), Is.False, "the row's section wins over the last label above");
         Assert.That(OptionSearch.RowMatches("locked", rows, 0), Is.True, "the lock text under the row");
         OptionSearch.RowMatches("nothing here", rows, 0);
-        long before = GC.GetAllocatedBytesForCurrentThread();
-        for (int i = 0; i < 100; i++) OptionSearch.RowMatches("nothing here", rows, 0);
-        Assert.That(GC.GetAllocatedBytesForCurrentThread() - before, Is.Zero, "a tooltip is read out of its markup once, not per typed letter");
+        long bytes = Alloc.Least(() => { for (int i = 0; i < 100; i++) OptionSearch.RowMatches("nothing here", rows, 0); });
+        Assert.That(bytes, Is.Zero, "a tooltip is read out of its markup once, not per typed letter");
     }
 }

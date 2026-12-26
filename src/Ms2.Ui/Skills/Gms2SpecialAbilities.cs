@@ -39,7 +39,10 @@ public static class Gms2SpecialAbilities
     /// The rows after <see cref="LastId"/> are not numbers of the client: they are the abilities <see cref="FromLevel"/> makes of
     /// the attributes the global client keeps as stats of an effect. No item option may resolve to them.
     /// </summary>
-    public static readonly (string Option, int ValueType)[] DefaultRows =
+    public static readonly (string Option, int ValueType)[] DefaultRows = [.. DefaultRows1(), .. DefaultRows2()];
+
+    // DefaultRows in 2 parts: one method with all of it has a stack frame Mono on ARM64 may not handle (docs/stack-frames.md)
+    static (string Option, int ValueType)[] DefaultRows1() => new (string Option, int ValueType)[]
     {
         ("seg", 2), ("smd", 2), ("sss", 2), ("dashDistance", 1), ("", 0), ("", 0), ("finalAdditionalDamage", 2), ("cri", 2),
         ("sgi", 2), ("", 0), ("sgi_elite", 2), ("sgi_boss", 2), ("killHPRestore", 1), ("killSPRestore", 1),
@@ -68,6 +71,9 @@ public static class Gms2SpecialAbilities
         ("npc_hit_reward_ep_ball", 2), ("improve_honor_token", 2), ("improve_pvp_exp", 2), ("improve_darkstream_damage", 2),
         ("reduce_darkstream_recive_damage", 2), ("improve_darkstream_evp", 2), ("fishing_double_mastery", 2),
         ("playinstrument_double_mastery", 2), ("complete_fieldmission_msp", 1), ("improve_glide_vertical_velocity", 2),
+    };
+    static (string Option, int ValueType)[] DefaultRows2() => new (string Option, int ValueType)[]
+    {
         ("additionaleffect_95000018", 1), ("additionaleffect_95000012", 1), ("additionaleffect_95000014", 1), ("", 0), ("", 0),
         ("", 0), ("", 0), ("", 0), ("", 0), ("", 0), ("", 0), ("", 0), ("", 0), ("reduce_recovery_ep_inv", 2),
         ("improve_stat_wap_u", 2), ("mining_double_reward", 2), ("breeding_double_reward", 2), ("gathering_double_reward", 2),
@@ -102,7 +108,10 @@ public static class Gms2SpecialAbilities
     /// global client picks it by number (GetSATypeName @gms 0x140630e10, itemsocketsystemutil.cpp). A number that is not here has
     /// no text.
     /// </summary>
-    public static readonly (int Id, string Stem)[] LegacyNameKeys =
+    public static readonly (int Id, string Stem)[] LegacyNameKeys = [.. LegacyNameKeys1(), .. LegacyNameKeys2()];
+
+    // LegacyNameKeys in 2 parts: one method with all of it has a stack frame Mono on ARM64 may not handle (docs/stack-frames.md)
+    static (int Id, string Stem)[] LegacyNameKeys1() => new (int Id, string Stem)[]
     {
         (1, "improve_acquire_exp"), (2, "improve_acquire_meso"), (3, "improve_speed_swim"), (4, "improve_speed_dash"),
         (5, "improve_acquire_potion"), (6, "improve_acquire_equipment"), (7, "improve_damage_final"),
@@ -133,6 +142,9 @@ public static class Gms2SpecialAbilities
         (82, "skill_levelup_tier_6"), (83, "skill_levelup_tier_7"), (84, "skill_levelup_tier_8"), (85, "skill_levelup_tier_9"),
         (86, "skill_levelup_tier_10"), (87, "skill_levelup_tier_11"), (88, "skill_levelup_tier_12"),
         (89, "skill_levelup_tier_13"), (90, "skill_levelup_tier_14"), (91, "improve_massive_ox_exp"),
+    };
+    static (int Id, string Stem)[] LegacyNameKeys2() => new (int Id, string Stem)[]
+    {
         (92, "improve_massive_trapmaster_exp"), (93, "improve_massive_finalsurvival_exp"),
         (94, "improve_massive_crazyrunner_exp"), (95, "improve_massive_escape_exp"), (96, "improve_massive_springbeach_exp"),
         (97, "improve_massive_dancedance_exp"), (98, "improve_massive_ox_msp"), (99, "improve_massive_trapmaster_msp"),

@@ -237,6 +237,7 @@ public partial class RemainFollowCheck : Node3D
         foreach (var d in pick.EffectDummies)
         {
             Transform3D parentWorld;
+            BakedPlayer.Pose(sk);   // the bones of a body the engine poses, as the place below reads them
             if (d.ParentNode == "Scene Root") parentWorld = model.GlobalTransform;
             else if (sk.FindBone(d.ParentNode) is int b and >= 0) parentWorld = sk.GlobalTransform * sk.GetBoneGlobalPose(b);
             else continue;

@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Diff lint for Godot C# interop costs. Scans ONLY the lines added by <base>...HEAD (three-dot: since the merge base) in C#
-under src/ and game/ (not tests); existing code is never flagged. Prints file:line, the rule and the fix; exit 0 clean,
+under src/ and game/ (not tests), plus one rule for C# under tests/ (an allocation-counter read outside Alloc.Least: see
+tools/perflint/README.md); existing code is never flagged. Prints file:line, the rule and the fix; exit 0 clean,
 1 on a hit, 2 on an internal error (a crash is never a finding and never clean). A same-line `// perf-ok: <reason>` allows a hit.
 `--all`: report-only backlog of every line of src/ and game/ (TSV: file, line, rule, method, per_frame; per-frame rows first; exit 0).
 Run in the repo root. `--tree` compares the merge base with the working tree and also reads untracked files (a trial).
@@ -33,6 +34,9 @@ def dec(b): return b.decode("utf-8", "replace")
 def wanted(f):
     return f.endswith(".cs") and (f.startswith("src/") or f.startswith("game/")) and "/tests/" not in "/" + f
 
+def wanted_test(f):
+    return f.endswith(".cs") and f.startswith("tests/") and f != "tests/Shared/Alloc.cs"
+
 def added(base, head, tree):
     """{path: [added line numbers]} from ONE diff over all files (renames detected, so a pure move adds no lines)."""
     mb = dec(git("merge-base", base, head)).strip()
@@ -43,7 +47,7 @@ def added(base, head, tree):
     def flush():
         if st["lst"]:
             if st["path"] is None: raise Fail("added lines without a +++ path")
-            if wanted(st["path"]): out[st["path"]] = list(st["lst"])
+            if wanted(st["path"]) or wanted_test(st["path"]): out[st["path"]] = list(st["lst"])
     inhunk, n = False, 0
     for l in d.split("\n"):
         if l.startswith("diff --git "):          # content lines start with + - space or backslash, so this is always a header
@@ -63,7 +67,7 @@ def added(base, head, tree):
     flush()
     if tree:
         for f in [dec(x) for x in git("ls-files", "-z", "-o", "--exclude-standard").split(b"\0") if x]:
-            if wanted(f):
+            if wanted(f) or wanted_test(f):
                 out[f] = list(range(1, dec(open(f, "rb").read()).count("\n") + 2))
     return out
 
@@ -241,6 +245,37 @@ def lint(f, ns, lines):
                 hit(f, n, "new Shape3D inside a loop (a wrapper and engine object per entity of a repeated size)",
                     "share one shape per size (FieldBuilder.BoxOf pattern) when nothing mutates it")
 
+ALLOC_READ = "GetAllocatedBytesForCurrentThread"
+
+def span_of(s, i):
+    """The end of the bracketed text that opens at s[i-1] (its opening bracket is just before i)."""
+    o = s[i - 1]; c = {"(": ")", "{": "}"}[o]; d = 1
+    while i < len(s) and d > 0:
+        d += (s[i] == o) - (s[i] == c); i += 1
+    return i
+
+def lint_alloc(f, ns, lines):
+    """Tests: a read of the allocation counter belongs inside Alloc.Least / Alloc.LeastOfParts (tests/Shared/Alloc.cs: one window
+    around a loop reads the JIT's compile of that loop too), or in a local function that is passed to Alloc.Least(Name); a window
+    that is right by itself says why in a `// alloc-window: <why>` comment on its line or one of the 3 lines above."""
+    global hits
+    s = "\n".join(lines)
+    starts = [0]
+    for l in lines: starts.append(starts[-1] + len(l) + 1)
+    ok = [(m.start(), span_of(s, m.end())) for m in re.finditer(r"\bAlloc\.Least(?:OfParts)?\(", s)]
+    for m in re.finditer(r"\bAlloc\.Least\(\s*(\w+)\s*\)", s):       # Alloc.Least(Window): the body of a local function Window
+        for d in re.finditer(r"\b%s\s*\([^)]*\)\s*(?:=>|\{)" % m.group(1), s):
+            e = d.end()
+            ok.append((d.start(), span_of(s, e) if s[e - 1] == "{" else s.find(";", e)))
+    for n in ns:
+        if n < 1 or n > len(lines) or ALLOC_READ not in lines[n - 1]: continue
+        pos = starts[n - 1] + lines[n - 1].index(ALLOC_READ)
+        if any(a <= pos < b for a, b in ok): continue
+        if any(re.search(r"//\s*alloc-window:\s*\S", lines[k]) for k in range(max(0, n - 4), n)): continue
+        hits += 1
+        print(f"{f}:{n}: {ALLOC_READ} in a test outside Alloc.Least -> measure through Alloc.Least / Alloc.LeastOfParts (tests/Shared/Alloc.cs), "
+              "or say why one window is right with `// alloc-window: <why>`")
+
 def all_files():
     out = {}
     for f in [dec(x) for x in git("ls-files", "-z", "-co", "--exclude-standard", "--", "*.cs").split(b"\0") if x]:
@@ -275,7 +310,7 @@ def main():
         return 0
     base = pos[0] if pos else "origin/main"
     for f, ns in sorted(added(base, head, tree).items()):
-        lint(f, ns, content(f, head, tree))
+        (lint_alloc if wanted_test(f) else lint)(f, ns, content(f, head, tree))
     print(f"perf-lint: {hits} hit(s)" if hits else "perf-lint: clean")
     return 1 if hits else 0
 

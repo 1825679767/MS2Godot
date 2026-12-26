@@ -277,8 +277,7 @@ switch (pos[0])
         var langs = new Ms2.Formats.World.GameStrings(packs, "en").Languages;
         var table = Ms2.Quest.QuestTable.Load(packs, langs, "KR", _ => true);
         var meta = Ms2.Quest.FieldMeta.Load(packs);
-        var fd = System.Xml.Linq.XDocument.Load(new MemoryStream(packs.Read("Xml", "table/fielddata.xml")));
-        var codes = Ms2.Quest.QuestTable.FieldCodes(packs, fd);
+        var codes = Ms2.Quest.QuestTable.FieldCodes(packs);
         Ms2.Quest.IQuestState qstate = pos.Count > 5
             ? new Ms2.Quest.QuestShotState(table, int.Parse(pos[5].Split(':')[0]), pos[5].Split(':')[1].Split(',').Select(int.Parse))
             : new Ms2.Quest.QuestShotState(table, 30);

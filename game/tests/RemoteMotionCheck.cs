@@ -14,7 +14,8 @@ namespace Ms2Godot.Tests;
 /// movement and per connection. A real <see cref="Player"/> is driven through each kind, the records it sends go through a
 /// simulated ordered connection (delay, jitter, a lost segment holds everything behind it) and a real
 /// <see cref="RemotePc"/> plays them. Per kind the error is taken at the delay that fits best (so the connection's own
-/// delay does not count as an error), with the fit's delay less the connection's: what the display adds.
+/// delay does not count as an error), with the fit's delay less the connection's: what the display adds. A key pressed for
+/// one frame and a key let go just past an edge must not draw the other player back by more than 10 units with the playout.
 /// MS2_MOTION_ONLY=&lt;kind,kind&gt; and MS2_MOTION_NET=&lt;name,name&gt; pick a part;
 /// MS2_MOTION_SEED=&lt;n&gt; picks another draw of the jitter and the lost segments.
 /// </summary>
@@ -256,10 +257,13 @@ public partial class RemoteMotionCheck : Node3D
     [
         new("walk", Land, 6, (c, t) => c.pc.Input2 = Dirs[(int)(t / 0.8) % 4]),
         new("taps", Land, 6, (c, t) => c.pc.Input2 = c.Every(t, 0.45, 0.2) ? Dirs[(int)(t / 0.45) % 4] : Vector2.Zero),
+        new("tap-frame", Land, 6, (c, t) => c.pc.Input2 = c.Every(t, 0.45, Dt * 0.9) ? Dirs[(int)(t / 0.45) % 4] : Vector2.Zero),
         new("jump-stand", Land, 6, (c, t) => { c.pc.Input2 = Vector2.Zero; c.pc.JumpHeld = c.Every(t, 1.3, 0.1); }),
         new("jump-walk", Land, 6, (c, t) => { c.pc.Input2 = Dirs[(int)(t / 1.7) % 4]; c.pc.JumpHeld = c.Every(t, 1.0, 0.1); }),
         new("jump-turn", Land, 6, (c, t) => { c.pc.JumpHeld = c.Every(t, 1.2, 0.1); c.pc.Input2 = Dirs[(int)((t + 0.9) / 0.6) % 4]; }),
         new("fall", Ledge + new Vector3(300, 455, 0), 3, (c, t) => c.pc.Input2 = new Vector2(1, 0)),
+        // the keys let go in the first frame off the edge: the body drifts on while it falls
+        new("edge", Ledge + new Vector3(150, 455, 0), 3, (c, t) => c.pc.Input2 = c.pc.Grounded && c.pc.GlobalPosition.Y > 300 ? new Vector2(1, 0) : Vector2.Zero),
         new("swim", Water + new Vector3(0, 60, 0), 6, (c, t) => c.pc.Input2 = t % 1.6 < 1.3 ? Dirs[(int)(t / 0.8) % 4] : Vector2.Zero),
         new("ladder", LadderAt + new Vector3(10, 0, 10), 6, (c, t) => c.pc.Input2 = t < 0.1 ? new Vector2(0, 1) : t < 1 ? Vector2.Zero : t < 2.2 ? new Vector2(0, 1) : t < 2.6 ? Vector2.Zero : t < 3.4 ? new Vector2(0, -1) : t < 4 ? Vector2.Zero : new Vector2(0, 1),
             c => c.pc.Climbs = c.climbs, c => c.pc.Climbs = c.noClimbs),
@@ -348,6 +352,7 @@ public partial class RemoteMotionCheck : Node3D
         }
         var errs = new List<float>(count);
         float high = 0; int snaps = 0; float worstStep = 0; double jerk = 0;
+        Vector3 way = Vector3.Zero; float back = 0, worstBack = 0;   // the longest way drawn against the one the player goes
         for (int i = 0; i < count; i++)
         {
             var a = seen[from + i]; var b = own[from + i - best];
@@ -357,12 +362,19 @@ public partial class RemoteMotionCheck : Node3D
             jerk += extra;
             worstStep = Math.Max(worstStep, extra);
             if (extra > 20f) snaps++;
+            var went = (b - own[from + i - best - 1]) with { Y = 0 };
+            if (went.LengthSquared() > 0.01f) way = went.Normalized();
+            float along = (a - seen[from + i - 1]).Dot(way);
+            back = along < 0 ? back - along : 0;
+            worstBack = Math.Max(worstBack, back);
         }
+        if (remote.States.Playout != null && k.Name is ("edge" or "tap-frame") && worstBack > 10f)
+            fails.Add($"{n.Name} {k.Name}: the other player is drawn {worstBack:0.0} units back");
         errs.Sort();
         if (System.Environment.GetEnvironmentVariable("MS2_MOTION_TRACE") == k.Name)
             for (int i = 1; i < count; i++)
                 GD.Print($"trace\t{i}\t{own[from + i].X:0.0}\t{own[from + i].Y:0.0}\t{own[from + i].Z:0.0}\t{seen[from + i].X:0.0}\t{seen[from + i].Y:0.0}\t{seen[from + i].Z:0.0}\t{(own[from + i] - own[from + i - 1]).Length() / Dt:0}\t{states[from + i].Own:x}/{states[from + i].Seen:x}\t{states[from + i].Buffer * 1000:0}\t{got[from + i]}");
-        GD.Print($"motion\t{n.Name}\t{k.Name}\tlag {best * Dt * 1000:0} ms (net {n.Rtt * 1000 + n.Jitter * 1000:0}, buffer {(remote.States.Playout?.Delay ?? 0) * 1000:0})\tmean {errs.Average():0.0}\tp95 {errs[(int)(count * 0.95)]:0.0}\tmax {errs[^1]:0.0}\theight {high:0.0}\tsnaps {snaps} worst {worstStep:0}\trec/s {records / k.Seconds:0.0} (early {copies / k.Seconds:0.0})\tstate {pc.ClientStateId:x}/{remote.States.Cur:x}");
+        GD.Print($"motion\t{n.Name}\t{k.Name}\tlag {best * Dt * 1000:0} ms (net {n.Rtt * 1000 + n.Jitter * 1000:0}, buffer {(remote.States.Playout?.Delay ?? 0) * 1000:0})\tmean {errs.Average():0.0}\tp95 {errs[(int)(count * 0.95)]:0.0}\tmax {errs[^1]:0.0}\theight {high:0.0}\tsnaps {snaps} worst {worstStep:0}\tback {worstBack:0.0}\trec/s {records / k.Seconds:0.0} (early {copies / k.Seconds:0.0})\tstate {pc.ClientStateId:x}/{remote.States.Cur:x}");
     }
 
     void Run(Net n, bool playout)

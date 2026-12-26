@@ -39,6 +39,22 @@ public partial class GameMenuTests
         Assert.That(t.UnknownNames, Is.Empty);
     }
 
+    /// <summary>The Korean table shows the mentoring entry only while a mentoring event runs; the global RegisterDefs
+    /// (@0x1406ea5c0 in its exe) sets no such condition.</summary>
+    [Test]
+    public void TheMentoringEntryNeedsItsEventInKoreaOnly()
+    {
+        var xml = XDocument.Parse("<ms2><menuSet type='game'><menu id='CommunityGroup'><child id='Mentoring'/></menu></menuSet></ms2>");
+        string EnabledBy(bool global)
+        {
+            var d = new GameMenuTable(xml, _ => false, _ => true, global: global).Find(GameMenuTable.MentoringId);
+            Assert.That(d, Is.Not.Null);
+            return d.EnabledBy;
+        }
+        Assert.That(EnabledBy(false), Is.EqualTo("UIMentoringDialog::IsAvailable"));
+        Assert.That(EnabledBy(true), Is.Null);
+    }
+
     [Test]
     public void FieldRewardsNeedsItsMovie()
     {

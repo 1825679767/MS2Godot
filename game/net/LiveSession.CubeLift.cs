@@ -93,14 +93,18 @@ public partial class LiveSession
     }
 
     /// <summary>The own construction guide's move input (StateFloat::vfunc_8, statefloat.cpp:89-97: vfunc_22 of the guide's own
-    /// Unk_PCMove::FUN_141683900, unit_141682f80.cpp:426-436): the move keys while a guide is out, as m_pos98 (x +1 left,
-    /// y +1 forward) and as the camera-turned world direction (CalcMoveDirectionNoYaw). The guide's own move gate
-    /// (FUN_141683ef0, :495-519) shuts it while the own pc is dead or the keys are held back (MoveInput.Blocked); the own
-    /// pc's gate is shut in cube mode 1 instead (<see cref="Player"/> Step), so the keys move the guide only.</summary>
-    (System.Numerics.Vector3 Input, System.Numerics.Vector3 World) OwnGuideMove()
+    /// Unk_PCMove::FUN_141683900, unit_141682f80.cpp:426-436): the move keys while a guide is out, a released diagonal held for
+    /// 50 ms (<see cref="Ms2.Ui.CubeCraftState.GuideKeys"/>), as m_pos98 (x +1 left, y +1 forward) and as the camera-turned world
+    /// direction (CalcMoveDirectionNoYaw). The guide's own move gate (FUN_141683ef0, :495-519) shuts it while the own pc is dead
+    /// or the keys are held back (MoveInput.Blocked); the own pc's gate is shut in cube mode 1 instead (<see cref="Player"/>
+    /// Step), so the keys move the guide only.</summary>
+    (System.Numerics.Vector3 Input, System.Numerics.Vector3 World) OwnGuideMove(float seconds)
     {
-        if (CubeCraft.Guide == null || player == null || !IsInstanceValid(player) || Me.Dead) return default;
-        var k = Movement.MoveInput.ReadGuide().Move;
+        if (CubeCraft.Guide == null || player == null || !IsInstanceValid(player)) return default;
+        bool open = !Me.Dead && Movement.MoveInput.GuideReads;
+        var keys = open ? Movement.MoveInput.ReadGuide().Move : Vector2.Zero;
+        var held = CubeCraft.GuideKeys(new(keys.X, keys.Y), open, seconds, Settings.CrispDiagonalRelease);
+        var k = new Vector2(held.X, held.Y);
         if (k == Vector2.Zero) return default;
         return (new System.Numerics.Vector3(-k.X, k.Y, 0f), player.SteerDirection(k));
     }
@@ -353,7 +357,7 @@ public partial class LiveSession
                 && map.TryCubeItemAtKey(CubeCell.Key(c.Cell), out var item) && item != null)
                 text = Ms2.Quest.ClientFormat.Format(text, Ms2.Ui.GameTables.Shared(Ms2.Formats.Pack.PackSet.Shared(Settings.DataDir), GameOptions.StringLanguage).ItemName(item.ItemId));
             GD.Print($"live: cube remove asks first (box 0x{confirm.Text:x})");
-            MessageBoxQueue.ShowMessageBox(text ?? "", 1, removeConfirm ??= new RemoveConfirmListener(this), "remove");
+            MessageBoxQueue.ShowMessageBox(text ?? "", 1, removeConfirm ??= new Ms2.Ui.CubeRemoveQuestion(() => CubeRemove()), Ms2.Ui.CubeRemoveQuestion.Tag);
             return stop;
         }
         if (dollReturn != 0) ReturnFittingDollItems(dollReturn);
@@ -395,18 +399,7 @@ public partial class LiveSession
         GD.Print($"live: fitting doll item return for 0x{uid:x}: {sent} packets");
     }
 
-    RemoveConfirmListener removeConfirm;
-
-    sealed class RemoveConfirmListener : IMessageBoxListener
-    {
-        readonly LiveSession s;
-        public RemoveConfirmListener(LiveSession s) => this.s = s;
-        public bool OnMessageBox(MessageBoxController sender, int button, string tag)
-        {
-            if (tag == "remove" && button == 0) s.CubeRemove();
-            return true;
-        }
-    }
+    Ms2.Ui.CubeRemoveQuestion removeConfirm;
 
     /// <summary>FUN_140ef44f0 (uiugccubepalettedialog.cpp:2522-2531) to <see cref="CubeCraftState.HomeAction"/>: HomeAction 0xd
     /// for a configurable cube; nothing is shown otherwise.</summary>

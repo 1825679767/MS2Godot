@@ -3,7 +3,7 @@
 Recast from [DotRecast](https://github.com/ikpil/DotRecast) 2024.2.3 (tag `2024.2.3`), under its license in
 `LICENSE.txt`: the navmesh build step of the field navigation (`src/Ms2.Navigation`). It is built from source here so
 that the build can keep its spans in arrays; DotRecast.Core and DotRecast.Detour stay the released packages. The
-assembly keeps the release's name and version, so the navmesh caches stay valid while the output is the same.
+assembly keeps the release's name and version.
 
 Changes from the release, which leave the built navmesh byte-equal (the navigation tests compare a saved navmesh with
 the release's for a set of fields):
@@ -26,5 +26,3 @@ the release's for a set of fields):
 Files with a change say so in a comment ("Altered from the release"). The heightfield layers (`RcLayers`) are not
 used by the field navigation and are left as released, except that two source comments in Korean (`RcLayers`, `RcMeshs`)
 are translated to English.
-
-A change that alters the built navmesh must raise `NavConfig.Version`, so the caches already built are built again.

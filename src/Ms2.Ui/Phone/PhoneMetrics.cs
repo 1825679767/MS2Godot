@@ -60,6 +60,9 @@ public sealed class PhoneMetrics
         return Math.Max(0.1, Math.Min(high, wide));
     }
 
+    /// <summary>Whether a window is laid out alike with both.</summary>
+    public bool Same(PhoneMetrics o) => Screen.Layout == o.Screen.Layout && Screen.Dpi == o.Screen.Dpi && K == o.K && TextScale == o.TextScale;
+
     /// <summary>A size of the reference on this screen, at least one pixel.</summary>
     public int S(double reference) => Math.Max(1, (int)Math.Floor(reference * K + 0.5));
 

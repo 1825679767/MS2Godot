@@ -36,6 +36,17 @@ public class TimeSyncLatencyTests {
         Assert.That(l.Average, Is.EqualTo(0));
     }
 
+    [Test]
+    public void TheLastAnsweredRequestIsKnownAlsoAfterAReset() {
+        var l = new TimeSyncLatency();
+        Assert.That(l.Answered, Is.Zero);
+        l.Sent(3, 500); l.Sent(4, 510);
+        l.Received(4, 520); Assert.That(l.Answered, Is.EqualTo(4));
+        l.Received(3, 530); Assert.That(l.Answered, Is.EqualTo(4), "an older one after it");
+        l.Reset(); Assert.That(l.Answered, Is.EqualTo(4));
+        l.Received(5, 540); Assert.That(l.Answered, Is.EqualTo(5), "asked before the reset");
+    }
+
     static ByteReader Sync(byte cmd, int sequence, int tick = 0) {
         var w = new ByteWriter();
         w.WriteByte(cmd); w.WriteInt(tick); w.WriteLong(0); w.WriteInt(0); w.WriteByte(0);

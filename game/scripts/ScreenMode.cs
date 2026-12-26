@@ -114,7 +114,7 @@ public static class ScreenMode
         Ui.UiScale.SetHudMaxAspect(Settings.HudMaxAspect);
         GD.Print($"display: {Modes.Modes.Count} modes ({Modes.Modes.Count(ScreenModes.Usable)} usable), desktop {desk.Width}x{desk.Height}, start {(req.Borderless ? (req.Maximize ? "full window" : "full screen") : "window")} {req.Width}x{req.Height}");
         Apply(req);
-        if (save) GameOptions.Save();
+        if (save) GameOptions.Save(quiet: true);
         else StartupDisplay.Write(g);   // a file saved by an older build has no startup window yet
     }
 

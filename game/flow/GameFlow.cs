@@ -171,7 +171,9 @@ public partial class GameFlow : Node
         newsAt = WhatsNew.OpensAt(firstScene, DisplayServer.GetName() == "headless", scripted, start.Mode);
         GetTree().SceneChanged += ShowNews;
         Go(start.Mode == LaunchMode.Launcher ? State.Launcher : State.Login);
+#if MS2_LIVEDRIVE
         if (Net.LiveSession.Enabled) _ = Net.LiveSession.AutoDrive(this);
+#endif
         if (shotDir != null) { DirAccess.MakeDirRecursiveAbsolute(shotDir); _ = boxScript ? BoxScript() : Script(); }
     }
 
@@ -218,14 +220,20 @@ public partial class GameFlow : Node
     void LoginConnectionLost(int code)
     {
         if (losingLogin || Current is not (State.Login or State.Lobby or State.Create)) return;
+        string text = Ms2.Ui.FrontEndConnection.DisconnectedWithHint(code, Ms2.Ui.Hud.MessageBoxData.Common);
+        GD.Print($"flow: the login connection was lost (socket error {code}): to the login scene, box '{text}'");
+        LoginSceneWithBox(Ms2.Ui.DisconnectNotice.BuildDisconnectBox(text, null, QuitNow));
+    }
+
+    /// <summary>The front end's session ends: its caches reset, the login scene, then the one box that says why.</summary>
+    void LoginSceneWithBox(Ms2.Ui.Hud.MessageBoxData box)
+    {
         losingLogin = true;   // the reset closes the shown boxes, and a failed start's box answers its close (StartAgain)
         try { Net.LiveSession.Instance?.ResetSessionCaches(); }
         finally { losingLogin = false; }
-        string text = Ms2.Ui.FrontEndConnection.DisconnectedWithHint(code, Ms2.Ui.Hud.MessageBoxData.Common);
-        GD.Print($"flow: the login connection was lost (socket error {code}): to the login scene, box '{text}'");
         if (Current != State.Login) Go(State.Login);
         Ui.MessageBoxLayer.Ensure(this);
-        Ms2.Ui.Hud.MessageBoxQueue.Show(Ms2.Ui.DisconnectNotice.BuildDisconnectBox(text, null, QuitNow));
+        Ms2.Ui.Hud.MessageBoxQueue.Show(box);
     }
 
     /// <summary>GFxSceneService::GetSceneId of the scene a state shows.</summary>
@@ -939,6 +947,9 @@ public partial class GameFlow : Node
     /// game server five times and ends the process (CSceneStateMulti::OnUpdate, scenestatemulti.cpp:393-424). Here the list is
     /// still up, so the reason's box shows and then <see cref="StartAgain"/> decides: the list pops up when the login
     /// connection still answers, else the connection-lost box on the login scene.</para>
+    /// <para>A server that ends the entry with a notice is answered as CSceneStateMulti::OnNotice does (@0x14174f4c0,
+    /// scenestatemulti.cpp:689): the login scene, and the notice's text in the box. A kind 4 notice does not end the session there: its
+    /// box is answered like a refused key's.</para>
     /// </summary>
     async void EnterLive(Net.LiveSession live, CharacterEntry chosen)
     {
@@ -970,6 +981,12 @@ public partial class GameFlow : Node
             case Net.LiveSession.EnterEnd.MoveRefused:
                 Ui.MessageBoxLayer.Ensure(this);
                 Ms2.Ui.Hud.MessageBoxQueue.ShowWithCallback(Ms2.Ui.FieldMoveError.TextWithHint(r.Code, Ms2.Ui.Hud.MessageBoxData.CommonByKey), 0, (_, _) => { StartAgain(live); return true; });
+                return;
+            case Net.LiveSession.EnterEnd.Notice:
+                if (Current is not (State.Lobby or State.Create)) return;
+                if (r.Code == 5 || r.Box.Extra.Length > 0) { LoginSceneWithBox(r.Box); return; }
+                Ui.MessageBoxLayer.Ensure(this);
+                Ms2.Ui.Hud.MessageBoxQueue.ShowWithCallback(r.Box.Msg, 0, (_, _) => { StartAgain(live); return true; });
                 return;
             default:
                 StartAgain(live, r.Code);
@@ -1174,9 +1191,9 @@ public partial class GameFlow : Node
             }
             GameOptions.ApplyPendingLanguage();
         }
-        // ours: no setup step built the tables (its build failed): built now, off this thread, before the game scene reads them
+        // ours: the start's read of the tables, or the language's, still runs: the game scene waits for it
         if (loadingFrames == 3 && Settings.DataDir is { } data && PackSet.ResolveFile(data, "Xml.m2d") != null
-            && DataCache.TablesOnce(PackSet.Shared(data)) is { IsCompleted: false }) return;
+            && DataCache.ReadTables(PackSet.Shared(data), GameOptions.StringLanguage) is { IsCompleted: false }) return;
         loadingFrames++;
         if (loadingFrames == 4) GetTree().ChangeSceneToFile(GameScene);
         else if (loadingFrames > 4 && GetTree().CurrentScene?.SceneFilePath == GameScene)

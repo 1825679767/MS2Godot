@@ -96,14 +96,29 @@ public class HomeReturnTests
     [Test]
     public void LeaveHomeAsksByTheHomeMode()
     {
-        Assert.That(LeaveHome(false, 0, false, 0), Is.Null);
-        Assert.That(LeaveHome(true, 2, true, 7), Is.EqualTo(new Leave(0x877, null, 0, 3, false, false)));
-        Assert.That(LeaveHome(true, 1, false, 7), Is.EqualTo(new Leave(0, null, 0, 3, true, false)), "no changes: mode 3 at once");
-        Assert.That(LeaveHome(true, 3, false, 0), Is.EqualTo(new Leave(0, null, 0, 3, true, false)));
-        Assert.That(LeaveHome(true, 1, true, 0), Is.EqualTo(new Leave(0, "s_home_info_exit_messagebox_save", 0, 3, false, true)));
-        Assert.That(LeaveHome(true, 3, true, 0), Is.EqualTo(new Leave(0, "s_home_info_exit_blueprint_messagebox_save", 0, 3, false, true)));
-        Assert.That(LeaveHome(true, 0, true, 2000062), Is.EqualTo(new Leave(0x876, null, 2000062, 3, false, false)), "a return map: its name");
-        Assert.That(LeaveHome(true, 0, false, 0), Is.EqualTo(new Leave(0x877, null, 0, 1, false, false)), "else RequestMoveField 1");
+        Assert.That(LeaveHome(false, false, 0, false, 0), Is.Null);
+        Assert.That(LeaveHome(false, true, 2, true, 7), Is.EqualTo(new Leave(0x877, null, 0, 3, false, false)));
+        Assert.That(LeaveHome(false, true, 1, false, 7), Is.EqualTo(new Leave(0, null, 0, 3, true, false)), "no changes: mode 3 at once");
+        Assert.That(LeaveHome(false, true, 3, false, 0), Is.EqualTo(new Leave(0, null, 0, 3, true, false)));
+        Assert.That(LeaveHome(false, true, 1, true, 0), Is.EqualTo(new Leave(0, "s_home_info_exit_messagebox_save", 0, 3, false, true)));
+        Assert.That(LeaveHome(false, true, 3, true, 0), Is.EqualTo(new Leave(0, "s_home_info_exit_blueprint_messagebox_save", 0, 3, false, true)));
+        Assert.That(LeaveHome(false, true, 0, true, 2000062), Is.EqualTo(new Leave(0x876, null, 2000062, 3, false, false)), "a return map: its name");
+        Assert.That(LeaveHome(false, true, 0, false, 0), Is.EqualTo(new Leave(0x877, null, 0, 1, false, false)), "else RequestMoveField 1");
+    }
+
+    [Test]
+    public void LeaveHomeOnGlobalDataNamesThePlaceAndNeverSendsModeOne()
+    {
+        // 0x140e66b40: both questions carry the return map's name and send mode 3, also without a return map
+        foreach (int map in new[] { 0, 2000062 })
+        {
+            Assert.That(LeaveHome(true, true, 0, true, map), Is.EqualTo(new Leave(0x876, null, map, 3, false, false)), $"no mode, map {map}");
+            Assert.That(LeaveHome(true, true, 2, false, map), Is.EqualTo(new Leave(0x877, null, map, 3, false, false)), $"mode 2, map {map}");
+            foreach (int mode in new[] { 1, 3 })
+            foreach (bool changed in new[] { false, true })
+                Assert.That(LeaveHome(true, true, mode, changed, map), Is.EqualTo(LeaveHome(false, true, mode, changed, map)), $"mode {mode}: the same on both");
+        }
+        Assert.That(LeaveHome(true, false, 0, false, 5), Is.Null, "no player");
     }
 
     [Test]
@@ -113,7 +128,7 @@ public class HomeReturnTests
         foreach (int mode in new[] { 0, 1, 2, 3 })
         foreach (bool changed in new[] { false, true })
         foreach (int map in new[] { 0, 2000062 })
-            Assert.That(LeaveFromHomeInfo(false, player, mode, changed, map), Is.EqualTo(LeaveHome(player, mode, changed, map)));
+            Assert.That(LeaveFromHomeInfo(false, player, mode, changed, map), Is.EqualTo(LeaveHome(false, player, mode, changed, map)));
     }
 
     [Test]

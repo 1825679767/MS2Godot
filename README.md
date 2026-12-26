@@ -61,6 +61,9 @@ MS2Godot reads a client you own. It does not ship game data.
 |---|---|
 | KMS2 (Korean) | the [riyukuro/Maple2](https://github.com/riyukuro/Maple2) `kms2525` fork |
 | GMS2 (global) | upstream Maple2 |
+| CMS2 (Chinese) | the same servers as KMS2: the texts are Chinese, the server speaks the Korean protocol |
+
+No server with the Chinese version's own protocol is supported. More: [Chinese client files](https://github.com/riyukuro/MS2Godot/wiki/Chinese-Client-Files).
 
 The client picks the protocol from the version in the server's hello: 2525 is KMS2, 12 is GMS2. Any other version is
 refused. The client data and the server must match. Other Maple2-based servers that speak one of these protocols work
@@ -73,7 +76,7 @@ exactly the original client's packets. See [docs/server-extensions.md](docs/serv
 ## Download
 
 Test builds for Linux and Windows are on [Releases](https://github.com/riyukuro/MS2Godot/releases) as pre-releases
-named `client-<commit>`; the newest 5 are kept. They need your own KMS2 or GMS2 game install. The builds run on the
+named `client-<commit>`; the newest 5 are kept. They need your own KMS2, GMS2 or CMS2 game install. The builds run on the
 patched engine and on the Satori garbage collector ([docs/satori-gc.md](docs/satori-gc.md)). See
 [docs/client-builds.md](docs/client-builds.md).
 
@@ -162,7 +165,8 @@ are rebound on the key binding pages, which also take the mouse's middle and sid
 Ctrl, Shift or Alt with the wheel. The key table is saved on the server.
 
 The game pad is off by default, as in the original client; turn it on on the game pad page of the options. It has a
-radial menu and button prompts for several pad styles. Through Steam Input any controller Steam knows works:
+radial menu and button prompts for several pad styles, and the D-pad moves a mark through the windows
+([docs/gamepad.md](docs/gamepad.md)). Through Steam Input any controller Steam knows works:
 [Steam Input](https://github.com/riyukuro/MS2Godot/wiki/Steam-Input). See also [Movement](https://github.com/riyukuro/MS2Godot/wiki/Movement).
 
 On a touch device a stick and skill buttons show on the screen; they can be tried at a desktop too:
@@ -174,7 +178,7 @@ On a touch device a stick and skill buttons show on the screen; they can be trie
 dotnet test MS2Godot.sln -c Release
 ```
 
-Tests that need game data skip without it. Point `MS2_DATA` at a `Data` folder (and `MS2_GMS2_DATA` at a GMS2 one) to run
+Tests that need game data skip without it. Point `MS2_DATA` at a `Data` folder (and `MS2_GMS2_DATA` at a GMS2 one, `MS2_CMS2_DATA` at a CMS2 one) to run
 them. CI (`.github/workflows/ci.yml`) builds on .NET 8 and 10 and runs the suites. More: [Testing](https://github.com/riyukuro/MS2Godot/wiki/Testing).
 
 ## Repo layout
@@ -188,7 +192,7 @@ them. CI (`.github/workflows/ci.yml`) builds on .NET 8 and 10 and runs the suite
 | `src/Ms2.Quest` | quest conditions, quest marks and field missions |
 | `src/Ms2.Audio` | sound banks, music and sound decoding |
 | `src/Ms2.Video` | USM movie and MPEG-1 decoding |
-| `src/Ms2.Navigation`, `src/DotRecast.Recast` | the field navigation mesh |
+| `src/Ms2.Navigation`, `src/DotRecast.Recast` | the field navigation mesh of the debug view (F9) |
 | `src/Ms2.Devtools` | the in-game debug endpoint |
 | `game/` | the Godot project: flow, field, player, UI drawing |
 | `engine/` | the patched engine build, the denoiser plugin, the web page host, the Satori GC pins |

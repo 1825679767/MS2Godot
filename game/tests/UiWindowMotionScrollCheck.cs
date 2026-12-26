@@ -353,10 +353,11 @@ public partial class UiWindowMotionScrollDriver : Node
 
             // ---- 5. Options visual check: Game -> Interface has the banner option, Game -> Windows (our entry) the window ones ----
             Settings.WindowAnimation = WindowAnimationMode.Classic;
+            Settings.OriginalInventory = true;      // the steps read the original window's own objects
             Invoke(hud, "OpenGameOption", 0);
             await Frames(16);
             var optDialog = GetField(hud, "optionDialog") as GameOptionDialog;
-            var optMovie = (MovieDialog)GetField(hud, "optionMovie");
+            var optMovie = (MovieDialog)hud.GetType().GetProperty("optionMovie", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(hud);
             if (optMovie == null || !optMovie.Loaded || optDialog == null) Fail("Options: GameOptionDialog failed to open");
             else
             {

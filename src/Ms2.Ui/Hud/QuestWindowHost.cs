@@ -10,7 +10,7 @@ namespace Ms2.Ui.Hud;
 /// reaches <see cref="QuestDialogController"/> as the movie's callbacks do. Beside the window's clip its player holds the search's text
 /// field, which keeps the runtime's editing, clipboard and input method.
 /// </summary>
-public sealed class QuestWindowHost : NativeWindowHost
+public sealed partial class QuestWindowHost : NativeWindowHost
 {
     public const double StageWidth = 1600, StageHeight = 1200;
     const string LinkScheme = "event:";
@@ -33,7 +33,7 @@ public sealed class QuestWindowHost : NativeWindowHost
         Window.LinkAsked = address => Follow(controller, address);
         Window.SlotMembers = controller.SlotMembers;
         Window.Hovered = OnHover;
-        Window.Translate = Localize;
+        Window.Translate = TextOf;
         Window.ScrollSpeed = () => Host?.Model.EffectiveUiScrollSpeed ?? UiScrollOptions.DefaultStep;
         Window.WindowDrag = StartWindowDrag;
         Window.WindowDrop = StopWindowDrag;

@@ -28,7 +28,8 @@ public sealed class EventLoopPcm
     /// <summary>The PCM size over which <see cref="Open"/> streams a loop (12 s of 44.1 kHz stereo).</summary>
     public const int StreamOverBytes = 2 << 20;
 
-    /// <summary>The stream's 16-bit little-endian bytes; empty once released.</summary>
+    /// <summary>The stream's 16-bit little-endian bytes, with the frame after the loop's end (<see cref="LoopTail"/>); empty
+    /// once released.</summary>
     public ReadOnlySpan<byte> Bytes => buffer == null ? default : buffer.AsSpan(0, Length);
 
     /// <summary>The looping sound of <paramref name="mpeg"/> with a fade-in of <paramref name="fadeInMs"/>: the bytes and
@@ -42,7 +43,7 @@ public sealed class EventLoopPcm
         if (run != null)
         {
             (r.Rate, r.Channels) = (run.Rate, run.Channels);
-            r.buffer = Buffers.Rent(checked((run.SampleCount + EventFadeIn.Frames(fadeInMs, run.Rate) * run.Channels) * 2));
+            r.buffer = Buffers.Rent(checked((run.SampleCount + (EventFadeIn.Frames(fadeInMs, run.Rate) + 1) * run.Channels) * 2));
             try
             {
                 run.DecodeInto(r.buffer);
@@ -61,7 +62,7 @@ public sealed class EventLoopPcm
             var pcm = MpegDecoder.Decode(mpeg);
             (r.Rate, r.Channels) = (pcm.Rate, pcm.Channels);
             frames = pcm.Frames;
-            r.buffer = Buffers.Rent(checked((frames + EventFadeIn.Frames(fadeInMs, pcm.Rate)) * pcm.Channels * 2));
+            r.buffer = Buffers.Rent(checked((frames + EventFadeIn.Frames(fadeInMs, pcm.Rate) + 1) * pcm.Channels * 2));
             MemoryMarshal.AsBytes(pcm.Samples.AsSpan(0, frames * pcm.Channels)).CopyTo(r.buffer);
         }
         r.Stereo = Player3DOutput.Channels(MemoryMarshal.Cast<byte, short>(r.buffer.AsSpan(0, frames * r.Channels * 2)), r.Channels);

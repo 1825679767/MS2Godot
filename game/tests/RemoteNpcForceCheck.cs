@@ -59,7 +59,7 @@ public partial class RemoteNpcForceCheck : Node3D
         var u = new FieldAddUser { ObjectId = 900, User = new UserBlock { Name = "r900", CharacterId = 1900, Gender = 1 } };
         u.Stats[0].Health = 100; u.Stats[2].Health = 100;
         layer.Tracker.Events.Enqueue(new UserAddedEvent(0, u, false));
-        _ = Run(packs);
+        _ = Guarded(packs);
     }
 
     async System.Threading.Tasks.Task Frame() => await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
@@ -91,6 +91,13 @@ public partial class RemoteNpcForceCheck : Node3D
         return m == null ? default : (Vector3)m.Invoke(pc, args);
     }
 
+    /// <summary>A throw fails the check: a task nobody waits for keeps it to itself, and the scene never ended.</summary>
+    async System.Threading.Tasks.Task Guarded(PackSet packs)
+    {
+        try { await Run(packs); }
+        catch (System.Exception e) { fails.Add(e.ToString()); Done("threw"); }
+    }
+
     async System.Threading.Tasks.Task Run(PackSet packs)
     {
         var table = new NpcTable(packs);
@@ -112,7 +119,7 @@ public partial class RemoteNpcForceCheck : Node3D
         var row = new SkillLevelRow { Level = 1 };
         row.Motions.Add(new SkillMotion { SequenceName = seq, PushCylinder = push });
         row.Motions.Add(new SkillMotion { SequenceName = seq, PushCylinder = push });
-        ((Dictionary<int, List<SkillLevelRow>>)typeof(SkillTable).GetField("skills", Private).GetValue(skills))[Skill] = new() { row };
+        skills.Put(Skill, row);
         typeof(RemoteLayer).GetField("skillMotions", Private).SetValue(layer, skills);
 
         var at = npcs.Info(obj)?.root.GlobalPosition ?? default;

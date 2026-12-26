@@ -301,9 +301,8 @@ public class TouchCompactTests
             }
         }
         Round(50);
-        long before = GC.GetAllocatedBytesForCurrentThread();
-        Round(200);
-        Assert.That(GC.GetAllocatedBytesForCurrentThread() - before, Is.Zero);
+        long bytes = Alloc.Least(() => Round(200));
+        Assert.That(bytes, Is.Zero);
     }
 
     [Test]

@@ -69,8 +69,9 @@ public class PackReadTests
     public void AMovieEntryReadsToAUsmFile()
     {
         var packs = new PackSet(DataSets.Dir());
-        string entry = packs.List("Resource/Movie/Common").First(n => n.EndsWith(".usm", StringComparison.OrdinalIgnoreCase));
-        var usm = packs.Read("Resource/Movie/Common", entry);
+        string archive = MovieFiles.ArchivesOf(DataSets.Dir())[0];
+        string entry = packs.List(archive).First(n => n.EndsWith(".usm", StringComparison.OrdinalIgnoreCase));
+        var usm = packs.Read(archive, entry);
         Assert.That(System.Text.Encoding.ASCII.GetString(usm, 0, 4), Is.EqualTo("CRID"), entry);
     }
 
@@ -83,7 +84,7 @@ public class PackReadTests
         using var packs = new PackSet(DataSets.Dir());
         var random = new Random(7);
         var tails = new HashSet<int>();
-        foreach (var archive in new[] { "Resource/Movie/Item", "Resource/Movie/Emotion", "Resource/Movie/Common" })
+        foreach (var archive in MovieFiles.ArchivesOf(DataSets.Dir()))
             foreach (var entry in packs.List(archive).Where(n => n.EndsWith(".usm", StringComparison.OrdinalIgnoreCase)).Take(12))
             {
                 using var s = packs.OpenRead(archive, entry);
@@ -169,7 +170,7 @@ public class PackReadTests
     }
 
     /// <summary>The platform-AES route (and <see cref="PackSet.OpenRead"/>'s streamed inflate) against the package reader over
-    /// 5000+ entries of every archive under the data folder.</summary>
+    /// 4000+ entries of every archive under the data folder.</summary>
     [Test]
     [GameData]
     public void PlatformAesMatchesThePackageReaderOverEveryArchive()
@@ -182,7 +183,8 @@ public class PackReadTests
         int total = 0, skipped = 0;
         // archives whose index the client does not open (empty XmlDebug on KMS2_DEV) have nothing to read
         var files = Directory.GetFiles(data, "*.m2d", SearchOption.AllDirectories)
-            .Where(f => PackIndex.Opens(Path.ChangeExtension(f, ".m2h"))).ToArray();
+            .Where(f => PackIndex.Opens(Path.ChangeExtension(f, ".m2h")))
+            .Where(f => !PackIndex.IsSplit(Path.ChangeExtension(f, ".m2h"))).ToArray();   // the package opens no archive of several files (SplitArchiveTests)
         Assert.That(files, Is.Not.Empty);
         Array.Sort(files, StringComparer.Ordinal);
         // one task per archive: each has its own reader and its own seeded shuffle, so the sample does not depend on the schedule
@@ -221,7 +223,7 @@ public class PackReadTests
         TestContext.Out.WriteLine($"skipped {skipped}");
         long hits = PackSet.FastAesHits - hits0, misses = PackSet.FastAesMisses - misses0, fallbacks = PackSet.Fallbacks - fallbacks0;
         TestContext.Out.WriteLine($"entries {total}, fast {hits}, AES misses {misses}, package fallbacks {fallbacks}");
-        Assert.That(total, Is.GreaterThanOrEqualTo(5000));
+        Assert.That(total, Is.GreaterThanOrEqualTo(4000));
         Assert.That(hits, Is.GreaterThan(0));
         // every route off the fast path is counted (a null from the AES route for any reason, any read that ends in GetBytes)
         Assert.That(misses, Is.EqualTo(0));

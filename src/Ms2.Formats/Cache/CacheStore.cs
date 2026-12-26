@@ -5,7 +5,7 @@ using System.Text;
 namespace Ms2.Formats.Cache;
 
 /// <summary>
-/// The cache files of one client data folder (one Xml.m2d): one file per piece and configuration, named by a hash of its
+/// The cache files of one client's UI: one file per piece and configuration, named by a hash of its
 /// key. A key is the piece, its configuration (language, locale, features) and the build of the code that makes and reads
 /// it (the module version ids of its assemblies), so a changed parser or table class reads as a missing file. A missing,
 /// stale or damaged file is parsed again; the parse is also the reference the check mode compares the cache with.
@@ -20,27 +20,8 @@ public sealed class CacheStore
 
     public CacheStore(string dir) => Dir = dir;
 
-    /// <summary>The store of a pack set's data folder (set by the game; null, or a null store, parses every table).</summary>
-    public static Func<Pack.PackSet, CacheStore> Of;
-
-    /// <summary>Told each <see cref="Load{T}"/> outcome (the game's perf log).</summary>
+    /// <summary>Told each <see cref="Get{T}"/> outcome (the game's perf log).</summary>
     public static Action<Outcome> Logged;
-
-    /// <summary>The SHA-1 (lower-case hex) of a client file (set by the game, which remembers it per file; null keys nothing by file).</summary>
-    public static Func<string, string> HashOf;
-
-    /// <summary>
-    /// <see cref="Get{T}"/> on the store of <paramref name="packs"/> (<see cref="Of"/>), or <paramref name="parse"/> when it
-    /// has none: for the tables read once per pack set inside the libraries.
-    /// </summary>
-    public static T Load<T>(Pack.PackSet packs, string piece, string config, string build, Func<T> parse, Action<T> wire) where T : class
-    {
-        var store = Of?.Invoke(packs);
-        if (store == null) return parse();
-        var t = store.Get(piece, config, build, parse, wire, out var outcome);
-        Logged?.Invoke(outcome);
-        return t;
-    }
 
     /// <summary>The build part of a key: the module version id of each assembly (deterministic builds: it changes with the code).</summary>
     public static string Build(params Assembly[] code) =>
@@ -257,9 +238,9 @@ public sealed class CacheStore
     static int firstUseBuilds;
 
     /// <summary>
-    /// How many pieces this process has parsed and written on first use (<see cref="Get{T}(string,string,string,Func{T},Action{T},out Outcome)"/>
-    /// without a current file), on any thread. The setup step builds every piece (<see cref="Ensure{T}(string,string,string,Func{T})"/>,
-    /// not counted), so after it this stays 0: a window's open that raises it paid for a table the setup left out.
+    /// How many pieces this process has parsed and written on first use (<see cref="Get{T}"/>
+    /// without a current file), on any thread. The setup step builds every piece (<see cref="Ensure{T}"/>,
+    /// not counted), so after it this stays 0.
     /// </summary>
     public static int FirstUseBuilds => Volatile.Read(ref firstUseBuilds);
 
@@ -273,15 +254,7 @@ public sealed class CacheStore
         lock (firstUse) return firstUse.Where(p => p.Thread == here).Select(p => p.Piece).ToArray();
     }
 
-    /// <summary>
-    /// The piece from its cache file, else from <paramref name="parse"/> (and the file is written for the next session).
-    /// <paramref name="wire"/> sets what a snapshot does not hold (the functions over the table's data) on a read table.
-    /// </summary>
-    public T Get<T>(string piece, string config, string build, Func<T> parse, Action<T> wire, out Outcome outcome) where T : class =>
-        Get(piece, config, build, parse, t => Snapshot.Write(t), b => { var t = Snapshot.Read<T>(b); wire(t); return t; },
-            (a, b) => Snapshot.Diff(a, b), out outcome);
-
-    /// <summary><see cref="Get{T}(string,string,string,Func{T},Action{T},out Outcome)"/> with the piece's own file format:
+    /// <summary>The piece from its cache file, else from <paramref name="parse"/> (and the file is written for the next session):
     /// <paramref name="write"/> makes the body, <paramref name="read"/> reads it back (throwing InvalidDataException on a
     /// body it can't read), <paramref name="diff"/> gives the first difference of two tables or null.</summary>
     public T Get<T>(string piece, string config, string build, Func<T> parse, Func<T, byte[]> write, Func<byte[], T> read,
@@ -331,10 +304,6 @@ public sealed class CacheStore
 
     /// <summary>Builds the piece's file when it is not <see cref="Current"/> (at the setup step, whole: a damaged body is built
     /// again there, never at a first open); true when it was built.</summary>
-    public bool Ensure<T>(string piece, string config, string build, Func<T> parse) where T : class =>
-        Ensure(piece, config, build, parse, t => Snapshot.Write(t));
-
-    /// <summary><see cref="Ensure{T}(string,string,string,Func{T})"/> with the piece's own file format.</summary>
     public bool Ensure<T>(string piece, string config, string build, Func<T> parse, Func<T, byte[]> write, bool onlyConfig = false) where T : class
     {
         var key = Key(piece, config, build);

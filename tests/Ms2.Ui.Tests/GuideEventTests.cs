@@ -71,7 +71,7 @@ public class GuideEventTests
     public void TheStringsLoadWithTheirVoicesAndObjectWords()
     {
         Model();
-        var s = GuideStrings.Parse(packs, "en");
+        var s = GuideStrings.Load(packs, "en");
         Assert.That(s.Text(5), Is.Not.Empty, "a plain text loads");
         Assert.That(s.Text(10591), Does.Contain("\n"), "the \\n of the xml is a line break");
         Assert.That(s.Text(10591), Does.Contain("<font"), "the html tags are kept as loaded");
@@ -88,55 +88,6 @@ public class GuideEventTests
         Assert.That(GuideStrings.Shared(packs, "en"), Is.SameAs(GuideStrings.Shared(packs, "en")));
     }
 
-    [Test]
-    public void TheStringsCacheKeepsATextTheObjectWordsLeftEmpty()
-    {
-        // LoadGuideStrings stores the name after ReplaceObjectWords even when that leaves it empty (an object word of an
-        // id the data does not name): the id is still a row, and the cache gives it back as one
-        var s = new GuideStrings();
-        s.TextMap[7] = "";
-        s.TextMap[8] = "text";
-        s.VoiceMap[8] = "voice";
-        s.VoiceMap[9] = "voice only";
-        var cached = GuideCache.ReadStringsBody(GuideCache.WriteStringsBody(s));
-        Assert.That(cached, Is.Not.Null);
-        Assert.That(GuideCache.FirstStringsDifference(s, cached), Is.Null);
-        Assert.That(cached.Ids, Is.EqualTo(new uint[] { 7, 8 }));
-        Assert.That(cached.Voice(9), Is.EqualTo("voice only"));
-    }
-
-    [Test]
-    [GameData]
-    public void TheStringsCacheGivesTheLoadedTable()
-    {
-        Model();
-        using (var shared = new PackSet(packs.DataDir))
-        {
-            var sw = Stopwatch.StartNew();
-            var body = GuideCache.WriteStringsBody(GuideStrings.Parse(shared, "en"));
-            TestContext.Progress.WriteLine($"guide strings: built in {sw.Elapsed.TotalMilliseconds:F0} ms, {body.Length / 1024} KB");
-
-            sw.Restart();
-            var parsed = GuideStrings.Parse(shared, "en");
-            double parseMs = sw.Elapsed.TotalMilliseconds;
-            sw.Restart();
-            var cached = GuideCache.ReadStringsBody(body);
-            TestContext.Progress.WriteLine($"guide strings: parse {parseMs:F1} ms, cache read {sw.Elapsed.TotalMilliseconds:F1} ms");
-
-            Assert.That(cached, Is.Not.Null);
-            Assert.That(GuideCache.FirstStringsDifference(parsed, cached), Is.Null);
-        }
-
-        // a corrupted body reads as null: cut short, a trailing byte, another version, a bad end mark
-        var bytes = GuideCache.WriteStringsBody(GuideStrings.Parse(packs, "en"));
-        Assert.That(GuideCache.ReadStringsBody(bytes[..^6]), Is.Null);
-        Assert.That(GuideCache.ReadStringsBody(bytes.Concat(new byte[] { 0 }).ToArray()), Is.Null);
-        var v = (byte[])bytes.Clone(); v[4]++;
-        Assert.That(GuideCache.ReadStringsBody(v), Is.Null);
-        var m = (byte[])bytes.Clone(); m[^1] ^= 0xFF;
-        Assert.That(GuideCache.ReadStringsBody(m), Is.Null);
-    }
-
     /// <summary>
     /// GitHub issue #162. vfunc_3 (@0x1419599a0, uiguideeventarrow.cpp:104) unloads the movie at the field leave
     /// (FUN_1422dc080), so a summary or tutorial still up goes with it. Their isShowing (GuideTutorial.isShowing, the
@@ -149,7 +100,7 @@ public class GuideEventTests
     {
         Model();
         uint now = 10_000;
-        var c = new GuideEventController { NowMs = () => now, Strings = GuideStrings.Parse(packs, "en") };
+        var c = new GuideEventController { NowMs = () => now, Strings = GuideStrings.Load(packs, "en") };
         var h = Load(c);
         foreach (var (name, show) in new (string, System.Action)[]
                  {
@@ -162,7 +113,9 @@ public class GuideEventTests
             for (int i = 0; i < 300 && Rt.ToBoolean(h.Invoke(panel, "isShowing")); i++) { h.Player.Tick(); now += 16; c.Process(); }
             Assert.That((Rt.ToBoolean(h.Invoke(panel, "isShowing")), Rt.ToBoolean(h.Get(panel, "visible"))), Is.EqualTo((false, true)),
                 name + ": past its opening the panel is up and reads not showing");
+            Assert.That(c.LineUp, name + ": it is still up");
             c.Hide();
+            Assert.That(c.LineUp, Is.False, name + ": the leave took it");
             for (int i = 0; i < 60; i++) { h.Player.Tick(); now += 16; c.Process(); }
             Assert.That(Rt.ToBoolean(h.Get(panel, "visible")), Is.False, name + ": the leave hides it");
             Assert.That(Contents(h, panel), Is.Empty, name + ": and empties it");
@@ -182,7 +135,7 @@ public class GuideEventTests
         var c = new GuideEventController
         {
             NowMs = () => now,
-            Strings = GuideStrings.Parse(packs, "en"),
+            Strings = GuideStrings.Load(packs, "en"),
             SystemSound = sounds.Add,
         };
         var h = Load(c);
@@ -221,11 +174,11 @@ public class GuideEventTests
         c.ShowSummary(7, 110, 100);
         now += 101;
         c.Process();
-        Assert.That(c.SummaryShowing, Is.False);
+        Assert.That((c.SummaryShowing, c.LineUp), Is.EqualTo((false, false)));
         // HideSummary of another guide id is ignored; of its own it hides
         c.ShowSummary(7, 110, 0);
         c.HideSummary(9);
-        Assert.That(c.SummaryShowing, Is.True);
+        Assert.That((c.SummaryShowing, c.LineUp), Is.EqualTo((true, true)));
         c.HideSummary(0);
         Assert.That(c.SummaryShowing, Is.False);
     }
@@ -236,7 +189,7 @@ public class GuideEventTests
     {
         // ShowTutorial (@0x14195a520): 1030's "[[keyDirection:1]]" is the four direction keys, then its text
         Model();
-        var c = new GuideEventController { Strings = GuideStrings.Parse(packs, "en") };
+        var c = new GuideEventController { Strings = GuideStrings.Load(packs, "en") };
         var h = Load(c);
         var tutorial = Child(h, "guideTutorial");
 
@@ -260,7 +213,9 @@ public class GuideEventTests
 
         c.HideTutorial(9);
         Assert.That(c.TutorialShowing, Is.True, "the tutorial of another guide id is left");
+        Assert.That(c.LineUp);
         c.HideTutorial(4);
+        Assert.That(c.LineUp, Is.False);
         Assert.That(c.TutorialShowing, Is.False, "hideTutorial went to the hide label");
     }
 
@@ -272,7 +227,7 @@ public class GuideEventTests
         // close (the tip's button, onTextTipClose) advances to it; the last close empties the pane's tip
         Model();
         var sounds = new List<string>();
-        var c = new GuideEventController { Strings = GuideStrings.Parse(packs, "en"), SystemSound = sounds.Add };
+        var c = new GuideEventController { Strings = GuideStrings.Load(packs, "en"), SystemSound = sounds.Add };
         var h = Load(c);
 
         Assert.That(c.IsTextTipShowing, Is.False);
@@ -328,7 +283,7 @@ public class GuideEventTests
         uint now = 1000;
         bool page = false;
         var sounds = new List<string>();
-        var c = new GuideEventController { Strings = GuideStrings.Parse(packs, "en"), SystemSound = sounds.Add, NowMs = () => now, TipsWait = () => page };
+        var c = new GuideEventController { Strings = GuideStrings.Load(packs, "en"), SystemSound = sounds.Add, NowMs = () => now, TipsWait = () => page };
         Load(c);
         void After(uint ms) { now += ms; c.Process(); }
 
@@ -378,7 +333,7 @@ public class GuideEventTests
     public void ATextTipSitsAtTheBottomCentreAFifthUp()
     {
         Model();
-        var c = new GuideEventController { Strings = GuideStrings.Parse(packs, "en") };
+        var c = new GuideEventController { Strings = GuideStrings.Load(packs, "en") };
         var h = Load(c);
         c.QueueOrShowTextTip(10591, 10591);
         var tip = h.Get(h.Entity, "guideTextTip") as Ms2.Avm2.Flash.AsDisplayObject;
@@ -403,7 +358,7 @@ public class GuideEventTests
         Model();
         var c = new GuideEventController
         {
-            Strings = GuideStrings.Parse(packs, "en"),
+            Strings = GuideStrings.Load(packs, "en"),
             DialogOfName = n => n switch
             {
                 "MainPlayerInfo" => new FakeDialog(new FakeNode(100, 200)),
@@ -551,7 +506,7 @@ public class GuideEventTests
         // first Esc closes only the tooltips (GFxManager::CloseTooltips) and the second skips the tip
         // (UIGuideEvent::SkipTextTip); the option dialog is not there, so the tooltips take it first.
         Model();
-        var c = new GuideEventController { Strings = GuideStrings.Parse(packs, "en") };
+        var c = new GuideEventController { Strings = GuideStrings.Load(packs, "en") };
         var h = Load(c);
         c.QueueOrShowTextTip(1, 5);
         Assert.That(c.IsTextTipShowing, Is.True);
@@ -581,7 +536,7 @@ public class GuideEventTests
         // and only at zero does the movie remove the arrow. The positions are not ported, so every arrow is hidden
         // (its info's hide flag, GuideArrow.setData).
         Model();
-        var c = new GuideEventController { Strings = GuideStrings.Parse(packs, "en") };
+        var c = new GuideEventController { Strings = GuideStrings.Load(packs, "en") };
         var h = Load(c);
         var arrow = new GuideArrow(50, new System.Numerics.Vector3(100, 200, 0), 2, 1, 5);
 
@@ -635,7 +590,7 @@ public class GuideEventTests
         uint now = 1000;
         var played = new List<string>();
         var stopped = new List<int>();
-        var c = new GuideEventController { Strings = GuideStrings.Parse(packs, "en"), NowMs = () => now };
+        var c = new GuideEventController { Strings = GuideStrings.Load(packs, "en"), NowMs = () => now };
         c.PlayLoopEffect = n => { played.Add(n); return 40 + played.Count; };
         c.StopLoopEffect = stopped.Add;
         var h = Load(c);
@@ -681,7 +636,7 @@ public class GuideEventTests
         bool busy = true;
         var played = new List<string>();
         var stopped = new List<int>();
-        var c = new GuideEventController { Strings = GuideStrings.Parse(packs, "en"), NowMs = () => now, SceneBusy = () => busy };
+        var c = new GuideEventController { Strings = GuideStrings.Load(packs, "en"), NowMs = () => now, SceneBusy = () => busy };
         c.PlayLoopEffect = n => { played.Add(n); return 40 + played.Count; };
         c.StopLoopEffect = stopped.Add;
         Load(c);
@@ -715,7 +670,7 @@ public class GuideEventTests
         uint now = 1000;
         var played = new List<string>();
         var stopped = new List<int>();
-        var c = new GuideEventController { Strings = GuideStrings.Parse(packs, "en"), NowMs = () => now };
+        var c = new GuideEventController { Strings = GuideStrings.Load(packs, "en"), NowMs = () => now };
         c.PlayLoopEffect = n => { played.Add(n); return 40 + played.Count; };
         c.StopLoopEffect = stopped.Add;
         var h = Load(c);
@@ -747,7 +702,7 @@ public class GuideEventTests
     public void TextBalloonsStayOnTheScreenAndOverlappingOnesAllShow()
     {
         Model();
-        var c = new GuideEventController { Strings = GuideStrings.Parse(packs, "en") };
+        var c = new GuideEventController { Strings = GuideStrings.Load(packs, "en") };
         var h = Load(c);
         c.ProjectWorld = o => (o.X, o.Y);
         double sw = h.ClientStageW, sh = h.ClientStageH;
@@ -805,7 +760,7 @@ public class GuideEventTests
     public void AnOverlappingBalloonClosingLeavesTheOthersAlone()
     {
         Model();
-        var c = new GuideEventController { Strings = GuideStrings.Parse(packs, "en") };
+        var c = new GuideEventController { Strings = GuideStrings.Load(packs, "en") };
         var h = Load(c);
         c.ProjectWorld = o => (o.X, o.Y);
         double sw = h.ClientStageW, sh = h.ClientStageH;
@@ -830,7 +785,7 @@ public class GuideEventTests
     public void ABalloonFollowsTheScreenSizeAndDoesNotDrift()
     {
         Model();
-        var c = new GuideEventController { Strings = GuideStrings.Parse(packs, "en") };
+        var c = new GuideEventController { Strings = GuideStrings.Load(packs, "en") };
         var h = Load(c);
         c.ProjectWorld = o => (o.X, o.Y);
         double sw = h.ClientStageW, sh = h.ClientStageH;
@@ -864,7 +819,7 @@ public class GuideEventTests
     public void ABalloonWhoseTargetIsOffTheScreenIsLeftToTheMovieAndHidesNoOther()
     {
         Model();
-        var c = new GuideEventController { Strings = GuideStrings.Parse(packs, "en") };
+        var c = new GuideEventController { Strings = GuideStrings.Load(packs, "en") };
         var h = Load(c);
         c.ProjectWorld = o => (o.X, o.Y);
         c.AddArrow(new GuideArrow(5, new System.Numerics.Vector3(-300, 500, 0), 2, 1, 5));     // a world target behind the screen's left edge
@@ -880,7 +835,7 @@ public class GuideEventTests
     public void ArrangingTheBalloonsAllocatesNothingPerFrame()
     {
         Model();
-        var c = new GuideEventController { Strings = GuideStrings.Parse(packs, "en") };
+        var c = new GuideEventController { Strings = GuideStrings.Load(packs, "en") };
         var h = Load(c);
         c.ProjectWorld = o => (o.X, o.Y);
         double sw = h.ClientStageW, sh = h.ClientStageH;
@@ -923,7 +878,7 @@ public class GuideEventTests
     public void ABalloonWithNoRoomOnItsSideGoesToTheTargetsOtherSide(int direction, double x, double y)
     {
         Model();
-        var c = new GuideEventController { Strings = GuideStrings.Parse(packs, "en") };
+        var c = new GuideEventController { Strings = GuideStrings.Load(packs, "en") };
         var h = Load(c);
         c.ProjectWorld = o => (o.X, o.Y);
         double sw = h.ClientStageW, sh = h.ClientStageH;
@@ -953,7 +908,7 @@ public class GuideEventTests
     public void AFlippedBalloonGoesBackWhenItsOwnSideHasRoomAndDoesNotFlipEveryFrame()
     {
         Model();
-        var c = new GuideEventController { Strings = GuideStrings.Parse(packs, "en") };
+        var c = new GuideEventController { Strings = GuideStrings.Load(packs, "en") };
         var h = Load(c);
         double dy = 0;
         c.ProjectWorld = o => (o.X, o.Y + dy);
@@ -985,7 +940,7 @@ public class GuideEventTests
     public void ABalloonAtACornerKeepsItsArrowOnTheTarget()
     {
         Model();
-        var c = new GuideEventController { Strings = GuideStrings.Parse(packs, "en") };
+        var c = new GuideEventController { Strings = GuideStrings.Load(packs, "en") };
         var h = Load(c);
         c.ProjectWorld = o => (o.X, o.Y);
         c.AddArrow(new GuideArrow(60, new System.Numerics.Vector3(5, 20, 0), 2, 1, 5));         // top left corner
@@ -1007,7 +962,7 @@ public class GuideEventTests
     public void AFrameOfTheArrowsAllocatesNothing()
     {
         Model();
-        var c = new GuideEventController { Strings = GuideStrings.Parse(packs, "en") };
+        var c = new GuideEventController { Strings = GuideStrings.Load(packs, "en") };
         var h = Load(c);
         c.ProjectWorld = o => (o.X, o.Y);
         uint now = 1000;
@@ -1041,7 +996,7 @@ public class GuideEventTests
         var (rt, menuPlayer) = src.Open(menu.Movie, r => r.Budget = 20_000_000);
         menuPlayer.StageW = 1280; menuPlayer.StageH = 720;
         var strs = new Dictionary<string, string>();
-        using (var xr = System.Xml.XmlReader.Create(new MemoryStream(packs.Read("Xml", "string/en/korflash.xml"))))
+        using (var xr = System.Xml.XmlReader.Create(new MemoryStream(packs.Read("Xml", $"string/{Ms2.Formats.World.GameStrings.Folder(packs, "en")}/korflash.xml"))))
             while (xr.Read())
                 if (xr.NodeType == System.Xml.XmlNodeType.Element && xr.Name == "key" && xr.GetAttribute("id") is { } id && xr.GetAttribute("value") is { } v)
                     strs[id] = v.Replace("\\n", "\n");
@@ -1054,7 +1009,7 @@ public class GuideEventTests
         // the menu table's remap of a moved entry — the game menu's own step, as the HUD wires it
         var c = new GuideEventController
         {
-            Strings = GuideStrings.Parse(packs, "en"),
+            Strings = GuideStrings.Load(packs, "en"),
             DialogOfName = n => string.Equals(n, "GameMenuDialog", StringComparison.OrdinalIgnoreCase)
                 ? new GuideControllerDialog(menu) : null,
             GameMenuChildPos = (element, clip) => GameMenuController.MenuChildPos(menu.Table, element, clip),
@@ -1108,6 +1063,25 @@ public class GuideEventTests
         Assert.That(p170.X, Is.EqualTo(rx + mx + moved.X + moved.HalfWidth + menus.WidthCeil / 2 - 80).Within(0.5),
             "the last plain element's half width is part of the place");
         Assert.That(p170.Y, Is.EqualTo(ry + my + moved.Y + 23).Within(0.5));
+
+        // ours: the touch controls draw the group's icon larger and move the list, which keeps its size. The arrow stays at
+        // the same point of the same row.
+        var list = menuHost.GetSlot(groupButton, "_dropdownRef") as Ms2.Avm2.Flash.AsContainer;
+        Assert.That(list, Is.Not.Null, "the open list");
+        var (iconHome, listHome) = (charGroup.Matrix, list.Matrix);
+        var (icon, moves) = (iconHome, listHome);
+        (icon.A, icon.D) = (1.5, 1.5);
+        (moves.Tx, moves.Ty) = (listHome.Tx + 30, listHome.Ty - 40);
+        charGroup.Matrix = icon;
+        var beside = c.ArrowPosition(170).Value;
+        Assert.That(beside.X, Is.EqualTo(p170.X).Within(0.01), "a larger icon: the row is where it was");
+        Assert.That(beside.Y, Is.EqualTo(p170.Y).Within(0.01));
+        list.Matrix = moves;
+        beside = c.ArrowPosition(170).Value;
+        Assert.That(beside.X, Is.EqualTo(p170.X + 30).Within(0.01), "and it goes with the list");
+        Assert.That(beside.Y, Is.EqualTo(p170.Y - 40).Within(0.01));
+        (charGroup.Matrix, list.Matrix) = (iconHome, listHome);
+        Assert.That(c.ArrowPosition(170), Is.EqualTo(p170), "back at its own size");
 
         // the place is asked every frame the arrow is up (PaneArrow.Push): the walk's member reads and the menu table's
         // lookups take no closure or label each (0.9 GB over a 20 min play went there); what is left is the movie's
@@ -1184,7 +1158,7 @@ public class GuideEventTests
         GuideDialog Open(string n) => GuideControllerDialog.Of(DialogGates.FindOpen(registry, n));
         var c = new GuideEventController
         {
-            Strings = GuideStrings.Parse(packs, "en"),
+            Strings = GuideStrings.Load(packs, "en"),
             DialogOfName = Open,
             GameMenuChildPos = (element, clip) => GameMenuController.MenuChildPos(menu.Table, element, clip),
         };
@@ -1258,7 +1232,7 @@ public class GuideEventTests
         root.With("m_menus", menus);
         var c = new GuideEventController
         {
-            Strings = GuideStrings.Parse(packs, "en"),
+            Strings = GuideStrings.Load(packs, "en"),
             DialogOfName = n => string.Equals(n, "GameMenuDialog", StringComparison.OrdinalIgnoreCase) ? new FakeMenuDialog(root) : null,
             GameMenuChildPos = (element, clip) => element == "inven" ? new GuideMenuMoved(Fail: false, 5, 6, 30) : null,
         };
@@ -1340,7 +1314,7 @@ public class GuideEventTests
         Ms2.Ui.UiController[] registry = shown.ToArray();
         var pane = new GuideEventController
         {
-            Strings = GuideStrings.Parse(packs, "en"),
+            Strings = GuideStrings.Load(packs, "en"),
             ProjectWorld = _ => (400, 300),
             ArrowBlocked = () => Ms2.Ui.Hud.DialogGates.AnyDialogShown(registry),
         };

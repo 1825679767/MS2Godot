@@ -1,7 +1,5 @@
-using System.Collections.Concurrent;
-using System.Xml.Linq;
-using Ms2.Formats.Cache;
 using Ms2.Formats.Pack;
+using Ms2.Formats.Text;
 using Ms2.Formats.World;
 
 namespace Ms2.Ui.Items;
@@ -52,23 +50,16 @@ public sealed partial class ItemOptionTables
     // field's prefetch reads some of them on a worker while a hover may ask on the main thread). One Lazy per table, so a
     // wait on one table never waits on another's read.
     readonly Lazy<Def[]> stats, specials;
-    readonly Lazy<Rows<Random>> randoms;
+    readonly Lazy<Dictionary<string, int>> statByName, specialByName;
+    readonly Lazy<Dictionary<int, Random>> randoms;
     readonly Lazy<Dictionary<int, Variation>> variations;
     readonly Lazy<Dictionary<int, EnchantLimit>> limits;
-    readonly Lazy<Rows<List<Constant>>> constants;
+    readonly Lazy<Dictionary<int, List<Constant>>> constants;
     readonly Lazy<Dictionary<int, int>> singleGrades;
     readonly Lazy<Dictionary<int, List<Constant>>> picks;
     readonly Lazy<HashSet<string>> exclusiveNames;
     // Set inside LoadRandoms() before randoms.Value is published by LazyThreadSafetyMode.ExecutionAndPublication.
     bool gms2Randoms;
-
-    // The per-install cache's pieces of the two option tables a made item's first tooltip reads (ItemTooltip.MadeRecord:
-    // ConstantOptions and RollRandomOptions). Their rows hold only data-set values and the stat and special ids the option
-    // names resolve to (no language text), so they are keyed by the feature levels the rows are picked by; BuildCache
-    // writes them at setup, so a first hover reads them from the store, not the XML.
-    const string ConstantPiece = "itemoptionconstant", RandomPiece = "itemoptionrandom";
-    static string CacheBuild => CacheStore.Build(typeof(ItemOptionTables).Assembly, typeof(GameStrings).Assembly);
-    static string CacheConfig(PackSet packs) => LobbyFeatures.Stamp(packs);
 
     /// <summary>The random option rows and whether they are GMS2's per-kind rows (<see cref="Gms2Randoms"/>): the parse.</summary>
     sealed class RandomRows
@@ -76,135 +67,6 @@ public sealed partial class ItemOptionTables
         public Dictionary<int, Random> Rows;
         public bool Gms2;
     }
-
-    /// <summary>The random option table's cache piece: each row's own snapshot (<see cref="Rows{T}"/>) and the GMS2 flag.</summary>
-    sealed class RandomIndex
-    {
-        public Dictionary<int, byte[]> Rows;
-        public bool Gms2;
-    }
-
-    /// <summary>
-    /// A table's rows by id: the parse, or the cache piece's snapshot of each row, read the first time that row is asked for.
-    /// A tooltip asks for one or two rows; reading the whole GMS2 random table (2.3 MB) took 46 ms of the first tooltip.
-    /// Rows are only read, so threads share them; two threads asking for an unread row may both read it, one is kept.
-    /// A read row's snapshot is let go once the read row is kept (a session that reads every GMS2 row holds the rows, not
-    /// the rows and their 2.6 MB of snapshots).
-    /// A row's read runs on the first ask, outside the cache's "the cache is never why a table fails" catch
-    /// (CacheStore.Get): the piece passed its checksum and the build key covers the codec and the row types, so only a codec
-    /// bug can throw there.
-    /// </summary>
-    sealed class Rows<T> where T : class
-    {
-        readonly Dictionary<int, T> parsed;
-        // the piece: each id's slot in snapshots; a slot is null once its row is in read
-        readonly Dictionary<int, int> slots;
-        readonly byte[][] snapshots;
-        readonly ConcurrentDictionary<int, T> read;
-
-        public Rows(Dictionary<int, T> parsed) => this.parsed = parsed;
-
-        public Rows(Dictionary<int, byte[]> piece)
-        {
-            slots = new Dictionary<int, int>(piece.Count);
-            snapshots = new byte[piece.Count][];
-            foreach (var (id, b) in piece)
-            {
-                slots[id] = slots.Count;
-                snapshots[slots[id]] = b;
-            }
-            read = new();
-        }
-
-        /// <summary>The piece form of <paramref name="rows"/>: each row's snapshot by id.</summary>
-        public static Dictionary<int, byte[]> Index(Dictionary<int, T> rows)
-        {
-            var ix = new Dictionary<int, byte[]>(rows.Count);
-            foreach (var (id, row) in rows) ix[id] = Snapshot.Write(row);
-            return ix;
-        }
-
-        /// <summary>How many rows are read (the tests): from the cache, only the rows asked for; the parse holds every row.</summary>
-        public int RowsRead => read?.Count ?? parsed.Count;
-
-        /// <summary>The snapshot bytes still held (the tests): the rows not read yet.</summary>
-        public long SnapshotBytes
-        {
-            get
-            {
-                long n = 0;
-                for (int i = 0; i < (snapshots?.Length ?? 0); i++) n += Volatile.Read(ref snapshots[i])?.Length ?? 0;
-                return n;
-            }
-        }
-
-        public bool TryGetValue(int id, out T row)
-        {
-            if (parsed != null) return parsed.TryGetValue(id, out row);
-            if (read.TryGetValue(id, out row)) return true;
-            if (!slots.TryGetValue(id, out int slot)) return false;
-            var b = Volatile.Read(ref snapshots[slot]);
-            // null: another thread kept the row and let go of its snapshot after its GetOrAdd, so the row is in read
-            if (b == null) return read.TryGetValue(id, out row);
-            row = read.GetOrAdd(id, Snapshot.Read<T>(b));
-            Volatile.Write(ref snapshots[slot], null);
-            return true;
-        }
-
-        /// <summary>Every row (the tests' check): reads the rows not yet read.</summary>
-        public Dictionary<int, T> All()
-        {
-            if (parsed != null) return parsed;
-            var all = new Dictionary<int, T>(slots.Count);
-            foreach (int id in slots.Keys)
-                if (TryGetValue(id, out var row)) all[id] = row;
-            return all;
-        }
-    }
-
-    // the store of the pack set, or null (no pack set, or no store: tests and tools parse the XML and keep the parse)
-    CacheStore StoreOf() => packs == null ? null : CacheStore.Of?.Invoke(packs);
-
-    T FromStore<T>(CacheStore store, string piece, Func<T> build) where T : class
-    {
-        var t = store.Get(piece, CacheConfig(packs), CacheBuild, build, _ => { }, out var outcome);
-        CacheStore.Logged?.Invoke(outcome);
-        return t;
-    }
-
-    RandomIndex IndexRandoms()
-    {
-        var r = ParseRandoms();
-        return new RandomIndex { Rows = Rows<Random>.Index(r.Rows), Gms2 = r.Gms2 };
-    }
-
-    Dictionary<int, byte[]> IndexConstants() => Rows<List<Constant>>.Index(ParseConstants());
-
-    /// <summary>Writes the store's files of the constant and random option tables that are missing (the setup step); true
-    /// when any was written. The rows resolve option names only, so the value texts are not needed.</summary>
-    public static bool BuildCache(PackSet packs, CacheStore store)
-    {
-        var t = new ItemOptionTables(packs, new(), new());
-        bool built = store.Ensure(ConstantPiece, CacheConfig(packs), CacheBuild, t.IndexConstants);
-        built |= store.Ensure(StaticPickPiece, CacheConfig(packs), CacheBuild, t.ParseStaticPicks);
-        built |= store.Ensure(StaticRowPiece, CacheConfig(packs), CacheBuild, t.IndexStaticRows);
-        return store.Ensure(RandomPiece, CacheConfig(packs), CacheBuild, t.IndexRandoms) | built;
-    }
-
-    /// <summary>The cached constant and random tables against a parse of the XML (the tests' check): the rows read from the
-    /// cache straight against the parse's rows, so a field the snapshot codec drops shows; null when they are the same.</summary>
-    internal string CheckCache()
-    {
-        var r = ParseRandoms();
-        return Snapshot.Diff(Constants().All(), ParseConstants()) ?? Snapshot.Diff(Randoms().All(), r.Rows) ?? Snapshot.Diff(StaticRows().All(), ParseStaticRows())
-            ?? (gms2Randoms == r.Gms2 ? null : "gms2Randoms");
-    }
-
-    /// <summary>The snapshot bytes of the cache rows not read yet (the tests).</summary>
-    internal long SnapshotBytes => (randoms.IsValueCreated ? randoms.Value.SnapshotBytes : 0) + (constants.IsValueCreated ? constants.Value.SnapshotBytes : 0);
-
-    /// <summary>The random and constant rows read so far (the tests).</summary>
-    internal (int Randoms, int Constants) RowsRead => (randoms.IsValueCreated ? randoms.Value.RowsRead : 0, constants.IsValueCreated ? constants.Value.RowsRead : 0);
 
     /// <summary>The tables, for <see cref="Loads"/>.</summary>
     internal enum Table { Stats, Specials, Randoms, Variations, Limits, Constants, SingleGrades, ExclusiveNames, Picks }
@@ -229,6 +91,8 @@ public sealed partial class ItemOptionTables
         this.specialValueNames = specialValueNames;
         stats = Once(Table.Stats, LoadStats);
         specials = Once(Table.Specials, LoadSpecials);
+        statByName = new(() => ByName(Stats()));
+        specialByName = new(() => ByName(Specials()));
         randoms = Once(Table.Randoms, LoadRandoms);
         variations = Once(Table.Variations, LoadVariations);
         limits = Once(Table.Limits, LoadLimits);
@@ -238,24 +102,24 @@ public sealed partial class ItemOptionTables
         exclusiveNames = Once(Table.ExclusiveNames, LoadExclusiveNames);
     }
 
-    XElement Root(string path) => packs != null && packs.Exists("Xml", path) ? GameStrings.Parse(packs.Read("Xml", path)).Root : null;
+    TableXml.Node Root(string path) => packs != null && packs.Exists("Xml", path) ? TableXml.Read(packs, "Xml", path).Root : default;
 
-    static int Int(XElement e, string name) => ItemData.Atoi((string)e.Attribute(name) ?? "0");
+    static int Int(TableXml.Node e, string name) => ItemData.Atoi(e[name] ?? "0");
 
     /// <summary>The definitions of a key table, by &lt;key id&gt; into <paramref name="slots"/> slots (a later key replaces an
     /// earlier one; an id outside the slots is dropped).</summary>
     Def[] Defs(string path, int slots, Dictionary<string, string> valueNames) => Defs(Root(path), slots, valueNames);
 
-    Def[] Defs(XElement root, int slots, Dictionary<string, string> valueNames)
+    Def[] Defs(TableXml.Node root, int slots, Dictionary<string, string> valueNames)
     {
         var d = new Def[slots];
-        if (root == null) return d;
+        if (!root.Exists) return d;
         foreach (var e in root.Elements("key"))
         {
-            if (!int.TryParse((string)e.Attribute("id"), out int id) || (uint)id >= (uint)slots) continue;
-            string row = (string)e.Attribute("valueStringID") ?? "";
+            if (!int.TryParse(e["id"], out int id) || (uint)id >= (uint)slots) continue;
+            string row = e["valueStringID"] ?? "";
             string text = valueNames.TryGetValue(row, out var t) && t != null ? t : "";
-            d[id] = new Def((string)e.Attribute("option") ?? "", Int(e, "valueType"), text,
+            d[id] = new Def(e["option"] ?? "", Int(e, "valueType"), text,
                 valueNames.GetValueOrDefault(row + "_r"), valueNames.GetValueOrDefault(row + "_v"));
         }
         return d;
@@ -334,23 +198,26 @@ public sealed partial class ItemOptionTables
     {
         const string path = "table/specialabilitystringtable.xml";
         var root = Root(path);
-        if (root == null && packs != null && !packs.Exists("Xml", path))
+        if (!root.Exists && packs != null && !packs.Exists("Xml", path))
         {
-            root = Ms2.Ui.Skills.Gms2SpecialAbilities.DefaultTable().Root;
+            var own = Ms2.Ui.Skills.Gms2SpecialAbilities.DefaultTable().Root;
             // the rows past the client's numbers are for the effects only
-            root.Elements("key").Skip(Ms2.Ui.Skills.Gms2SpecialAbilities.LastId).ToList().ForEach(e => e.Remove());
+            own.Elements("key").Skip(Ms2.Ui.Skills.Gms2SpecialAbilities.LastId).ToList().ForEach(e => e.Remove());
+            root = own;
         }
         return Defs(root, 0xcf, specialValueNames);
     }
 
     /// <summary>FindStatByName (stat.cpp): the stat whose option name equals <paramref name="name"/> (case-insensitive),
     /// -1 when none.</summary>
-    public int FindStatByName(string name)
+    public int FindStatByName(string name) => name != null && statByName.Value.TryGetValue(name, out int i) ? i : -1;
+
+    static Dictionary<string, int> ByName(Def[] defs)
     {
-        var s = Stats();
-        for (int i = 0; i < s.Length; i++)
-            if (s[i] != null && string.Equals(s[i].Name, name, StringComparison.OrdinalIgnoreCase)) return i;
-        return -1;
+        var byName = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
+        for (int i = 0; i < defs.Length; i++)
+            if (defs[i]?.Name is { } n) byName.TryAdd(n, i);
+        return byName;
     }
 
     /// <summary>CItemOptionTable::m_f8, filled once by FUN_1405f78f0 (itemoptiondata_3.cpp:854-867): the display order of a
@@ -377,14 +244,9 @@ public sealed partial class ItemOptionTables
 
     /// <summary>FUN_14081d260 (specialability.cpp): the special ability whose option name equals <paramref name="name"/>
     /// (case-insensitive), 0 when none.</summary>
-    public int FindSpecialByName(string name)
-    {
-        if (string.IsNullOrEmpty(name)) return 0;   // a GMS2 number without a name (Gms2SpecialAbilities.DefaultRows)
-        var s = Specials();
-        for (int i = 0; i < s.Length; i++)
-            if (s[i] != null && string.Equals(s[i].Name, name, StringComparison.OrdinalIgnoreCase)) return i;
-        return 0;
-    }
+    public int FindSpecialByName(string name) =>
+        // no name: a GMS2 number without one (Gms2SpecialAbilities.DefaultRows)
+        !string.IsNullOrEmpty(name) && specialByName.Value.TryGetValue(name, out int i) ? i : 0;
 
     /// <summary>FUN_14081d380 (specialability.cpp): the special ability's option name, "" when none.</summary>
     public string SpecialOption(int special) => (uint)special < 0xcf ? Specials()[special]?.Name ?? "" : "";
@@ -416,26 +278,20 @@ public sealed partial class ItemOptionTables
     /// option's &lt;v&gt; children pass the same filter; a v without a name, or whose name is neither a stat nor a special
     /// ability, is dropped.
     /// </summary>
-    Rows<Random> Randoms() => randoms.Value;
+    Dictionary<int, Random> Randoms() => randoms.Value;
 
-    Rows<Random> LoadRandoms()
+    Dictionary<int, Random> LoadRandoms()
     {
-        if (StoreOf() is not { } store)
-        {
-            var p = ParseRandoms();
-            gms2Randoms = p.Gms2;
-            return new(p.Rows);
-        }
-        var r = FromStore(store, RandomPiece, IndexRandoms);
+        var r = ParseRandoms();
         gms2Randoms = r.Gms2;
-        return new(r.Rows);
+        return r.Rows;
     }
 
     RandomRows ParseRandoms()
     {
         var randoms = new Dictionary<int, Random>();
         var root = Root("table/itemoptionrandom.xml");
-        if (root == null) return new RandomRows { Rows = Gms2Randoms(randoms), Gms2 = true };
+        if (!root.Exists) return new RandomRows { Rows = Gms2Randoms(randoms), Gms2 = true };
         foreach (var e in root.Elements("option"))
         {
             if (!FeatureOn(e)) continue;
@@ -445,10 +301,10 @@ public sealed partial class ItemOptionTables
             foreach (var v in e.Elements("v"))
             {
                 if (!FeatureOn(v)) continue;
-                string name = (string)v.Attribute("name") ?? "";
+                string name = v["name"] ?? "";
                 if (name.Length == 0) continue;
                 int statId = Int(v, "statID");
-                int weight = v.Attribute("weight") != null ? Int(v, "weight") : 1;
+                int weight = v.Has("weight") ? Int(v, "weight") : 1;
                 int stat = FindStatByName(name);
                 if (stat != -1) { values.Add(new RandomValue(stat, 0, statId, weight)); continue; }
                 int special = FindSpecialByName(name);
@@ -476,9 +332,9 @@ public sealed partial class ItemOptionTables
             var values = Gms2RandomValues(e);
             if (!into.TryGetValue(code, out var r))
                 into[code] = r = new Random(0, false, values, new()) { Grades = new() };
-            var pick = ((string)e.Attribute("optionNumPick") ?? "").Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+            var pick = (e["optionNumPick"] ?? "").Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
             r.PickByGrade.TryAdd(Int(e, "grade"), pick.Length == 0 ? 0 : ItemData.Atoi(pick[^1]));
-            double factor = double.TryParse((string)e.Attribute("multiply_factor"), System.Globalization.NumberStyles.Float,
+            double factor = double.TryParse(e["multiply_factor"], System.Globalization.NumberStyles.Float,
                 System.Globalization.CultureInfo.InvariantCulture, out double f) && f > 0 ? f : 1;
             r.Grades.TryAdd(Int(e, "grade"), (factor, values));
         }
@@ -487,15 +343,17 @@ public sealed partial class ItemOptionTables
 
     /// <summary>The &lt;option&gt; rows of the GMS2 per-kind option files under <paramref name="folder"/>, the files in name order, without
     /// those of another locale or a feature that is off (FUN_14028fd90, commonutil.cpp:2131). The five rows with a locale (KR, of a pet's
-    /// constant options) follow the ones they replace there.</summary>
-    IEnumerable<XElement> Gms2Rows(string folder)
+    /// constant options) follow the ones they replace there. A row is good until the next one is asked for.</summary>
+    IEnumerable<TableXml.Node> Gms2Rows(string folder)
     {
         if (packs == null) yield break;
         foreach (var name in packs.List("Xml").Where(n => n.StartsWith(folder, StringComparison.Ordinal) && n.EndsWith(".xml", StringComparison.Ordinal))
                      .OrderBy(n => n, StringComparer.Ordinal))
-            if (Root(name) is { } root)
-                foreach (var e in root.Elements("option"))
-                    if (FeatureElements.IsAvailable(packs, e)) yield return e;
+        {
+            using var table = TableXml.Read(packs, "Xml", name);
+            foreach (var e in table.Root.Elements("option"))
+                if (FeatureElements.IsAvailable(packs, e)) yield return e;
+        }
     }
 
     /// <summary>
@@ -506,16 +364,16 @@ public sealed partial class ItemOptionTables
     /// value of 0 are dropped. GMS2 has no specialabilitystringtable.xml, so a special is found in the stand-in rows
     /// (<see cref="Specials"/>).
     /// </summary>
-    internal List<(int Stat, int Special, int Value, bool OtherKind)> Gms2Values(XElement e)
+    internal List<(int Stat, int Special, int Value, bool OtherKind)> Gms2Values(TableXml.Node e)
     {
         var values = new List<(int, int, int, bool)>();
-        foreach (var a in e.Attributes())
+        for (int i = 0; i < e.AttributeCount; i++)
         {
-            string n = a.Name.LocalName;
+            var (n, text) = e.Attribute(i);
             bool rate = n.EndsWith("_rate_base", StringComparison.Ordinal);
             if (!rate && !n.EndsWith("_value_base", StringComparison.Ordinal)) continue;
             string name = n[..^(rate ? "_rate_base".Length : "_value_base".Length)];
-            if (!TryScaleGms2Value(a.Value, rate, out int value) || value == 0) continue;
+            if (!TryScaleGms2Value(text, rate, out int value) || value == 0) continue;
             if (ResolveGms2Option(name, rate, out int stat, out int special, out bool other)) values.Add((stat, special, value, other));
         }
         return values;
@@ -529,18 +387,18 @@ public sealed partial class ItemOptionTables
     /// resolve manual rows accurately. Stat vs special resolution follows ItemOptionValueRandom::LoadFromXml
     /// (@0x1405d2590, itemoptiondata_2.cpp:1386-1402): FindStatByName first, else FindSpecialByName.
     /// </summary>
-    List<RandomValue> Gms2RandomValues(XElement e)
+    List<RandomValue> Gms2RandomValues(TableXml.Node e)
     {
         var values = new List<RandomValue>();
-        foreach (var a in e.Attributes())
+        for (int i = 0; i < e.AttributeCount; i++)
         {
-            string n = a.Name.LocalName;
+            var (n, text) = e.Attribute(i);
             bool rate = n.EndsWith("_rate_base", StringComparison.Ordinal);
             if (!rate && !n.EndsWith("_value_base", StringComparison.Ordinal)) continue;
             string name = n[..^(rate ? "_rate_base".Length : "_value_base".Length)];
-            if (a.Value.Contains(','))
+            if (text.Contains(','))
             {
-                var parts = a.Value.Split(',');
+                var parts = text.Split(',');
                 if (parts.Length != 2 || !TryScaleGms2Value(parts[0], rate, out int lo) || !TryScaleGms2Value(parts[1], rate, out int hi)) continue;
                 if (lo == 0 && hi == 0) continue;
                 if (lo > hi) (lo, hi) = (hi, lo);
@@ -548,7 +406,7 @@ public sealed partial class ItemOptionTables
                     values.Add(new RandomValue(stat, special, 0, HasRange: true, Min: lo, Max: hi, OtherKind: other));
                 continue;
             }
-            if (!TryScaleGms2Value(a.Value, rate, out int value) || value == 0) continue;
+            if (!TryScaleGms2Value(text, rate, out int value) || value == 0) continue;
             if (ResolveGms2Option(name, rate, out int s, out int sp, out bool otherKind))
                 values.Add(new RandomValue(s, sp, 0, Min: value, Max: value, OtherKind: otherKind));
         }
@@ -576,9 +434,9 @@ public sealed partial class ItemOptionTables
     }
 
     /// <summary>IsElementFeatureEnabled (commonutil.cpp:1035): the "feature" attribute is empty or on.</summary>
-    bool FeatureOn(XElement e)
+    bool FeatureOn(TableXml.Node e)
     {
-        string feature = (string)e.Attribute("feature") ?? "";
+        string feature = e["feature"] ?? "";
         return feature.Length == 0 || LobbyFeatures.IsEnabledByName(packs, feature);
     }
 
@@ -590,7 +448,7 @@ public sealed partial class ItemOptionTables
     {
         var variations = new Dictionary<int, Variation>();
         var root = Root("table/itemoptionvariation.xml");
-        if (root == null) return variations;
+        if (!root.Exists) return variations;
         foreach (var e in root.Elements("option"))
         {
             int id = Int(e, "id");
@@ -601,7 +459,7 @@ public sealed partial class ItemOptionTables
             foreach (var v in e.Elements("v"))
             {
                 int stat = Int(v, "stat");
-                uint weight = v.Attribute("weight") != null ? (uint)Int(v, "weight") : 1u;
+                uint weight = v.Has("weight") ? (uint)Int(v, "weight") : 1u;
                 stats.Add(stat);
                 if (weight >= 1) { total += weight; weighted.Add((total, stat)); }
             }
@@ -885,12 +743,12 @@ public sealed partial class ItemOptionTables
         {
             if (gms2Variations.TryGetValue(table ?? "", out var rows)) return rows;
             rows = new(StringComparer.OrdinalIgnoreCase);
-            foreach (var e in Root($"table/itemoptionvariation_{table}.xml")?.Elements("option") ?? Enumerable.Empty<XElement>())
+            foreach (var e in Root($"table/itemoptionvariation_{table}.xml").Elements("option"))
             {
                 var v = new double[18];
                 for (int i = 0; i < 18; i++)
-                    double.TryParse((string)e.Attribute($"idx{i}"), System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out v[i]);
-                rows.TryAdd((string)e.Attribute("name") ?? "", v);
+                    double.TryParse(e[$"idx{i}"], System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out v[i]);
+                rows.TryAdd(e["name"] ?? "", v);
             }
             return gms2Variations[table ?? ""] = rows;
         }
@@ -929,7 +787,7 @@ public sealed partial class ItemOptionTables
     {
         var limits = new Dictionary<int, EnchantLimit>();
         var root = Root("table/enchantlimittable.xml");
-        if (root == null) return limits;
+        if (!root.Exists) return limits;
         foreach (var e in FeatureElements.Collect(packs, root, "limit", "slot"))
             limits[Int(e, "slot")] = new EnchantLimit((ushort)Int(e, "minLv"), (ushort)Int(e, "maxLv"), Int(e, "maxGrade"));
         return limits;
@@ -1023,7 +881,7 @@ public sealed partial class ItemOptionTables
         return grades;
     }
 
-    Rows<List<Constant>> Constants() => constants.Value;
+    Dictionary<int, List<Constant>> Constants() => constants.Value;
 
     /// <summary>
     /// GMS2 table/itemoptionpick.xml, the constant side (and the static one, <see cref="StaticFormulas"/>): one row per optionPickID (the item file's &lt;option optionID&gt;) and
@@ -1040,7 +898,7 @@ public sealed partial class ItemOptionTables
         {
             int id = Int(e, "optionPickID");
             if (id == 0 || !FeatureOn(e)) continue;
-            var tokens = ((string)e.Attribute("constant_value") ?? "").Split(',');
+            var tokens = (e["constant_value"] ?? "").Split(',');
             var values = new List<ConstantValue>();
             for (int i = 0; i + 1 < tokens.Length; i += 2)
             {
@@ -1058,8 +916,7 @@ public sealed partial class ItemOptionTables
     /// <summary>
     /// Reads now the option tables the first equipment tooltip reads: the stat and special ability names and the enchant
     /// limits (the field's prefetch, GameTables.PrefetchItemTooltip). The constant and random options are not read here: a
-    /// made item's tooltip (ItemTooltip.MadeRecord) and a socket's gem line read them, from the per-install cache
-    /// (<see cref="BuildCache"/>). The GMS2 single grades are read with the worn items' data (GameTables.PrefetchItems),
+    /// made item's tooltip (ItemTooltip.MadeRecord) and a socket's gem line read them. The GMS2 single grades are read with the worn items' data (GameTables.PrefetchItems),
     /// whose per-item files ask for them.
     /// </summary>
     public void Prefetch()
@@ -1074,14 +931,11 @@ public sealed partial class ItemOptionTables
         StaticRows();
     }
 
-    Rows<List<Constant>> LoadConstants() =>
-        StoreOf() is { } store ? new(FromStore(store, ConstantPiece, IndexConstants)) : new(ParseConstants());
-
-    Dictionary<int, List<Constant>> ParseConstants()
+    Dictionary<int, List<Constant>> LoadConstants()
     {
         var constants = new Dictionary<int, List<Constant>>();
         var root = Root("table/itemoptionconstant.xml");
-        if (root == null)
+        if (!root.Exists)
         {
             // GMS2 has no Table/ItemOptionConstant.xml: itemoption/constant/itemoptionconstant_<x>.xml holds one <option code grade>
             // per code and grade, its values as attributes (Gms2Values), each row one rank of the code (CItemOptionTable::GetFiles and
@@ -1119,7 +973,7 @@ public sealed partial class ItemOptionTables
                     foreach (var v in r.Elements("v"))
                     {
                         if (!FeatureOn(v)) continue;
-                        string name = (string)v.Attribute("name") ?? "";
+                        string name = v["name"] ?? "";
                         int value = Int(v, "value");
                         int stat = FindStatByName(name);
                         if (stat != -1) { refValues.Add(new ConstantValue(stat, 0, value, (uint)Int(v, "luaIndex"), IsRef: true)); continue; }
@@ -1133,7 +987,7 @@ public sealed partial class ItemOptionTables
                 foreach (var v in r.Elements("v"))
                 {
                     if (!FeatureOn(v)) continue;
-                    string name = (string)v.Attribute("name") ?? "";
+                    string name = v["name"] ?? "";
                     if (name.Length == 0) continue;
                     int value = Int(v, "value");
                     int stat = FindStatByName(name);

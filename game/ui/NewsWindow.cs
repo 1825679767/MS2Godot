@@ -11,8 +11,11 @@ static class NewsWindow
 {
     public const string NodeName = "NewsLayer";
 
-    public static OwnWindow Open(IReadOnlyList<WhatsNew.Version> versions) =>
-        OwnWindow.Open(NodeName, new NewsView(versions, GameOptions.StringLanguage == "kr"));
+    public static OwnWindow Open(IReadOnlyList<WhatsNew.Version> versions) => OwnWindow.Open(NodeName, new NewsView(versions, Korean));
+
+    /// <summary>The notes are in Korean where the game's own texts are: the kr folder of a translated data set can be in another
+    /// language, and one of our own rows tells (GameStrings.FillFlashTable).</summary>
+    internal static bool Korean => NativeUi.Init() && Ms2.Formats.World.GameStrings.IsKorean(NativeUi.Str("$s_ms2godot_bag_use"));
 
     static OwnWindow byItself;
 

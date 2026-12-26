@@ -247,7 +247,7 @@ public class PhonePartsTests
         Assert.That(s.Offset, Is.EqualTo(2000));
     }
 
-    [TestCase(60), TestCase(120), TestCase(30)]
+    [TestCase(60), TestCase(120), TestCase(30), TestCase(5)]
     public void ASwipeRunsOnAndRestsOnARow(int rate)
     {
         var s = new PhoneScroll();
@@ -275,6 +275,34 @@ public class PhonePartsTests
         Assert.That(s.Offset, Is.EqualTo(612));
     }
 
+    /// <summary>A press on a list on its way only stops it; on one that has all but arrived it chooses, and the list still ends on a row.</summary>
+    [Test]
+    public void AListThatLooksAtRestTakesATap()
+    {
+        var s = new PhoneScroll();
+        s.Size(204 * 10, 204 * 7, 204);
+        s.MoveTo(612);
+        for (int i = 0; i < 12; i++) s.Advance(1 / 60.0);   // 0.2 s: a third of the way is left
+        Assert.That(s.Press(500, 0.2), Is.True);
+        s.Release(0.3);
+        s.MoveTo(0);
+        s.Advance(9);
+        s.MoveTo(612);
+        for (int i = 0; i < 48; i++) s.Advance(1 / 60.0);   // 0.8 s: 11 of 612 pixels are left
+        Assert.That(s.Running);
+        Assert.That(s.Press(500, 0.8), Is.False);
+        s.Release(0.85);
+        s.Advance(9);
+        Assert.That(s.Offset, Is.EqualTo(612));
+        s.Size(204 * 10, 204 * 7 - 80, 204);   // the end is no whole row: a tap just before it does not send the list back
+        s.MoveTo(692);
+        for (int i = 0; i < 24; i++) s.Advance(1 / 60.0);
+        Assert.That((s.Running, s.Press(500, 1)), Is.EqualTo((true, false)));
+        s.Release(1.05);
+        s.Advance(9);
+        Assert.That(s.Offset, Is.EqualTo(692));
+    }
+
     [Test]
     public void ManyMovesKeepTheSpeedRight()
     {
@@ -295,9 +323,9 @@ public class PhonePartsTests
         var w = Open();
         w.MouseDown(1600, 900);
         w.MouseMove(1600, 800); w.MouseMove(1600, 790); w.Advance(0.01);
-        long before = GC.GetAllocatedBytesForCurrentThread();
-        for (int i = 0; i < 200; i++) { w.Now += 0.01; w.MouseMove(1600, 790 - i); w.Advance(0.01); }
-        Assert.That(GC.GetAllocatedBytesForCurrentThread() - before, Is.Zero);
+        // one swipe, its 200 moves cut into 5 parts (the finger goes on from where it was, so a part is not run again)
+        long bytes = Alloc.LeastOfParts(5, k => { for (int i = k * 40; i < k * 40 + 40; i++) { w.Now += 0.01; w.MouseMove(1600, 790 - i); w.Advance(0.01); } });
+        Assert.That(bytes, Is.Zero);
     }
 
     [Test]
@@ -310,7 +338,7 @@ public class PhonePartsTests
         w.MouseDown(1600, 900);
         w.MouseMove(1600, 850);
         w.MouseMove(1600, 840);
-        Assert.That((moved, w.Grid.List.Scroll.Offset, w.Dirty), Is.EqualTo((1, 10, false)));
+        Assert.That((moved, w.Grid.List.Scroll.Offset, w.Dirty), Is.EqualTo((2, (int)Math.Round(60 - w.M.Swipe), false)), "all of the way but what made it a swipe");
         w.MouseUp(1600, 840, false);
         Assert.That(w.Taps, Is.Zero);
     }

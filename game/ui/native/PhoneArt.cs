@@ -221,6 +221,7 @@ public sealed class PhoneArt
         if (!movies.TryGetValue(movie, out var pics)) movies[movie] = pics = new NativePictures(layouts, movie);
         NativePicture pic = null;
         pics.Prepare(p => pic = p.Get(symbol, state ? p.State(symbol, when).End : frame));
+        if ((pic == null || pic.Quads.Count == 0) && Exported(movie, symbol) is { } inText) return inText;        // an image the movie has for its texts
         if (pic == null || pic.Quads.Count == 0 || pic.Quads[0].File is not { } file || Page(file) is not { } page) { Missing.Add(name); return null; }
         if (all)
         {
@@ -384,7 +385,7 @@ public sealed class PhoneArt
         if (s.IndexOf('#') < 0)
         {
             // the texts name the shared pictures without their movie: one that is exported by itself, as a token's sign is, or a sprite
-            if (Exported(s) is { } sign) return icons[name] = sign.Trim(64);
+            if (Exported("component_v1", s) is { } sign) return icons[name] = sign.Trim(64);
             s = "component_v1#" + s;
         }
         bool turned = s.EndsWith("/down", StringComparison.Ordinal);
@@ -398,9 +399,9 @@ public sealed class PhoneArt
         return icons[name] = p;
     }
 
-    /// <summary>An image of the shared movies by the name it is exported under; null = no movie exports one.</summary>
-    Pixels Exported(string name) =>
-        assets.ExportedImageRegion("component_v1", "", name) is ({ } file, var at) && at.HasArea() && Page(file) is { } page
+    /// <summary>An image of a movie by the name it is exported under; null = it exports none.</summary>
+    Pixels Exported(string movie, string name) =>
+        assets.ExportedImageRegion(movie, "", name) is ({ } file, var at) && at.HasArea() && Page(file) is { } page
             ? page.Crop((int)at.Position.X, (int)at.Position.Y, (int)at.Size.X, (int)at.Size.Y) : null;
 
     static Pixels Shaped(Pixels s, Cut cut)

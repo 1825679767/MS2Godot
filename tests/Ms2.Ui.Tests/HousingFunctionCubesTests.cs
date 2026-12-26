@@ -26,7 +26,7 @@ public class HousingFunctionCubesTests
 
     static IEnumerable<TestCaseData> Sets()
     {
-        yield return DataSets.Name == "kms" ? new TestCaseData("restore").SetName("Restore") : new TestCaseData("gms2").SetName("Gms2");
+        yield return DataSets.Name != "gms2" ? new TestCaseData("restore").SetName("Restore") : new TestCaseData("gms2").SetName("Gms2");
     }
 
     sealed class FakePortalHost : IPortalHost
@@ -50,7 +50,6 @@ public class HousingFunctionCubesTests
         public void SystemNotice(string text) { }
         public void UpdateBoxError(int id) { }
         public void ShowTextBox(string text) { }
-        public void StillOpen(string what) { }
         public void OpenDungeonRoomDialog(int portalId) { }
         public void OpenDungeonRoomDialogWithMode(int portalId, int mode) { }
         public void OpenDungeonRoomDialogRoom(int portalId) { }

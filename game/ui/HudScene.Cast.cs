@@ -110,7 +110,7 @@ public partial class HudScene
     {
         if (hudModel?.Keys is not { } keys || playerInfo == null || hudModel.Tables == null) return false;
         int camMode = (field ?? FindField(this))?.CameraModeType ?? 2;
-        if (!QuickSlotEdit.CanRunQuickSlotItemKeys(Ms2.Ui.InputBlock.ActionKeys, hudModel.HasLocalPlayer, CubeModeHoldsPick(), camMode, keys.IsShortKey(dik)))
+        if (!QuickSlotEdit.CanRunQuickSlotItemKeys(Ms2.Ui.InputBlock.ActionKeys, hudModel.HasLocalPlayer, OwnInCubeMode(), camMode, keys.IsShortKey(dik)))
             return false;
         int slotIdx = keys.FindQuickSlotIndexByKey(dik);
         if (slotIdx < 0) return false;
@@ -137,7 +137,7 @@ public partial class HudScene
     /// and whatever the skill pick gives. Only presses come here, never the held keys' polls. 0 B (the key read is cached).</summary>
     void TweenPressedSlots(int dik)
     {
-        if (playerInfo == null || CubeModeHoldsPick() || OwnCurStateId() == 0x2f) return;
+        if (playerInfo == null || SkillPickHeld()) return;
         if (GetTree().GetFirstNodeInGroup(Player.Group) is Player { PollsSkills: false }) return;
         tweenKey = dik;
         tweenKeyPressed ??= key => key == tweenKey;
@@ -163,7 +163,7 @@ public partial class HudScene
     int KeyRequest(int dik, out CastRecord r)
     {
         r = null;
-        if (hudModel?.Keys is not { } keys || CubeModeHoldsPick()) return 0;
+        if (hudModel?.Keys is not { } keys || SkillPickHeld()) return 0;
         // StateHit::vfunc_8 returns before State::vfunc_8 while the lift rises (statehit.cpp:180-181): no vfunc_104 at all
         if (GetTree().GetFirstNodeInGroup(Player.Group) is Player { PollsSkills: false }) return 0;
         var slots = hudModel.ServerKeys;
@@ -182,9 +182,15 @@ public partial class HudScene
         return 2;
     }
 
-    /// <summary>MyPC::vfunc_104 gives no skill in cube mode (mypc.cpp:1673, <see cref="Ms2.Ui.CubeCraftState.HoldsSkillPick"/>):
-    /// while a lifted object is carried the keys cast nothing.</summary>
-    static bool CubeModeHoldsPick() => Net.LiveSession.Instance is { } live && live.CubeCraft.HoldsSkillPick;
+    /// <summary>MyPC::vfunc_104 gives no skill in cube mode and in the instrument state (mypc.cpp:1673-1676,
+    /// <see cref="Ms2.Ui.CubeCraftState.HoldsSkillPick"/>): while a lifted object is carried or an instrument is played the keys
+    /// cast nothing. 0 B.</summary>
+    bool SkillPickHeld() => (Net.LiveSession.Instance?.CubeCraft ?? noCraft).HoldsSkillPick(OwnCurStateId());
+    static readonly Ms2.Ui.CubeCraftState noCraft = new();
+
+    /// <summary>MyPC::IsInCubeMode, which CKeyTable::FUN_14142bb10 asks alone (keytable.cpp:924): a slot's item is still used
+    /// while an instrument is played.</summary>
+    static bool OwnInCubeMode() => Net.LiveSession.Instance is { CubeCraft.InCubeMode: true };
 
     // keytable.cpp:1460 reads MyPC::GetCurStateId at the pick (StateSwim 0x1b / StateSwimDash 0x1c give the swim dash skill)
     Func<int> CastAttackSkill => castAttackSkill ??= () =>
@@ -663,7 +669,7 @@ public partial class HudScene
     /// <summary>What <see cref="KeyRequest"/>'s key pick comes to now, with no record, no aim and no notice. 0 B.</summary>
     SkillCast.Outcome PeekKey(int dik)
     {
-        if (hudModel?.Keys is not { } keys || CubeModeHoldsPick() || player is not { PollsSkills: true }) return default;
+        if (hudModel?.Keys is not { } keys || SkillPickHeld() || player is not { PollsSkills: true }) return default;
         var w = OwnPollWorld();
         peekSlotItemUid ??= i => playerInfo?.SlotItemUid(i, ownPollWorld) ?? 0;
         int id = QuickSlotEdit.KeyItemSkill(w, keys.GetQuickSlotItemUidByKey(dik, playerInfo != null ? peekSlotItemUid : null), out bool refused);
@@ -1218,6 +1224,12 @@ public partial class HudScene
         return lapenshardGrades = live.Lapenshards.SkillGrades(id => rows.Get(id) != null, rows.Mask,
             id => items.Get(id) is { } d ? (d.SkillId, d.SkillLevel) : null);
     }
+
+    /// <summary>MyPC::GetLapenshardSkillLevel (@0x14152fce0, mypc.cpp:4335): 0 with content 0x5b shut down or without a session,
+    /// else the skill's grade. 0 B while no lapenshard packet came.</summary>
+    ushort OwnLapenshardSkillLevel(uint id) =>
+        Net.LiveSession.Instance is { } live && !live.ContentShutdown.IsShutdown(Ms2.Ui.Hud.LapenshardOpenGate.ShutdownContent)
+        && OwnLapenshardGrades(live).TryGetValue((int)id, out var g) ? g : (ushort)0;
 
     // MyPC::FUN_141525580's view of the own pc, made once; its delegates read the live session and the buff list
     UseCheckWorld ownUseCheck;

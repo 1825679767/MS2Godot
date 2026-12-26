@@ -100,6 +100,8 @@ public sealed class FieldInteractDraws
     public Func<string, IReadOnlyList<(MultiMesh Mm, int Index, Transform3D Xf)>> LiftDraws { get; set; }
     /// <summary>A field lift's entity when world/FieldProps draws it (world/FieldLiftables.PropEntityOf) by lift name; null for none.</summary>
     public Func<string, FieldEntity> LiftEntity { get; set; }
+    /// <summary>The cell key of the placed cube a lift is bound to (LiftableObjects.Lift.CubeKey) by lift name; null for a field lift.</summary>
+    public Func<string, int?> LiftCube { get; set; }
     /// <summary>A placed cube's node (world/FieldCubes.NodeAt: its copies, its props model or its actor) by cell key; null for none.</summary>
     public Func<int, Node3D> PlacedNode { get; set; }
     /// <summary>A reactor's model root (game/net/ReactorLayer.RootOf) by object id; null for none.</summary>
@@ -488,11 +490,12 @@ public sealed class FieldInteractDraws
     /// on the field lift the action key polled (LiftCubeAction::vfunc_1 switches it off on the old lift and on on the new one,
     /// actionkeyobject.cpp:1279-1294; vfunc_2 off as it sends the lift, :1297-1315). Its drawn instances get the same green
     /// outline copies as <see cref="HighlightBanner"/>, and a lift whose model animates itself (drawn by world/FieldProps) its
-    /// props node's meshes; built only on a change.
+    /// props node's meshes; built only on a change. A lift that is a placed cube is outlined as one (<see cref="HighlightPlaced"/>).
     /// </summary>
     public void HighlightLift(string name, bool on)
     {
         if (string.IsNullOrEmpty(name)) return;
+        if (LiftCube?.Invoke(name) is { } key) { HighlightPlaced(key, on); return; }
         if (outlinedLifts.Remove(name, out var old)) Free(old);
         if (on)
         {
@@ -1057,7 +1060,7 @@ public sealed class FieldInteractDraws
                     node.AddChild(new MultiMeshInstance3D { Multimesh = sm, Layers = GlowPass.Bit, MaterialOverride = built.Glow, CastShadow = GeometryInstance3D.ShadowCastingSetting.Off });
                 continue;
             }
-            node.AddChild(new MeshInstance3D { Mesh = built.Mesh, Transform = local });
+            node.AddChild(new MeshInstance3D { Mesh = built.Mesh, Transform = local, Layers = 1u | Field.KeyLit(mesh) });
             if (built.Glow != null)
                 node.AddChild(new MeshInstance3D { Mesh = built.Mesh, Transform = local, Layers = GlowPass.Bit, MaterialOverride = built.Glow, CastShadow = GeometryInstance3D.ShadowCastingSetting.Off });
         }

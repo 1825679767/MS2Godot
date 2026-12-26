@@ -43,8 +43,6 @@ public sealed record FurnishingStorage(byte Mode, int Count, int ItemId, long Ui
                 long uid = r.ReadLong();
                 byte rarity = r.ReadByte();
                 int slot = r.ReadInt();
-                if (ItemReader.Known != null && !ItemReader.Known(itemId))
-                    return new FurnishingStorage(mode, 0, itemId, uid, rarity, slot, null, 0);   // the client reads no body
                 var item = ItemReader.ReadItem(r, itemId, rarity, profile);
                 item.Uid = uid;
                 r.ExpectEnd("FurnishingStorage add");

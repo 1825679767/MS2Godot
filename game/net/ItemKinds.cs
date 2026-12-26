@@ -34,8 +34,8 @@ public sealed class ItemKinds
 
     // the client loads the element of the selected environment; an item without one has no data (an empty <item id/> row).
     // GMS2 (item/<a>/<bb>/<id>.xml) gives the same CItemData::Load rows through the table's lazy index.
-    (int Type, bool Skin, bool Ucc, uint SlotMax, string SlotIcon)? Row(int id) =>
-        perItem.Get(id) is { } d ? (d.Type, d.HasSkinType, d.HasCubeTextureMesh, Math.Min(d.SlotMax, 99999u), d.EffectiveSlotIcon) : null;
+    (int Type, bool Skin, bool Ucc, uint SlotMax)? Row(int id) =>
+        perItem.Get(id) is { StandIn: false } d ? (d.Type, d.HasSkinType, d.HasCubeTextureMesh, Math.Min(d.SlotMax, 99999u)) : null;
 
     bool CustomNote(int id)
     {
@@ -67,17 +67,21 @@ public sealed class ItemKinds
     public int TypeOf(int id) => Row(id)?.Type ?? 0;
 
     /// <summary>The icon path of the item's data (KMS CItemData::GetIconPath itemdata.cpp:2070; GMS2 slotIconCustom via
-    /// <see cref="Ms2.Ui.Items.ItemData.EffectiveSlotIcon"/>): null for an unknown item.</summary>
-    public string IconPath(int id) => Row(id) is { } r ? ItemIcon.Path(id, r.SlotIcon) : null;
+    /// <see cref="Ms2.Ui.Items.ItemData.EffectiveSlotIcon"/>): null for an unknown item,
+    /// the stand-in's icon for one the server named (<see cref="Ms2.Ui.Items.ItemDataTable.NoteFromServer"/>).</summary>
+    public string IconPath(int id) => perItem.Get(id)?.IconPath;
 
     /// <summary>Whether the item id has item data (CItem::FUN_140523c40 fails without it).</summary>
     public bool Known(int id) => Row(id) != null;
 
+    /// <summary>Whether a window can show the item: it has item data, or the server named it.</summary>
+    public bool Shown(int id) => perItem.Get(id) != null;
+
     /// <summary>CItemData::HasMaidId (itemdata.cpp:1163): a type 6 subtype 7 item with a maid id.</summary>
     public bool HasMaidId(int id) => perItem.Get(id)?.HasMaidId == true;
 
-    /// <summary>CItem::GetSlotMax: the max stack of an item; 0 for an unknown item.</summary>
-    public uint SlotMax(int id) => Row(id)?.SlotMax ?? 0;
+    /// <summary>CItem::GetSlotMax: the max stack of an item; the largest there is for an unknown item, so its amount is the server's.</summary>
+    public uint SlotMax(int id) => Row(id)?.SlotMax ?? Ms2.Ui.Items.ItemData.StandInSlotMax;
 
     /// <summary>CItemData::HasCubeTextureMesh (itemdata.cpp:987): the item has a UCC cube texture mesh.</summary>
     public bool HasCubeTextureMesh(int id) => Row(id)?.Ucc == true;
@@ -87,7 +91,8 @@ public sealed class ItemKinds
     /// <summary><see cref="TabOf(int, bool)"/> in the current server dialect (stock when no server is joined).</summary>
     public int TabOf(int id) => TabOf(id, Ms2.Net.ServerDialects.Current == Ms2.Net.ServerDialect.Extended);
 
-    /// <summary>The inventory tab of an item (CItemData::FUN_14053e530); 7 when the item is unknown (Unk_Inventory::FUN_140a61870).
+    /// <summary>The inventory tab of an item (CItemData::FUN_14053e530); for an unknown item, where the
+    /// client says 7 (Unk_Inventory::FUN_140a61870), the likely one of its id (<see cref="ItemReader.UnlistedTab"/>).
     /// On the GMS2 data (one file per item) the GMS2 client's own rule (<see cref="Ms2.Ui.Items.ItemData.Gms2InventoryTabOf"/>) in
     /// this client's tab numbers (<see cref="Gms2InventoryTab.FromWire"/>): its survival tab (wire 14, 44 items in the GMS2 data) is
     /// <see cref="ItemBook.SurvivalTab"/>; its pet equipment tab (wire 8, the file type 17, which no GMS2 item has) is -1. With
@@ -95,7 +100,7 @@ public sealed class ItemKinds
     /// (<see cref="Ms2.Ui.Items.ItemData.Gms2ExtendedTab"/>), with its instrument and score tabs.</summary>
     public int TabOf(int id, bool extendedTabs)
     {
-        if (Row(id) is not { } r) return 7;
+        if (Row(id) is not { } r) return ItemReader.UnlistedTab(id);
         if (NoPrefixFile(id) && perItem.Get(id)?.Gms2WireTab(pieceTabOn ??= Ms2.Ui.LobbyFeatures.IsEnabled(packs,
                 Ms2.Ui.Items.ItemData.Gms2PieceTabFeature), extendedTabs) is int wire)
             return Gms2InventoryTab.FromWire(wire, extendedTabs);

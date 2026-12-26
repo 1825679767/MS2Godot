@@ -70,7 +70,9 @@ public sealed partial class InventoryController : UiController, IInventoryBindin
     /// <summary>The movie of the bag, whose pictures and layout the native window takes too.</summary>
     public const string MovieName = "uiinventorydialog";
     public override string Movie => MovieName;
-    protected override bool TweenEnabled => true;   // UIInventoryDialog ctor: SetTweenEnabled(1) (uiinventorydialog.cpp:490)
+    /// <summary>UIInventoryDialog ctor: SetTweenEnabled(1) (uiinventorydialog.cpp:490). Inside another window there is no picture whose
+    /// fading would end the close.</summary>
+    protected override bool TweenEnabled => Native is not { Inside: true };
     protected override string EntityMethod => "changeMoney";
     public override string TypeName => "InventoryDialog";      // GetTypeName @0x141997190
     public override bool KeysWhileTextFocused => true;   // m_5c = 1 in the ctor (uiinventorydialog.cpp:489)
@@ -1908,14 +1910,16 @@ public sealed partial class InventoryController : UiController, IInventoryBindin
         return false;
     }
 
+    /// <summary><see cref="CanRegisterToBlackMarket"/> without its notice and box.</summary>
+    public bool BlackMarketTakes(Item item) => item != null && Model != null && ItemTradeRules.NotLocked(item, Now, out _) && ItemTradeRules.CanRegisterToBlackMarket(item, GemData, Now, out _);
+
     /// <summary>The id of the first item on the shown tab that <see cref="CanRegisterToBlackMarket"/> takes (a scripted run's pick); 0 for none.
     /// The items it passes over raise no notice and no lock box: nobody clicked them.</summary>
     public int FirstRegisterableItemId()
     {
         if (View == null || Model == null) return 0;
         for (int i = 0; i < slotCount; i++)
-            if (ShownItemAt(i) is { } e && ToItem(e, Model.Tables.Items) is { } item && ItemTradeRules.NotLocked(item, Now, out _)
-                && ItemTradeRules.CanRegisterToBlackMarket(item, GemData, Now, out _)) return e.Id;
+            if (ShownItemAt(i) is { } e && ToItem(e, Model.Tables.Items) is { } item && BlackMarketTakes(item)) return e.Id;
         return 0;
     }
 
@@ -1971,19 +1975,29 @@ public sealed partial class InventoryController : UiController, IInventoryBindin
             }
             if (!ItemTradeRules.AsksCount(item, now) || ShiftHeld())
             {
-                book.SendAddItem(item.Uid, (int)item.Count, slot);
-                ItemSound?.Invoke(item);
+                if (book.SendAddItem(item.Uid, (int)item.Count, slot)) ItemSound?.Invoke(item);
             }
-            else ShowTradeCountInput(item.Uid, (int)item.Count, (int)item.Data.SlotMax);
+            else
+            {
+                countAskedIn = book.Number;
+                ShowTradeCountInput(item.Uid, (int)item.Count, (int)item.Data.SlotMax);
+            }
         }
         return 1;
     }
+
+    int? countAskedIn;      // the trade the count was asked for: its box outlives it
+
+    /// <summary>A window that shows the bag inside asks for the part of a stack itself (the item, how many there are): true, and no box
+    /// opens. Its answer is <see cref="TradeIn"/>.</summary>
+    public Func<long, int, bool> TradeCountAsked;
 
     /// <summary>ShowTradeCountInput (@0x14140d200): FUN_140d73e40(5, 0x842, 0, "tradein"), a count box of
     /// GetStringCommon(0x842) with the item uid; the input (mode 1) starts at the count and takes as many digits as the
     /// slot max has (FUN_1412773a0, unit_141274d10_uihelpers.cpp:967).</summary>
     void ShowTradeCountInput(long uid, int count, int max)
     {
+        if (TradeCountAsked?.Invoke(uid, count) == true) return;
         var box = MessageBoxQueue.Create(5, Model.Tables.Common(0x842), null, TradeInBox);
         box.ItemUid = uid;
         box.SetInput(1, count.ToString(System.Globalization.CultureInfo.InvariantCulture), DigitCount(max), 0, 0);
@@ -2006,10 +2020,9 @@ public sealed partial class InventoryController : UiController, IInventoryBindin
             NoticeText?.Invoke(Ms2.Quest.ClientFormat.Format(Model.Tables.Common(0xee), 1, item.Count));
             return;
         }
-        if (Trade() is not { } book) return;
+        if (Trade() is not { } book || countAskedIn is { } asked && asked != book.Number) return;
         int slot = book.Items.FindFreeSlot();
-        if (slot < 0) return;
-        book.SendAddItem(uid, count, slot);
+        if (slot < 0 || !book.SendAddItem(uid, count, slot)) return;
         if (FindItem(uid) is { } sounded) ItemSound?.Invoke(sounded);
     }
 
@@ -2142,6 +2155,11 @@ public sealed partial class InventoryController : UiController, IInventoryBindin
         if (uid == 0 || count <= 0 || FindItem(uid) is not { } item || !IsItemCountValid(uid, count)) return false;
         return Shop() is { } shop && shop.CanSellItem(item) && shop.RequestSellItem(item, count);
     }
+
+    /// <summary>The click sells this item without any question: one plain cheap piece, or an item with a time limit
+    /// (<see cref="TrySellItem"/>, <see cref="ShowSellDialog"/>).</summary>
+    public bool SellsUnasked(Item item) => item != null && Model != null
+        && (ShiftHeld() || ItemTradeRules.HasPeriod(item) || item.Count <= 1 && QuestLinks(item).Count == 0 && !AsksToSell(item, 1));
 
     /// <summary>FUN_141a002b0 (uimessagebox.cpp:2390; the sell, sell confirm and drop boxes' yes): uid 0 passes; otherwise
     /// 1 &lt;= count &lt;= item.Count, else notice 0xee formatted with (1, have) and returns false.</summary>

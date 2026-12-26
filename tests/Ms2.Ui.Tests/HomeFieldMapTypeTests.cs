@@ -24,7 +24,7 @@ public class HomeFieldMapTypeTests
         int ugc = 0;
         foreach (var fd in FieldData.Document(packs).Root!.Elements("fieldData"))
         {
-            var xb = (string)FieldData.SelectedEnvironment(packs, fd)?.Element("xblock")?.Attribute("name");
+            var xb = (string)Ms2.Ui.FeatureElements.SelectEnvironment(packs, fd)?.Element("xblock")?.Attribute("name");
             if (xb == null || (int?)fd.Attribute("id") is not int id) continue;
             if (xb.IndexOf("ugc", StringComparison.OrdinalIgnoreCase) < 0) continue;
             ugc++;

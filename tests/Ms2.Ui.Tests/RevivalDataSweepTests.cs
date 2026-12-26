@@ -85,7 +85,7 @@ public class RevivalDataSweepTests
         foreach (var fd in doc.Root!.Elements("fieldData"))
         {
             // CFieldData::LoadFieldData (fielddata.cpp:583, :591): an entry without a selected environment is skipped, a later id replaces
-            var env = FieldData.SelectedEnvironment(packs, fd);
+            var env = Ms2.Ui.FeatureElements.SelectEnvironment(packs, fd);
             if (env?.Element("xblock")?.Attribute("name") == null) continue;
             if ((int?)fd.Attribute("id") is int id) rows[id] = fd;
         }
@@ -95,7 +95,7 @@ public class RevivalDataSweepTests
         int elsewhere = 0, noPenalty = 0, noHere = 0, meratLimited = 0, home = 0, auto = 0;
         foreach (var (id, fd) in rows.OrderBy(r => r.Key))
         {
-            var env = FieldData.SelectedEnvironment(packs, fd);
+            var env = Ms2.Ui.FeatureElements.SelectEnvironment(packs, fd);
             var prop = env.Element("property") ?? fd.Element("property");
             var want = ClientRead(id, prop);
             var ours = FieldData.FindById(packs, id);
@@ -137,7 +137,7 @@ public class RevivalDataSweepTests
                     string text = want.DeathPenalty == 0 ? "#27c" : "s_msg_die_meso|{0}";
                     if (want.ReturnId != id) text += "\n#27d";
                     Check("the death text", r.C.DeathMessage, text);
-                    Check("the meso cost", r.C.MesoCost, want.MapType == 3 ? 0 : RevivalDialogController.CalcMeso(r.C.Env.Level(), 3, 0));   // min(cap 0.5, ability rate 0): no reduction
+                    Check("the meso cost", r.C.MesoCost, want.MapType == 3 ? 0 : RevivalDialogController.CalcMeso(r.C.Env.Level(), 3, 0, r.C.Env.Locale()));   // min(cap 0.5, ability rate 0): no reduction
                 }
 
                 r.C.OnRevival(1);

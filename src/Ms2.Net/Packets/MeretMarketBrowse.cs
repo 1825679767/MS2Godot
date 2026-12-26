@@ -87,7 +87,7 @@ public sealed class MeratPremiumProduct {
         p.Flags80 = r.ReadInt(); p.Flags84 = r.ReadInt();
         p.BuyLimit = r.ReadByte(); p.BuyLimitMax = r.ReadInt(); p.BuyLimitReset = r.ReadByte();
         p.MinLevel = r.ReadShort(); p.MaxLevel = r.ReadShort(); p.JobFlags = r.ReadInt();
-        p.ItemId = r.ReadInt(); p.Grade = r.ReadByte();
+        p.ItemId = ItemReader.Name(r.ReadInt()); p.Grade = r.ReadByte();
         p.Quantity = r.ReadInt(); p.DurationDays = r.ReadInt(); p.BonusQuantity = r.ReadInt();
         p.CategoryId = r.ReadInt(); p.LimitCount = r.ReadInt();
         p.ValueC4 = r.ReadByte(); p.BannerTag = r.ReadInt();

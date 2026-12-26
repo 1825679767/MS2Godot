@@ -36,6 +36,32 @@ public sealed class GuildBook
     public Func<string, string> CommonByKey = _ => "";
     /// <summary>FUN_140710590: the send (SendOp::Guild 0x4B).</summary>
     public Action<IOutPacket> Send = _ => { };
+
+    /// <summary>The server was asked for something and has not answered yet. The original keeps no such thing; the window drawn by the
+    /// engine holds its buttons for as long, so a double click asks once.</summary>
+    public bool Waiting { get; private set; }
+    public event Action WaitingRefresh;
+    long askedAt;
+    int asks;
+    /// <summary>A question the server never answers holds the buttons no longer than this many milliseconds.</summary>
+    public const int WaitMs = 5000;
+    /// <summary>A clock for the wait, in milliseconds.</summary>
+    public Func<long> ClockMs = () => Environment.TickCount64;
+
+    void Ask(IOutPacket packet)
+    {
+        askedAt = ClockMs();
+        asks++;
+        SetWaiting(true);
+        Send(packet);
+    }
+    void SetWaiting(bool waiting)
+    {
+        if (Waiting == waiting) return;
+        Waiting = waiting;
+        WaitingRefresh?.Invoke();
+    }
+
     /// <summary>CBanTextChecker::CheckGuildName (CommonString GetChecker): null when the name passes, else the message. The
     /// client skips the check without a checker; so does a null here.</summary>
     public Func<string, string> CheckName;
@@ -239,7 +265,7 @@ public sealed class GuildBook
     /// The send is throttled (key 0x6d, 1000 ms); the item data comes from <see cref="UseItems"/>.</summary>
     public bool SendStorageGift(GuildStorageItem item, string receiver)
     {
-        if (!InGuild) return false;
+        if (!InGuild || OldLevels) return false;
         if (PlayerName() is not { } me || !IsMaster(me)) { NoticeId(0x416); return false; }
         if (receiver.Length == 0) return NoticeKey("s_guild_err_empty_member");
         if (FindMemberByName(receiver) == null) { NoticeId(0x40d); return false; }
@@ -361,11 +387,15 @@ public sealed class GuildBook
     /// <summary>GetGuildName.</summary>
     public string GuildName => Info?.Name ?? "";
     /// <summary>GetCapacity (guilddef_1.cpp:1136): the larger of the guild level's capacity and the server's limit (f50); the
-    /// server's alone without a property row, and on the global client without its guild levels (<see cref="LevelCapacity"/>).</summary>
-    public int Capacity => Info == null ? 0 : Math.Max(LevelCapacity ? Property?.Invoke(GuildLevel)?.Capacity ?? 0 : 0, Info.MaxMembers);
-    /// <summary>The guild level's capacity counts: always on the Korean client, with feature GuildSystem01 (0x80) on the global one
-    /// (0x1404cd1c0 there).</summary>
-    public bool LevelCapacity = true;
+    /// server's alone without a property row, and in the older level system (<see cref="OldLevels"/>).</summary>
+    public int Capacity => Info == null ? 0 : Math.Max(!OldLevels ? Property?.Invoke(GuildLevel)?.Capacity ?? 0 : 0, Info.MaxMembers);
+    /// <summary>The global client's rules: one fund, and others may be allowed to use the guild's skills.</summary>
+    public bool Global;
+    /// <summary>The global client without feature GuildSystem01 (0x80 there): the older guild levels (<see cref="OldGuildLevels"/>), places
+    /// that are bought, and no skills of one's own, skill upgrades, hired npcs or gifts.</summary>
+    public bool OldLevels;
+    /// <summary>Paid from the event fund, which the global client does not have.</summary>
+    public bool FromEventFund(GuildSkillTable.Skill s) => s.IsEvent && !Global;
     /// <summary>GetMemberCount.</summary>
     public int MemberCount => Info?.Members.Count ?? 0;
 
@@ -421,7 +451,7 @@ public sealed class GuildBook
     public int GuildLevel => LevelByExp(Info?.Exp ?? 0);
 
     /// <summary>CGuildInfo::GetMaxFund (@0x1404d1e90): the property's fundMax cut to an int, 0 without a property.</summary>
-    public int MaxFund => Property(GuildLevel) is { } p ? (int)p.FundMax : 0;
+    public int MaxFund => OldLevels ? OldGuildLevels.FundMax(Capacity) : Property(GuildLevel) is { } p ? (int)p.FundMax : 0;
 
     /// <summary>IsNotRecentDayChange (@0x14086ace0) against the server time; see <see cref="Ms2.Net.MsTime.IsNotRecentDayChange"/>.</summary>
     public int IsNotRecentDayChange(long time) => Ms2.Net.MsTime.IsNotRecentDayChange(time, ServerTime());
@@ -490,14 +520,14 @@ public sealed class GuildBook
     }
 
     /// <summary>CGuildInfo::GetSkillCost (@0x1404d2510): the row's cost, 0x7fffffff without the row.</summary>
-    public int SkillCost(int id, int level) => SkillTable?.Get(id, level) is { } s ? s.Cost : 0x7fffffff;
+    public int SkillCost(int id, int level) => SkillTable?.Get(id, level) is not { } s ? 0x7fffffff : OldLevels ? OldGuildLevels.SkillCost(MemberCount, s.Cost) : s.Cost;
 
     /// <summary>CGuildManager::GetSkillCostWithEventDiscount (@0x1413bd050): 0 without the row; the event skills take no sale.</summary>
     public int SkillCostWithEventDiscount(int id, int level)
     {
         if (SkillTable?.Get(id, level) is not { } s) return 0;
         long cost = SkillCost(id, level);
-        int discount = s.IsEvent ? 0 : GuildSkillSaleRate();
+        int discount = FromEventFund(s) ? 0 : GuildSkillSaleRate();
         cost -= cost * discount / BonusRateScale;
         return (int)cost;
     }
@@ -563,7 +593,7 @@ public sealed class GuildBook
         if (VsGameRegistered) return false;
         if ((Info?.F350 ?? 0) != 0) { Box?.Invoke(CommonByKey("s_guild_vsGame_another_game_exist")); return false; }
         if (!HasMemberPermission(PlayerName() ?? "", 0x400)) { NoticeId(0x415); return false; }
-        Send(new GuildVsGameRegisterRequest());
+        Ask(new GuildVsGameRegisterRequest());
         return true;
     }
 
@@ -573,7 +603,7 @@ public sealed class GuildBook
     {
         if (!VsGameRegistered) return false;
         if (!HasMemberPermission(PlayerName() ?? "", 0x400)) { NoticeId(0x415); return false; }
-        Send(new GuildVsGameUnregisterRequest());
+        Ask(new GuildVsGameUnregisterRequest());
         return true;
     }
 
@@ -599,9 +629,26 @@ public sealed class GuildBook
         return true;
     }
 
-    /// <summary>CGuildManager m_targetGuildId: the guild the championship sets against this one (SetTargetGuild @0x1413bc1f0,
-    /// SetTargetGuildAndNotify @0x1413bc250). STILL-OPEN: the packet that sets it is not ported, so it stays 0 unless a caller sets it.</summary>
+    /// <summary>CGuildManager m_targetGuildId and m_targetGuildName: the guild the championship takes (SetTargetGuild @0x1413bc1f0,
+    /// SetTargetGuildAndNotify @0x1413bc250): the server enter's and Pvp mode 4's; 0 and empty before one came.</summary>
     public long TargetGuildId { get; set; }
+    public string TargetGuildName { get; set; } = "";
+    /// <summary>SetTargetGuildAndNotify (@0x1413bc250): the answer to <see cref="SendPvp"/> of mode 4, which is no guild packet, ends the wait
+    /// for it. Its box and the dialog's text are the caller's.</summary>
+    public void AnswerTargetGuild(long id, string name)
+    {
+        (TargetGuildId, TargetGuildName) = (id, name ?? "");
+        SetWaiting(false);
+    }
+
+    /// <summary>OnServerEnter's guild part (scenestategame.cpp:2123-2126): the guild the championship takes, which every server sends again
+    /// at the login and at a channel change, then the guild's notice (<see cref="NotifyNoticeIfChanged"/>).</summary>
+    public void ServerEnter(ServerEnter enter)
+    {
+        TargetGuildId = enter.ChampionGuildId;
+        TargetGuildName = enter.ChampionGuildName ?? "";   // the global form has no name
+        NotifyNoticeIfChanged(enter.CharacterId);
+    }
 
     /// <summary>Unk_GuildSeason::FUN_1404c6160 (@0x1404c6160, commonfiles/guilddef_1.cpp:148): the season's begin is before now and its end after.</summary>
     public bool SeasonRunning()
@@ -613,7 +660,7 @@ public sealed class GuildBook
 
     /// <summary>A guild championship send (SendOp::Pvp with the mode): 1 register, 2 unregister (the dialog's unregistPvP box),
     /// 4 SendPVPMode4 (@0x1413bc190, guildmanager.cpp:1204, the checkChampionGuild box).</summary>
-    public void SendPvp(byte mode) => Send(new PvpRequest(mode));
+    public void SendPvp(byte mode) => Ask(new PvpRequest(mode));
 
     /// <summary>SendPVPMode3 (@0x1413bc050, guildmanager.cpp:1179): join the guild's championship match. A PvP state other than 2 is
     /// the notice of common 0x3c5, a target guild other than this one 0x3c7; no local player sends nothing, a dead one gives the
@@ -641,7 +688,7 @@ public sealed class GuildBook
         if (title.Length > 100 || body.Length > 2000 || body.Length < 1 || title.Length < 1) { NoticeId(0x244); return false; }
         if ((CheckMailTitle?.Invoke(title) ?? CheckContent?.Invoke(body)) is { } refused) { ShowNotice(refused); return false; }
         if (!HasMemberPermission(PlayerName() ?? "", 0x80)) { NoticeId(0x415); return false; }
-        Send(new GuildMailRequest(title, body));
+        Ask(new GuildMailRequest(title, body));
         return true;
     }
 
@@ -656,7 +703,7 @@ public sealed class GuildBook
         if ((Info?.CreateTime ?? 0) + 86400 > ServerTime()) return NoticeKey("s_guild_err_cannot_open_event_create_date");
         if (!HasMemberPermission(PlayerName() ?? "", 0x400)) { NoticeId(0x415); return false; }
         if (CustomEvent(id) is not { } custom || IsEventActive(custom)) return false;
-        Send(new GuildEventOpenRequest(id));
+        Ask(new GuildEventOpenRequest(id));
         return true;
     }
 
@@ -669,7 +716,7 @@ public sealed class GuildBook
         if (Events?.Get(id) is not { } ev) return false;
         if (CustomEvent(id) is not { } custom || !IsEventActive(custom)) return false;
         if (FieldId() is int field && field == ev.MapCode) { NoticeId(0x27b); return false; }
-        Send(new GuildEventJoinRequest(id));
+        Ask(new GuildEventJoinRequest(id));
         return true;
     }
 
@@ -687,7 +734,7 @@ public sealed class GuildBook
         uint now = TickMs();
         if (throttle.TryGetValue(key, out uint next) && next > now) return false;
         throttle[key] = unchecked(now + (uint)delay);
-        Send(packet);
+        Ask(packet);
         return true;
     }
 
@@ -737,7 +784,7 @@ public sealed class GuildBook
         if (Houses?.Get(HouseLevel, HouseTheme) is not { } house) return false;
         if (FieldId() is int field && (uint)field == house.FieldId) return NoticeKey("s_common_cant_move_from_here");
         if (!FieldHomeReturnable() && !InHomeField()) return NoticeKey("s_common_cant_move_from_here");
-        Send(new GuildHouseEnterRequest());
+        Ask(new GuildHouseEnterRequest());
         return true;
     }
 
@@ -782,7 +829,7 @@ public sealed class GuildBook
     /// the send of mode 0x72 with the kind, throttled (SendPacketThrottled key 0x72, 1000 ms).</summary>
     public bool UpgradeNpc(int kind)
     {
-        if (!InGuild) return false;
+        if (!InGuild || OldLevels) return false;
         int nextLevel = NpcLevel(kind) + 1;
         if (Npcs?.Get(kind, nextLevel) is not { } npc) return NoticeKey("s_guild_err_max_level");
         if (PlayerName() is not { } me || !IsMaster(me)) { Notice?.Invoke(Common(0x416), 1, true); return false; }
@@ -798,6 +845,17 @@ public sealed class GuildBook
         }
         if (npc.UpgradeCost > Info.Fund) return NoticeKey("s_guild_err_not_enough_guild_fund");
         return SendThrottled(new GuildNpcUpgradeRequest(kind), 0x72, 1000);
+    }
+
+    /// <summary>The older guilds can still get more places (the global client's CGuildInfo::CanExtendCapacity @0x140310f10).</summary>
+    public bool CanExtendCapacity => OldLevels && Capacity < OldGuildLevels.MostPlaces;
+
+    /// <summary>Buy the next step of places (the global client's SendExtendCapacity @0x140a96af0): the master only.</summary>
+    public bool ExtendCapacity()
+    {
+        if (!InGuild || PlayerName() is not { } me || !IsMaster(me) || !CanExtendCapacity) return false;
+        Ask(new GuildExtendCapacityRequest());
+        return true;
     }
 
     /// <summary>CGuildInfo::FUN_1404d3400 for the recall skill: the online members outside a tutorial field
@@ -819,13 +877,14 @@ public sealed class GuildBook
     public bool UseSkill(int id)
     {
         if (!InGuild) return false;
-        if (PlayerName() is not { } me || !IsMaster(me)) { Notice?.Invoke(Common(0x416), 1, true); return false; }
+        // in the global client's older guilds whoever has the right to it (no right: its 0x428, the text that is 0x415 here), else the master
+        if (PlayerName() is not { } me || !(OldLevels ? HasMemberPermission(me, 0x200) : IsMaster(me))) { Notice?.Invoke(Common(OldLevels ? 0x415 : 0x416), 1, true); return false; }
         int level = SkillLevel(id);
         if (SkillTable?.Get(id, level) is not { } s) return false;
         if (GuildLevel < s.RequireLevel) return NoticeKey("s_guild_err_not_enough_guild_level");
-        int fund = s.IsEvent ? Info.EventFund : Info.Fund;
+        int fund = FromEventFund(s) ? Info.EventFund : Info.Fund;
         if (fund < SkillCostWithEventDiscount(id, level))
-            return NoticeKey(s.IsEvent ? "s_guild_err_not_enough_guild_event_fund" : "s_guild_err_not_enough_guild_fund");
+            return NoticeKey(FromEventFund(s) ? "s_guild_err_not_enough_guild_event_fund" : "s_guild_err_not_enough_guild_fund");
         if (Info.Skills.FirstOrDefault(r => r.Id == id) is not { } rec) return false;
         if (!SkillUsable(rec)) return NoticeKey("s_guild_err_cannot_use_skill");
         if (s.FunctionName == "recall")
@@ -834,7 +893,7 @@ public sealed class GuildBook
             if (count <= 0) { CommonBox?.Invoke(RecallChecks.NoGuildMemberNotice); return false; }
             if (!CanRecall(count)) return false;
         }
-        Send(new GuildSkillUseRequest(id));
+        Ask(new GuildSkillUseRequest(id));
         return true;
     }
 
@@ -854,14 +913,14 @@ public sealed class GuildBook
     /// (s_err_lack_meso), the local player, then s_guild_err_cannot_use_skill while the skill's effect is already on the player.</summary>
     public bool UsePersonalSkill(int id)
     {
-        if (!InGuild) return false;
+        if (!InGuild || OldLevels) return false;
         int level = SkillLevel(id);
         if (SkillTable?.Get(id, level) is not { } s || !s.IsPersonal) return false;
         if (GuildLevel < s.RequireLevel) return NoticeKey("s_guild_err_not_enough_guild_level");
         if (Mesos() < PersonalSkillDiscountedCost(id, level)) return NoticeKey("s_err_lack_meso");
         if (Level() == null) return false;     // GetLocalPlayer() == 0
         if (HasOwnEffect?.Invoke((uint)s.AdditionalEffectId, (ushort)s.AdditionalEffectLevel) == true) return NoticeKey("s_guild_err_cannot_use_skill");
-        Send(new GuildPersonalSkillUseRequest(id));
+        Ask(new GuildPersonalSkillUseRequest(id));
         return true;
     }
 
@@ -870,7 +929,7 @@ public sealed class GuildBook
     /// The send is throttled (key 0x5c, 1000 ms).</summary>
     public bool UpgradeSkill(int id)
     {
-        if (!InGuild) return false;
+        if (!InGuild || OldLevels) return false;
         int level = SkillLevel(id);
         if (SkillTable?.Get(id, level) is not { } cur) return false;
         if (SkillTable.Get(id, level + 1) is not { } next) return NoticeKey("s_guild_err_max_level");
@@ -880,9 +939,9 @@ public sealed class GuildBook
             Notice?.Invoke(ClientFormat.Format(CommonByKey("s_guild_err_need_guild_level"), next.RequireLevel), 1, true);
             return false;
         }
-        int fund = cur.IsEvent ? Info.EventFund : Info.Fund;
+        int fund = FromEventFund(cur) ? Info.EventFund : Info.Fund;
         if (next.UpgradeCost > fund)
-            return NoticeKey(cur.IsEvent ? "s_guild_err_not_enough_guild_event_fund" : "s_guild_err_not_enough_guild_fund");
+            return NoticeKey(FromEventFund(cur) ? "s_guild_err_not_enough_guild_event_fund" : "s_guild_err_not_enough_guild_fund");
         SendThrottled(new GuildSkillUpgradeRequest(id), 0x5c, 1000);   // :852
         return true;
     }
@@ -933,7 +992,6 @@ public sealed class GuildBook
     /// <summary>ClearSearchResults: the guild dialog's close clears the results.</summary>
     public void ClearSearchResults() => results.Clear();
 
-    /// <summary>FUN_1413b6370: one Guild packet.</summary>
     /// <summary>OnPacketVsGameTicket (@0x1413c4420, guildmanager.cpp:2653), mode 0x76 and the tail of 0x3d and 0x3e: f354 = the
     /// flag; with the notify flag the line of the register (3 when registered) or unregister ticket key, type 3; then the
     /// dialog's UpdateEventButtons.</summary>
@@ -943,9 +1001,16 @@ public sealed class GuildBook
         VsGameRefresh?.Invoke();
     }
 
-    /// <summary>Applies a Guild packet; false for a type with no case here (the reader keeps it as a bare type), so the
+    /// <summary>FUN_1413b6370: applies one Guild packet; false for a type with no case here (the reader keeps it as a bare type), so the
     /// caller can show it as read but not applied.</summary>
     public bool Apply(GuildMessage m)
+    {
+        int asked = asks;
+        try { return ApplyPacket(m); }
+        finally { if (asks == asked) SetWaiting(false); }      // after it: whoever waits looks at the guild as it is now
+    }
+
+    bool ApplyPacket(GuildMessage m)
     {
         switch (m.Type)
         {
@@ -1742,6 +1807,7 @@ public sealed class GuildBook
     {
         expelledOffline.Clear();   // lines of a login that never reached the HUD are not the next character's
         heldNotice = "";
+        SetWaiting(false);         // no answer to a request of that login comes any more
         if (!InGuild) return;
         ResetGuild();
         StorageHistoryReceived = false;
@@ -1768,11 +1834,18 @@ public sealed class GuildBook
     /// <summary>The kept notice's chat line, once a chat log listens.</summary>
     public void SayHeldNotice()
     {
-        if (heldNotice.Length == 0 || ChatLine == null) return;
+        if (heldNotice.Length == 0 || ChatLine == null && NoticeLine == null) return;
         string notice = heldNotice;
         heldNotice = "";
-        ChatLine(ClientFormat.Format(CommonByKey("s_guild_notify_notify_message"), notice), 0xd);
+        if (NoticeLine != null) NoticeLine(Line(notice), Line(Ms2.Formats.Options.StreamerMode.GuildNotice(notice, true)), 0xd);
+        else ChatLine(Line(notice), 0xd);
+
+        // typed by a member: its signs are no markup of the chat's
+        string Line(string text) => ClientFormat.Format(CommonByKey("s_guild_notify_notify_message"), PlayerText.Escape(text));
     }
+
+    /// <summary>The notice's chat line as it is, as streamer mode shows it, and its chat kind; without a listener it is a <see cref="ChatLine"/>.</summary>
+    public event Action<string, string, int> NoticeLine;
 
     /// <summary>m_nextRefreshTime: the last day check's server time, set by the guild info (:1546) and by Update, 0 after
     /// LeaveGame.</summary>
@@ -1785,6 +1858,7 @@ public sealed class GuildBook
     /// (the same second gives the same answer).</summary>
     public void Update()
     {
+        if (Waiting && ClockMs() - askedAt > WaitMs) SetWaiting(false);
         if (!InGuild) return;
         if (noticeAttendance && GuildChampionshipOpen())
         {
@@ -1827,7 +1901,7 @@ public sealed class GuildBook
         if (CheckName?.Invoke(name) is { } message) { Notice?.Invoke(message, 1, true); return false; }
         if (Level() is not { } level) return false;
         if ((ushort)level <= CreateMinLevel()) { ShowGuildError(1, 0x13, 0); return false; }
-        Send(new GuildCreateRequest(name));
+        Ask(new GuildCreateRequest(name));
         return true;
     }
 
@@ -1835,15 +1909,15 @@ public sealed class GuildBook
     public void Join(long guildId)
     {
         if (myRequests.Count >= 10) { ShowGuildError(0x52, 0x25, 0); return; }
-        Send(new GuildJoinRequestSend(guildId));
+        Ask(new GuildJoinRequestSend(guildId));
     }
 
     /// <summary>SendGuildMode83 (@0x1413bc540): cancel a join request.</summary>
-    public void CancelJoin(long id) => Send(new GuildJoinCancelRequest(id));
+    public void CancelJoin(long id) => Ask(new GuildJoinCancelRequest(id));
 
     /// <summary>SendGuildMode84 (@0x1413bc5b0): answer a join request sent to the guild (the id is the request's, the
     /// movie hands it back as its requestSn).</summary>
-    public void Respond(long id, bool accept) => Send(new GuildRespondRequest(id, accept));
+    public void Respond(long id, bool accept) => Ask(new GuildRespondRequest(id, accept));
 
     /// <summary>SendGuildMode85 (@0x1413bc630): in a guild, ask for the join requests sent to the guild. The client asks
     /// from a member with the invite right when the local player is complete.</summary>
@@ -1865,7 +1939,7 @@ public sealed class GuildBook
         string myName = PlayerName();
         if (string.IsNullOrEmpty(myName)) return;
         if (IsMaster(myName)) { Notice?.Invoke(Common(0x396), 1, true); return; }
-        Send(new GuildLeaveRequest());
+        Ask(new GuildLeaveRequest());
     }
 
     /// <summary>SendGuildMode2 (@0x1413b7020): disband the guild. The client sends it only from the master of a
@@ -1878,7 +1952,7 @@ public sealed class GuildBook
         if (string.IsNullOrEmpty(myName)) return false;
         if (MemberCount > 1) { Box?.Invoke(Common(0x40e)); return false; }
         if (!IsMaster(myName)) return false;
-        Send(new GuildBreakRequest());
+        Ask(new GuildBreakRequest());
         return true;
     }
 
@@ -1915,7 +1989,7 @@ public sealed class GuildBook
         if (!HasMemberPermission(myName, 2)) { NoticeId(0x415); return false; }
         if (MemberCount >= Capacity) { Box?.Invoke(Common(0x40f)); return false; }
         Sound?.Invoke("PC_InviteSuccess");
-        Send(new GuildInviteRequest(name));
+        Ask(new GuildInviteRequest(name));
         return true;
     }
 
@@ -1930,7 +2004,7 @@ public sealed class GuildBook
         if (!InGuild) return;
         if (!HasMemberPermission(myName, 4)) return;
         if (IsMaster(name)) return;
-        Send(new GuildExpelRequest(name));
+        Ask(new GuildExpelRequest(name));
     }
 
     /// <summary>SendGuildMode10 (@0x1413b78c0): set a member's grade — a name of 2 to 0x18 characters (else the client
@@ -1944,7 +2018,7 @@ public sealed class GuildBook
         if (!InGuild) return;
         if (grade <= 0 || grade > MaxGradeIndex) return;
         if (!HasMemberPermission(myName, 0x20)) return;
-        Send(new GuildMemberGradeRequest(name, grade));
+        Ask(new GuildMemberGradeRequest(name, grade));
     }
 
     /// <summary>SendGuildMode63 (@0x1413b7ad0): hand the master over — not the own name, in a guild, from the master.</summary>
@@ -1956,7 +2030,7 @@ public sealed class GuildBook
         if (string.Equals(myName, name, StringComparison.OrdinalIgnoreCase)) return;
         if (!InGuild) return;
         if (!IsMaster(myName)) return;
-        Send(new GuildChangeMasterRequest(name));
+        Ask(new GuildChangeMasterRequest(name));
     }
 
     /// <summary>FUN_1413b7c70 (@0x1413b7c70): a guild text of a kind. In a guild; kind 0 at most 1000 characters from the
@@ -1978,7 +2052,7 @@ public sealed class GuildBook
             if (BannedWord?.Invoke(text) == true) return false;
         }
         if (!ContentPasses(text)) return false;
-        Send(new GuildTextRequest(kind, text));
+        Ask(new GuildTextRequest(kind, text));
         return true;
     }
 
@@ -1989,7 +2063,7 @@ public sealed class GuildBook
         if (!InGuild) return false;
         if (text.Length > 0x14) return false;
         if (!ContentPasses(text)) return false;
-        Send(new GuildMemoRequest(text));
+        Ask(new GuildMemoRequest(text));
         return true;
     }
 
@@ -2006,7 +2080,7 @@ public sealed class GuildBook
         if (!IsMaster(myName)) return;
         if (index < 0 || index >= 6) return;
         if (index > MaxGradeIndex + 1) return;
-        Send(new GuildGradeRequest(index, grade));
+        Ask(new GuildGradeRequest(index, grade));
     }
 
     /// <summary>SendGuildMode68 (@0x1413b8e60): the guild's propensity — in a guild, not the one it has, with the invite
@@ -2018,7 +2092,7 @@ public sealed class GuildBook
         if (!InGuild) return;
         if (PropensityFocus == focus && Propensity == value) return;
         if (!HasMemberPermission(myName, 2)) return;
-        Send(new GuildPropensityRequest(focus, value));
+        Ask(new GuildPropensityRequest(focus, value));
     }
 
     /// <summary>SendGuildMode86 (@0x1413bc6a0): not in a guild, ask for this character's join requests.</summary>

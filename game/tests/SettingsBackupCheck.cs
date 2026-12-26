@@ -113,6 +113,7 @@ public partial class SettingsBackupDriver : Node
         int otherLanguage = GameOptions.OfferedLanguages.Where(l => l != runLanguage).DefaultIfEmpty(-1).First();
         bool runPathTracing = Settings.PathTracing;   // read once: the run keeps it
 
+        Settings.OriginalInventory = true;      // steps 1a and 1b read the original window's own objects
         // 1a) Lobby (Login Simple Mode): native Game tab is disabled, so Settings backup buttons live in their own section
         //     on Graphics (the page the lobby opens on), not on Experimental.
         var assets = UiAssets.Shared(Ms2.Formats.Pack.PackSet.Shared(Settings.DataDir));

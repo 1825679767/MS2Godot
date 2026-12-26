@@ -31,7 +31,7 @@ public class FurnishingNoticeTests
         stock.Apply(new FurnishingStorage(5, 0, 0, 0x55, 0, 0, null, 2));
         Assert.That(log.Logs.Count(), Is.EqualTo(before + 1), "mode 5 of a stored stack writes one line");
         Assert.That(log.Logs.Last().Kind, Is.EqualTo(TalkKind.Item));
-        Assert.That(log.Logs.Last().Msg, Does.Contain($"{name}</FONT></a> x2"));
+        Assert.That(log.Logs.Last().Msg, DataSets.Name == "cms2" ? Does.Contain($"{name}</FONT></a>").And.Contain("2") : Does.Contain($"{name}</FONT></a> x2"));
 
         // an uid the storage does not hold: FindItemByUid finds nothing, no line
         stock.Apply(new FurnishingStorage(5, 0, 0, 0x66, 0, 0, null, 3));

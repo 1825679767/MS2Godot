@@ -1,0 +1,14 @@
+[gd_scene load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://tests/RemoteEntryCostCheck.cs" id="1"]
+
+[node name="PoseCostPlayers" type="Node"]
+
+[node name="Screen" type="SubViewport" parent="."]
+own_world_3d = true
+size = Vector2i(1920, 1080)
+render_target_update_mode = 4
+
+[node name="RemoteEntryCostCheck" type="Node3D" parent="Screen"]
+script = ExtResource("1")
+Crowd = true

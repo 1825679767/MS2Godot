@@ -86,6 +86,39 @@ public sealed partial class MessageBoxContent
         return (text, false);
     }
 
+    /// <summary>The line is a number, which the pad's left and right change.</summary>
+    public bool IsNumber(int at) => Open && (uint)at < (uint)Entries.Count && Entries[at].Kind != EntryKind.Text;
+
+    /// <summary>One more or less, for the pad's left and right. A count begins as all there is, so it does not go above that; money goes
+    /// by its first digit, in thousands at the least. The box's caller refuses too much, as it does what is typed.</summary>
+    public void StepBy(int at, int by)
+    {
+        if (!IsNumber(at)) return;
+        var e = Entries[at];
+        if (e.Kind == EntryKind.Amount) SetAmount(Amount + by);
+        else
+        {
+            if (!Read(e.Text, out long n)) n = 0;
+            if (e.Kind == EntryKind.Number)
+            {
+                long most = Read(fields.GetValueOrDefault("inputDefault") as string ?? "", out long all) && all > 0 ? all : long.MaxValue;
+                n = Math.Clamp(n + by, 1, most);
+            }
+            else n = NextMoney(n, by);
+            string text = e.Kind == EntryKind.Money ? Grouped(Said(n)) : Said(n);
+            if (text.Length <= e.MaxChars) e.Text = Typed(at, text).Text;
+        }
+        EntrySet?.Invoke(at);
+    }
+
+    /// <summary>The next amount with one digit and zeros: 9,000, 10,000, 20,000.</summary>
+    internal static long NextMoney(long n, int by)
+    {
+        long from = by > 0 ? n : n - 1, step = 1000;
+        while (from / step >= 10) step *= 10;
+        return by > 0 ? (n / step + 1) * step : n <= 0 ? 0 : from / step * step;
+    }
+
     /// <summary>The text of a line by the box's caller.</summary>
     public void Put(int at, string text)
     {
@@ -105,7 +138,7 @@ public sealed partial class MessageBoxContent
     string Counted(string message)
     {
         if (!CountsLetters) return message;
-        return $"{message} (Max {Said((long)Entries[0].Text.Length)} / {Said((long)Entries[0].MaxChars)}{Field("textCountMsg")})";
+        return $"{message} ({Field("maxLineMsg")} {Said((long)Entries[0].Text.Length)} / {Said((long)Entries[0].MaxChars)}{Field("textCountMsg")})";
     }
 
     /// <summary>What was typed, as the answer carries it.</summary>

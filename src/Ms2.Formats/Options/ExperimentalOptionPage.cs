@@ -966,7 +966,10 @@ public static class ExperimentalOptionPage
     public readonly record struct ActionItem(string Key, string Control, string Label, string Note);
 
     /// <summary>Action buttons grouped under their owning tab and section header.</summary>
-    public static readonly (OwnOptionTab Tab, string Header, ActionItem[] Items)[] ActionSections =
+    public static readonly (OwnOptionTab Tab, string Header, ActionItem[] Items)[] ActionSections = ActionSections1();
+
+    // ActionSections in a method of its own: a static constructor with every table of this class has a stack frame Mono on ARM64 may not handle (docs/stack-frames.md)
+    static (OwnOptionTab Tab, string Header, ActionItem[] Items)[] ActionSections1() => new (OwnOptionTab Tab, string Header, ActionItem[] Items)[]
     {
         (OwnOptionTab.Backup, "Backup & Support", new[]
         {
@@ -1104,7 +1107,10 @@ public static class ExperimentalOptionPage
     /// <summary>All port-added sections in display order inside each owning tab. Empty <c>Items</c> sections hold
     /// choices/sliders/actions defined in <see cref="ChoiceSections"/>, <see cref="SectionSliders"/> or
     /// <see cref="ActionSections"/> under the same <c>(Tab, Header)</c>.</summary>
-    public static readonly (OwnOptionTab Tab, string Header, SectionItem[] Items)[] PageSections =
+    public static readonly (OwnOptionTab Tab, string Header, SectionItem[] Items)[] PageSections = [.. PageSections1(), .. PageSections2(), .. PageSections3(), .. PageSections4()];
+
+    // PageSections in 4 parts: one method with all of it has a stack frame Mono on ARM64 may not handle (docs/stack-frames.md)
+    static (OwnOptionTab Tab, string Header, SectionItem[] Items)[] PageSections1() => new (OwnOptionTab Tab, string Header, SectionItem[] Items)[]
     {
         // ---- Graphics: Basic Settings (GraphicOptionPage) ----
         (OwnOptionTab.Graphics, "Frame rate", new[]
@@ -1203,6 +1209,9 @@ public static class ExperimentalOptionPage
             B("music_short_pause", "m_musicShortPause", "Shorter pause between songs",
                 "Skips the long silence between songs. Applies at once."),
         }),
+    };
+    static (OwnOptionTab Tab, string Header, SectionItem[] Items)[] PageSections2() => new (OwnOptionTab Tab, string Header, SectionItem[] Items)[]
+    {
         (OwnOptionTab.SoundOutput, "Headphones", new[]
         {
             B("headphone_spatial_audio", "m_headphoneSpatialAudio", "Headphone spatial audio",
@@ -1307,6 +1316,9 @@ public static class ExperimentalOptionPage
             B(CombatOptions.InactiveBarCooldownsKey, "m_inactiveBarCooldowns", "Off-bar cooldown tracker",
                 "Shows cooldowns from other pages. Applies at once."),
         }),
+    };
+    static (OwnOptionTab Tab, string Header, SectionItem[] Items)[] PageSections3() => new (OwnOptionTab Tab, string Header, SectionItem[] Items)[]
+    {
         (OwnOptionTab.Combat, "Skill Effects", NoItems),
         (OwnOptionTab.Windows, "Windows", new[]
         {
@@ -1402,6 +1414,9 @@ public static class ExperimentalOptionPage
                 "Fetches release list once a day. Applies after a restart.", def: false,
                 applies: OptionApplies.Restart),
         }),
+    };
+    static (OwnOptionTab Tab, string Header, SectionItem[] Items)[] PageSections4() => new (OwnOptionTab Tab, string Header, SectionItem[] Items)[]
+    {
         // ---- Controls: Gamepad Settings (GamePadOptionPage, or our entry without the pad feature) ----
         (OwnOptionTab.GamePad, "Gamepad", new[]
         {
@@ -1506,7 +1521,10 @@ public static class ExperimentalOptionPage
     };
 
     /// <summary>Dropdown choices per <c>(Tab, Header)</c>, placed after that section's check boxes / ints.</summary>
-    public static readonly (OwnOptionTab Tab, string Header, ChoiceOption[] Options)[] ChoiceSections =
+    public static readonly (OwnOptionTab Tab, string Header, ChoiceOption[] Options)[] ChoiceSections = ChoiceSections1();
+
+    // ChoiceSections in a method of its own: a static constructor with every table of this class has a stack frame Mono on ARM64 may not handle (docs/stack-frames.md)
+    static (OwnOptionTab Tab, string Header, ChoiceOption[] Options)[] ChoiceSections1() => new (OwnOptionTab Tab, string Header, ChoiceOption[] Options)[]
     {
         (OwnOptionTab.Combat, "Combat", new[]
         {

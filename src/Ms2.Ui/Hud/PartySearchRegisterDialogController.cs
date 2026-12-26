@@ -27,8 +27,24 @@ public sealed class PartySearchRegisterDialogController : ModalDialogController,
     /// <summary>The movie class (dialog.PartySearchRegisterDialog) adds no public method, so the entity is found by its class.</summary>
     const string EntityClass = "scaleform.ms2.controls.dialog.PartySearchRegisterDialog";
 
+    /// <summary>The window drawn by the engine; null while the movie shows it.</summary>
+    public IPartyRegisterWindow Native { get; set; }
+    public override bool CoversStage => Native is { CoversStage: true };
+    public override bool EscapeKey() => !IsClosed && Native?.StepBack() == true || base.EscapeKey();
+
+    protected override bool AlignEntity(double stageW, double stageH)
+    {
+        if (Native == null) return base.AlignEntity(stageW, stageH);
+        if (CoversStage) return true;
+        var (w, h) = Native.CentredSize;
+        Host.Set(Host.Entity, "x", (stageW - w) / 2);
+        Host.Set(Host.Entity, "y", (stageH - h) / 2);
+        return true;
+    }
+
     public override AsObject FindEntity()
     {
+        if (Native != null) return Native.Open(Host);
         static bool Is(AsClass k) { for (; k != null; k = k.Super) if (k.Name == EntityClass) return true; return false; }
         static Ms2.Avm2.Flash.AsDisplayObject Walk(Ms2.Avm2.Flash.AsDisplayObject o)
         {
@@ -69,6 +85,8 @@ public sealed class PartySearchRegisterDialogController : ModalDialogController,
     /// <summary>The party search window is open (GetPartySearchDialog(0x4eda)).</summary>
     public Func<bool> SearchDialogOpen = () => true;
     public Action<MessageBoxData> ShowBox = MessageBoxQueue.Show;
+    /// <summary>FUN_14151f200: the answered box goes and the next one that waits is shown.</summary>
+    public Action NextBox = MessageBoxQueue.Next;
 
     /// <summary>
     /// OnLoadComplete (@0x141320a10): UIModalDialog's, BindCloseButton("m_closeButton"); with no search window it closes.
@@ -80,8 +98,9 @@ public sealed class PartySearchRegisterDialogController : ModalDialogController,
     public override void OnLoadComplete()
     {
         base.OnLoadComplete();
-        BindCloseButton("m_closeButton");
+        if (Native == null) BindCloseButton("m_closeButton");
         if (!SearchDialogOpen()) { Close(); return; }
+        if (Native != null) { ShowNative(); return; }
         var combo = Host.Child("m_maxUserCountCombo");
         var title = Host.Child("m_inputTitle");
         var check = Host.Child("m_checkAllowAutoJoin");
@@ -103,9 +122,10 @@ public sealed class PartySearchRegisterDialogController : ModalDialogController,
         var own = book.Recruitment;
         if (own.IsEmpty)
         {
-            Host.Set(title, "text", SavedTitle);
-            Host.Set(check, "selected", SavedAutoJoin);
-            Host.Set(combo, "selectedIndex", ComboValues.Count - 1);
+            var shown = typed ?? (SavedTitle, SavedAutoJoin, ComboValues.Count - 1);
+            Host.Set(title, "text", shown.Title);
+            Host.Set(check, "selected", shown.AutoJoin);
+            Host.Set(combo, "selectedIndex", shown.Row);
             Host.SetVisible(register, true);
             Host.SetVisible(remove, false);
         }
@@ -120,6 +140,25 @@ public sealed class PartySearchRegisterDialogController : ModalDialogController,
             Host.SetVisible(register, false);
             Host.SetVisible(remove, true);
         }
+        typed = null;
+    }
+
+    void ShowNative()
+    {
+        var own = book.Recruitment;
+        if (typed is { } t && own.IsEmpty) Native.Show(ComboValues, t.Row, t.Title, t.AutoJoin, false);
+        else if (own.IsEmpty) Native.Show(ComboValues, ComboValues.Count - 1, SavedTitle, SavedAutoJoin, false);
+        else Native.Show(ComboValues, FindMaxUserCountIndex(own.MaxMembers), own.Title, own.AutoJoin, true);
+        typed = null;
+    }
+
+    (string Title, bool AutoJoin, int Row)? typed;
+    /// <summary>The open window is about to be drawn in another form: what is written in it goes on there.</summary>
+    public void KeepTyped()
+    {
+        if (Native != null) typed = (Native.Title, Native.AutoJoin, Native.Chosen);
+        else if (Host?.Entity != null && Host.Child("m_inputTitle") is { } title && Host.Child("m_checkAllowAutoJoin") is { } check && Host.Child("m_maxUserCountCombo") is { } combo)
+            typed = (Rt.ToString(Host.Get(title, "text")) ?? "", Rt.ToBoolean(Host.Get(check, "selected")), Rt.ToInt32(Host.Get(combo, "selectedIndex")));
     }
 
     /// <summary>vfunc_67 (@0x141320900): UIModalDialog's close, then m_180.Reset (no text, flag 1).</summary>
@@ -133,7 +172,8 @@ public sealed class PartySearchRegisterDialogController : ModalDialogController,
     /// <summary>vfunc_13 (@0x141321960): Enter or Tab go to the movie's onProcessKey.</summary>
     public void Key(bool enter)
     {
-        if (Host?.Entity != null) Host.Invoke("onProcessKey", (object)(enter ? "onEnterKey" : "onTabKey"));
+        if (Native != null) { if (!IsClosed) Native.Key(enter); }
+        else if (Host?.Entity != null) Host.Invoke("onProcessKey", (object)(enter ? "onEnterKey" : "onTabKey"));
     }
 
     /// <summary>ClearRegisteredTitle (@0x141321d30): the saved title emptied (a register refused for its title).</summary>
@@ -142,8 +182,10 @@ public sealed class PartySearchRegisterDialogController : ModalDialogController,
     /// <summary>GetSelectedMaxUserCount (@0x141322020): the combo row's value, 10 for no valid row.</summary>
     int GetSelectedMaxUserCount()
     {
-        if (Host?.Entity == null || Host.Child("m_maxUserCountCombo") is not { } combo) return DefaultMaxMembers;
-        int row = Rt.ToInt32(Host.Get(combo, "selectedIndex"));
+        int row;
+        if (Native != null) row = Native.Chosen;
+        else if (Host?.Entity == null || Host.Child("m_maxUserCountCombo") is not { } combo) return DefaultMaxMembers;
+        else row = Rt.ToInt32(Host.Get(combo, "selectedIndex"));
         return row < 0 || row >= ComboValues.Count ? DefaultMaxMembers : ComboValues[row];
     }
 
@@ -181,9 +223,18 @@ public sealed class PartySearchRegisterDialogController : ModalDialogController,
     /// <summary>OnRegisterClicked (@0x141322400): m_180 takes the trimmed title and the check; a sent register closes.</summary>
     public void OnRegisterClicked()
     {
-        if (Host?.Entity == null || Host.Child("m_inputTitle") is not { } title || Host.Child("m_checkAllowAutoJoin") is not { } check) return;
-        pendingTitle = (Rt.ToString(Host.Get(title, "text")) ?? "").Trim();
-        pendingAutoJoin = Rt.ToBoolean(Host.Get(check, "selected"));
+        if (Native != null)
+        {
+            // one that closes has sent its listing
+            if (IsClosed || CloseRuns) return;
+            (pendingTitle, pendingAutoJoin) = (Native.Title.Trim(), Native.AutoJoin);
+        }
+        else if (Host?.Entity == null || Host.Child("m_inputTitle") is not { } title || Host.Child("m_checkAllowAutoJoin") is not { } check) return;
+        else
+        {
+            pendingTitle = (Rt.ToString(Host.Get(title, "text")) ?? "").Trim();
+            pendingAutoJoin = Rt.ToBoolean(Host.Get(check, "selected"));
+        }
         if (ValidateAndSend(pendingTitle, pendingAutoJoin, false)) Close();
     }
 
@@ -194,6 +245,7 @@ public sealed class PartySearchRegisterDialogController : ModalDialogController,
     /// silently and closes when it passes.</summary>
     public bool OnMessageBox(MessageBoxController sender, int button, string tag)
     {
+        NextBox();
         if (button != 0) return true;
         if (tag == "remove") { book.RemoveRecruit(); Close(); }
         else if (tag == "modify" && ValidateAndSend(pendingTitle, pendingAutoJoin, true)) Close();

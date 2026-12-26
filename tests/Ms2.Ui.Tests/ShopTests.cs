@@ -12,6 +12,7 @@ namespace Ms2.Ui.Tests;
 
 /// <summary>The npc shop (uishopdialog) run by its own ActionScript with UIShopDialog's C++ side (needs MS2_DATA).</summary>
 [DataFixture]
+[Parallelizable(ParallelScope.Children)]   // 427 tests of ~2 s each: one after the other they were the whole wall time of their group; each builds its own host and model
 public partial class ShopTests
 {
     static PackSet packs { get => packsBySet.Value; set => packsBySet.Value = value; }
@@ -21,13 +22,16 @@ public partial class ShopTests
 
     static PackSet Packs()
     {
-        if (packs == null)
+        lock (packsBySet)   // the tests of a fixture run side by side
         {
-            var d = DataSets.Dir();
-            packs = TestData.Packs(d);
-            src = TestData.Movies(packs);
+            if (packs == null)
+            {
+                var d = DataSets.Dir();
+                packs = TestData.Packs(d);
+                src = TestData.Movies(packs);
+            }
+            return packs;
         }
-        return packs;
     }
 
     static UiModel NewModel() => NewModel(new GameTables(Packs(), "en"));
@@ -54,7 +58,7 @@ public partial class ShopTests
         public void Write(string file, string text) => Files[file] = text;
     }
 
-    static (UiHost, ShopController) Load(UiModel model, ICharacterFolder folder = null, int shopType = 0, Action<UiHost> beforeLoad = null,
+    internal static (UiHost, ShopController) Load(UiModel model, ICharacterFolder folder = null, int shopType = 0, Action<UiHost> beforeLoad = null,
         ShopProduct[] products = null, NpcShopEventValues events = null, bool newTab = false)
     {
         var c = new ShopController { Categories = new ShopCategoryTable(Packs()), Npcs = new Ms2.Formats.World.NpcTable(Packs()) };
@@ -1262,7 +1266,7 @@ public partial class ShopTests
         Assert.That(categories, Is.GreaterThan(5));
         Assert.That(tabs, Is.GreaterThan(categories));
         // a tab name the table lacks is lacking in the data's string file itself, or is a row of a locale or feature the client skips (FUN_141813c80), never lost by the lookup
-        var raw = Ms2.Formats.Text.PackXml.Parse(packs.Read("Xml", "string/en/categoryname.xml")).Root.Elements("key")
+        var raw = Ms2.Formats.Text.PackXml.Parse(packs.Read("Xml", $"string/{Ms2.Formats.World.GameStrings.Folder(packs, "en")}/categoryname.xml")).Root.Elements("key")
             .Where(k => !string.IsNullOrEmpty((string)k.Attribute("name")) && FeatureElements.IsAvailable(packs, k)).Select(k => (string)k.Attribute("id")).ToHashSet();
         Assert.That(nameless.Where(n => raw.Contains(n.Substring(n.IndexOf(':') + 1))), Is.Empty, "tab names the string file has but the lookup lost");
     }
@@ -3165,7 +3169,7 @@ public partial class ShopTests
         var packs = Packs();
         var model = NewModel();
         var checker = Ms2.Formats.Text.BanTextChecker.FromPacks(packs, "en");
-        var banXml = Ms2.Formats.Text.PackXml.Text(packs.Read("Xml", "string/en/banword.xml"));
+        var banXml = Ms2.Formats.Text.PackXml.Text(packs.Read("Xml", $"string/{Ms2.Formats.World.GameStrings.Folder(packs, "en")}/banword.xml"));
         string banned = System.Xml.Linq.XDocument.Parse(banXml).Root.Elements("key")
             .Select(k => ((string)k.Attribute("name") ?? "").Trim())
             .First(w => w.Length >= 3 && w.All(char.IsAsciiLetter) && checker.CheckMarketSearchText(w, out _) != 0);

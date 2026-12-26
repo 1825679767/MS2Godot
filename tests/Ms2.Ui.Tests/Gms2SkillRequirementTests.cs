@@ -1,5 +1,6 @@
 using System.Xml.Linq;
 using Ms2.Formats.Pack;
+using Ms2.Formats.Text;
 using Ms2.Formats.World;
 using Ms2.Net.Packets;
 using Ms2.Ui.Skills;
@@ -44,8 +45,8 @@ public class Gms2SkillRequirementTests
               <level value="4" />
             </ms2>
             """);
-        List<XElement> collect(XElement parent, string child, string key) =>
-            parent.Elements(child).Where(e => (string)e.Attribute("feature") != "Off").ToList();
+        List<TableXml.Node> collect(TableXml.Node parent, string child, string key) =>
+            parent.Elements(child).ToList().Where(e => e["feature"] != "Off").ToList();
         var d = new JobSkillData();
         d.LoadGms2Upgrade(skill, collect);
         Assert.That(d.RequireLevel, Is.EqualTo(new ushort[] { 0, 20, 30 }));
@@ -125,9 +126,9 @@ public class Gms2SkillRequirementTests
     static JobSkillData Picked(XElement root, string feature)
     {
         var d = new JobSkillData();
-        d.LoadGms2Upgrade(root, (parent, child, _) => parent.Elements(child).GroupBy(l => (string)l.Attribute("value"))
-            .Select(g => g.FirstOrDefault(l => (string)l.Attribute("feature") == feature) ?? g.FirstOrDefault(l => l.Attribute("feature") == null))
-            .Where(l => l != null).ToList());
+        d.LoadGms2Upgrade(root, (parent, child, _) => parent.Elements(child).ToList().GroupBy(l => l["value"])
+            .Select(g => g.FirstOrDefault(l => l["feature"] == feature) is { Exists: true } own ? own : g.FirstOrDefault(l => l["feature"] == null))
+            .Where(l => l.Exists).ToList());
         return d;
     }
 

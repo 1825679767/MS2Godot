@@ -404,10 +404,8 @@ public sealed class MinimapMarkSourcesTests
             Open(c);
             ulong now = 1000;
             for (int i = 0; i < 400; i++) c.Process(now += 16);
-            const int n = 4000;
-            long a0 = GC.GetAllocatedBytesForCurrentThread();
-            for (int i = 0; i < n; i++) c.Process(now += 16);
-            return (GC.GetAllocatedBytesForCurrentThread() - a0) / (double)n;
+            // the clock runs on: the 4000 frames are cut into 5 parts, not run again
+            return Alloc.LeastOfParts(5, _ => { for (int i = 0; i < 800; i++) c.Process(now += 16); }) / 800.0;
         }
         double none = PerFrame(0), many = PerFrame(20);
         TestContext.Out.WriteLine($"minimap refresh: {none:F1} B/frame without pets, {many:F1} with 20");

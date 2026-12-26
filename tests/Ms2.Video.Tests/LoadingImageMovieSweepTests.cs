@@ -13,19 +13,13 @@ namespace Ms2.Video.Tests;
 [DataFixture]
 public class LoadingImageMovieSweepTests
 {
-    static readonly string[] Archives = { "Resource/Movie/Common", "Resource/Movie/Item", "Resource/Movie/Emotion" };
-
     static UsmVideo Open(PackSet packs, string path)
     {
-        foreach (var archive in Archives)
-        {
-            var entry = packs.FindByFileName(archive, path);
-            if (entry != null) return UsmVideo.Open(packs.Read(archive, entry));
-        }
-        return null;
+        var (archive, entry) = MovieFiles.Find(packs, path);
+        return entry == null ? null : UsmVideo.Open(packs.Read(archive, entry));
     }
 
-    /// <summary>The expectations follow the data read (KMS or GMS2 tables), not the fixture's variable: a GMS2 run points both at GMS2.</summary>
+    /// <summary>The expectations follow the data read (its region folder), not the fixture's variable: a GMS2 run points both at GMS2.</summary>
     [Test]
     [GameData]
     public void EveryFieldEnterMovieResolvesAndDecodes()
@@ -33,9 +27,9 @@ public class LoadingImageMovieSweepTests
         var data = DataSets.Dir();
         string variable = DataSets.Var;
         using var packs = new PackSet(data);
-        bool kms = TablePath.Region(e => packs.Exists("Xml", e)) == "kr";
+        string region = TablePath.Region(e => packs.Exists("Xml", e));
         const int rows = 18;
-        var (startMapMovie, startMapOnce) = kms ? ("Common/Common_Opening.usm", false) : ("Common/MS2IntroStory.usm", true);
+        var (startMapMovie, startMapOnce) = region != "na" ? ("Common/Common_Opening.usm", false) : ("Common/MS2IntroStory.usm", true);
         var table = new LoadingImageTable(packs, Ms2.Ui.LobbyFeatures.LocaleOf(packs));
         var movies = table.Movies().ToList();
         foreach (var m in movies) TestContext.Out.WriteLine($"{variable}: {m.Map} from {m.Index}: {m.File}{(m.OneTime ? " (once)" : "")}");
@@ -53,7 +47,7 @@ public class LoadingImageMovieSweepTests
         Assert.That(movies.Single(m => m.Map == 52000001).OneTime, Is.EqualTo(startMapOnce));
         Assert.That(table.MovieFile(52000001, 0, id => id == 52000001), startMapOnce ? Is.Empty : Is.EqualTo(startMapMovie));
 
-        if (!File.Exists(Path.Combine(data, "Resource/Movie/Common.m2d"))) Assert.Ignore($"{variable} has no Resource/Movie/Common.m2d");
+        if (MovieFiles.ArchivesOf(data).Length == 0) Assert.Ignore($"{variable} has no movie archives");
         var bad = new List<string>();
         foreach (var file in movies.Select(m => m.File).Distinct(StringComparer.OrdinalIgnoreCase))
         {

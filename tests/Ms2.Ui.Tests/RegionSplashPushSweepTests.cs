@@ -118,9 +118,11 @@ public class RegionSplashPushSweepTests
             if (push == 0) c.None++;
             else if (up) c.Up++;
             else c.Side++;
-            // kind 6 runs along -forward of a zero rotation; kinds 1, 2, 4 and 5 have the record's position, direction or owner
-            bool expectRun = push != 0 && attack.PushDistance > 0f && attack.PushDuration > 0f;
-            if (push == 0 && body.Push.Running) c.Wrong.Add($"{id}: no push in the data, but a push runs");
+            // kind 6 runs along -forward of a zero rotation; kinds 1, 2, 4 and 5 have the record's position, direction or owner. Any other
+            // kind the client has no case for (the Chinese data's skill 10500294 has 7): no push
+            bool known = push is 1 or 2 or 4 or 5 or 6;
+            bool expectRun = known && attack.PushDistance > 0f && attack.PushDuration > 0f;
+            if (!known && body.Push.Running) c.Wrong.Add($"{id}: push {push} in the data, but a push runs");
             else if (expectRun && !(body.Push.Running && body.Push.Lift == up && change == HitReaction.Change.Hit))
                 c.Wrong.Add($"{id}: push {push} up {attack.PushUpDistance}: running {body.Push.Running} lift {body.Push.Lift} {change}");
         }

@@ -26,13 +26,21 @@ public sealed class BossTargetCameraData
     /// <summary>The pack entry of a field's camera file in the Xml archive (GetXmlPath("Camera", "Map") + %08d.xml).</summary>
     public static string EntryOf(int fieldId) => $"camera/map/{fieldId:D8}.xml";
 
+    /// <summary>The entry the client opens: the locale folder in front of the file name first (GetLocalePath; the Chinese data holds
+    /// the concert field's file as camera/map/cn/02000064.xml only), then <see cref="EntryOf"/>. Null when the data has neither.</summary>
+    public static string Resolve(PackSet packs, int fieldId)
+    {
+        bool Exists(string e) => packs.Exists("Xml", e);
+        return TablePath.ResolveEntry(Exists, EntryOf(fieldId), TablePath.Region(Exists));
+    }
+
     /// <summary>The field's boss target camera, or null: the field does not set useFileSetting, has no file, or the file's
     /// defaultCamera is another type (the map camera then runs mode 2, the follow mode, as before).</summary>
     public static BossTargetCameraData Load(PackSet packs, FieldData field)
     {
         if (field == null || !field.Camera.UseFileSetting) return null;
-        var entry = EntryOf(field.Id);
-        if (!packs.Exists("Xml", entry)) return null;
+        var entry = Resolve(packs, field.Id);
+        if (entry == null) return null;
         var root = PackXml.Parse(packs.Read("Xml", entry))?.Root;
         if (root == null || root.Name.LocalName != "ms2") return null;
         var e = root.Element("defaultCamera");     // TiXmlNode::FirstChild("defaultCamera"): the files' comment comes first

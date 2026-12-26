@@ -40,7 +40,7 @@ public sealed record PopupPetInfo(long AccountId, long CharacterId, string Owner
 /// a character menu's CUserReportData(0) reaches the report window
 /// as the character id and name only (CClientPlatformBase::vfunc_48 SetCharacterTarget), which the scene opens.
 /// The field pet menu (<see cref="OpenOnFieldPet"/>) answers 0x1f9 (SendRequestPet: the own pet window or RequestPet 0x10 of
-/// the other owner's pet) and 0x1fa (the unsummon); its 0x1f5 is the pet report (CUserReportData 7), STILL-OPEN in the scene.
+/// the other owner's pet) and 0x1fa (the unsummon); its 0x1f5 is the pet report (CUserReportData 7), which the scene opens.
 /// 500 Trade is SendTradeRequest (<see cref="TradeBook.RequestTrade"/>, with its block check FindBlockedAction(0x20)).
 /// EditBuddyMemo (0x192) and EditHomeBlockMemo (0x387) message the community dialog when it is open on their tab
 /// (<see cref="CommunityTab"/>, <see cref="CommunityMessage"/>), else ask the query dialog; 0x385/0x386 are the home block
@@ -336,7 +336,7 @@ public sealed class PopupMenuController : UiController, IMessageBoxListener
     /// </summary>
     void OpenForSelf(float x, float y, PlayerState self, int flags = PartySlotFlags, string infoString = PartySlotInfo)
     {
-        if (mode == PartySlotMode && entityKey == SelfCharacterId && SelfCharacterId != 0) return;
+        if (mode == PartySlotMode && entityKey == SelfCharacterId && SelfCharacterId != 0 && forPad == null) return;
         ClosePopup();
         if (string.IsNullOrEmpty(self.Name)) return;                    // GetTargetName gave nothing: "Empty Menu"
         ApplyMenuInfo(PartySlotMode, PartySlotType, infoString);
@@ -378,8 +378,7 @@ public sealed class PopupMenuController : UiController, IMessageBoxListener
     /// online, alive, the trophy tally's sum, the job group and the job code); the buddy it finds by FindBuddy(0, id, name) gives
     /// m_d0; the home block HomeBlockManager::FindByAccountId gives for the character id (its map is keyed by the entry's
     /// character id) gives m_d8; m_110 the menu type and m_a0 the proxy's account; Open with the flags, kind 1 for the own
-    /// PC and 2 for another. STILL-OPEN: GetTally is RebuildTally over the achievements (RecvOp Achieve 0x5E, not decoded),
-    /// so the three achievement counts of the FieldAddUser block stand in for the trophy.
+    /// PC and 2 for another.
     /// </summary>
     void OpenForFieldPlayer(float x, float y, UserBlock proxy, int flags, string infoString, int menuKind = 0, int type = PartySlotType)
     {
@@ -697,12 +696,13 @@ public sealed class PopupMenuController : UiController, IMessageBoxListener
         var t = new PopupMenuTarget { X = x, Y = y, Name = name, CharacterId = characterId, Alive = true, Online = true, ByName = true };
         ListItems(flags, kind, t);
         if (items.Count == 0) return false;
+        if (forPad is { } pad) { FillPad(pad, t); return true; }
         var menu = new List<object>();
         foreach (int id in items)
             menu.Add(new Dictionary<string, object>
             {
                 ["id"] = (uint)id,
-                ["label"] = id == CopyMessage ? CopyLabel : Model.Tables.PopupMenuName(id),
+                ["label"] = Label(id),
             });
         var obj = new Dictionary<string, object>
         {
@@ -793,7 +793,7 @@ public sealed class PopupMenuController : UiController, IMessageBoxListener
     /// </summary>
     public void OpenOnFieldPc(long entityKey, int kind, PopupMenuTarget t)
     {
-        if (mode == FieldPcMode && this.entityKey == entityKey) return;      // ResetState zeroes both
+        if (mode == FieldPcMode && this.entityKey == entityKey && forPad == null) return;      // ResetState zeroes both
         ClosePopup();
         if (kind == 0 || kind == 3) return;
         if (string.IsNullOrEmpty(t?.Name)) return;                      // "UIPopUpMenu::PopUpMenu Empty Menu"
@@ -816,7 +816,7 @@ public sealed class PopupMenuController : UiController, IMessageBoxListener
     /// </summary>
     public void OpenOnFieldPet(long entityKey, bool own, PopupMenuTarget t, PopupPetInfo pet)
     {
-        if (mode == FieldPcMode && this.entityKey == entityKey) return;
+        if (mode == FieldPcMode && this.entityKey == entityKey && forPad == null) return;
         ClosePopup();
         if (string.IsNullOrEmpty(t?.Name)) return;                      // "UIPopUpMenu::PopUpMenu Empty Menu"
         ApplyMenuInfo(FieldPcMode, FieldPetType, "");
@@ -880,6 +880,7 @@ public sealed class PopupMenuController : UiController, IMessageBoxListener
             (x, y) = placed;
             offset = MenuHeightOffset();
         }
+        if (forPad is { } pad) { FillPad(pad, t); return true; }
         var menu = new List<object>();
         foreach (int id in items)                                       // BuildMenuItemArray (:2876)
             menu.Add(new Dictionary<string, object> { ["id"] = (uint)id, ["label"] = Label(id) });
@@ -937,12 +938,53 @@ public sealed class PopupMenuController : UiController, IMessageBoxListener
         return still;
     }
 
+    /// <summary>A list of the pad that takes the menu's lines, and the word of its refusal.</summary>
+    public readonly record struct PadList(Pad.PadMenu Lines, string No);
+    [ThreadStatic] static PadList? forPad;
+
+    /// <summary>Port extension, not in the client: a menu that <paramref name="open"/> opens goes into the pad's list instead of the movie.</summary>
+    public static void ForPad(PadList into, Action open)
+    {
+        forPad = into;
+        try { open(); }
+        finally { forPad = null; }
+    }
+
+    // the menu itself stays closed: only the list knows of it, and what is "already open" for the mouse (its guards) is asked again here
+    void FillPad(PadList pad, PopupMenuTarget t)
+    {
+        target = t;
+        string name = MenuKind == PetMenuKind ? t.Name : MenuName(t.Name);
+        if (pad.Lines.Title.Length == 0) pad.Lines.Title = name;
+        foreach (int id in items)
+        {
+            string label = Label(id);
+            if (string.IsNullOrWhiteSpace(label)) continue;     // a line the client's data has no words for
+            if (AsksNothing(id)) pad.Lines.Add(label, () => pad.Lines.Ask($"{label}: {name}", pad.No, label, () => PickForPad(t, id)));
+            else pad.Lines.Add(label, () => PickForPad(t, id));
+        }
+    }
+
+    /// <summary>The lines that end or take away something at once, without a question of their own.</summary>
+    static bool AsksNothing(int id) => id is LeaveParty or HomeSmite or HomeKick;
+
+    void PickForPad(PopupMenuTarget t, int id)
+    {
+        if (target != t || !closed) return;     // another player's menu was opened since
+        closed = false;
+        try { if (!StillOffers(id)) return; }
+        finally { closed = true; }
+        if (Registered(id)) ItemClick(id);
+        if (target == t && closed) ResetState();
+    }
+
     string Localized(string key) => Host.Player.Translate?.Invoke(key) ?? key;
 
     string Label(int id) => id switch
     {
         SummonParty => Localized("$s_party_recall_button"),       // the buttons' own captions, which only the movies' texts have
         CreateClub => Localized("$s_party_createclub_button"),
+        CopyMessage => CopyLabel,
         _ => Model.Tables.PopupMenuName(id),
     };
 

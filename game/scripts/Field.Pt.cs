@@ -12,7 +12,7 @@ namespace Ms2Godot;
 /// blended surfaces and effects draw rasterized over the trace as without it, <see cref="PtEncode"/> turns the traced buffer
 /// back into gamma values and adds the client's fog, and the bloom, glow, outline and shimmer passes run unchanged.
 /// The characters' camera-locked key and rim stay analytic (character_lit's traced form puts them in the emission), so
-/// they carry <see cref="KeyLitLayer"/> and the traced sun does not light them (its cull mask); they still cast its shadow.
+/// they (and the placed models with a character material, <see cref="KeyLit"/>) carry <see cref="KeyLitLayer"/> and the traced sun does not light them (its cull mask); they still cast its shadow.
 /// Nothing here runs with the setting off: the field never calls <see cref="PtSet"/> and the driver node is not made.
 /// </summary>
 public partial class Field
@@ -20,6 +20,9 @@ public partial class Field
     /// <summary>The render layer bit of the meshes whose sun light is their own (the characters' camera-locked key): the
     /// traced sun's cull mask leaves it out. A layer no camera tells apart (every cull mask keeps it).</summary>
     public const uint KeyLitLayer = 1u << 12;
+
+    /// <summary><see cref="KeyLitLayer"/> for a placed mesh the character light lights, under the path tracer; else no layer.</summary>
+    internal static uint KeyLit(Ms2.Formats.Model.ModelMesh m) => PathTracer.Active && Ms2.Formats.Model.MeshDye.TakesCharacterLight(m) ? KeyLitLayer : 0u;
 
     const string TransparencyLayers = "rendering/pathtracing/max_transparency_layers";
 

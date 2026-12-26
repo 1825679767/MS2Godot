@@ -32,10 +32,14 @@ static class PhoneUi
     {
         (PhoneBagWindow.LayoutWidth, PhoneBagWindow.Pictures), (PhoneQuestWindow.LayoutWidth, PhoneQuestWindow.Pictures),
         (PhoneMapWindow.LayoutWidth, PhoneMapWindow.Pictures), (PhoneSkillWindow.LayoutWidth, PhoneSkillWindow.Pictures),
-        (PhoneShopWindow.LayoutWidth, PhoneShopWindow.Pictures), (TalkPhoneWindow.ReferenceWidth, TalkPhoneWindow.Icons.ToArray()),
-        (PhoneCommunityWindow.LayoutWidth, PhoneCommunityWindow.Pictures),
-        (PhoneMenuWindow.LayoutWidth, Array.Empty<string>()),
+        (PhoneShopWindow.LayoutWidth, PhoneShopWindow.Pictures), (PhoneMarketWindow.LayoutWidth, PhoneMarketWindow.Pictures),
+        (TalkPhoneWindow.ReferenceWidth, TalkPhoneWindow.Icons.ToArray()),
+        (PhoneUpgradeWindow.LayoutWidth, PhoneUpgradeWindow.Pictures),
+        (PhoneCommunityWindow.LayoutWidth, PhoneCommunityWindow.Pictures), (PhoneGuildPages.LayoutWidth, [.. PhoneGuildWindow.Pictures, .. PhoneGuildHouseWindow.Pictures]),
+        (PhoneMenuWindow.LayoutWidth, Array.Empty<string>()), (PhoneOptionWindow.LayoutWidth, PhoneOptionWindow.Pictures),
         (PhoneMailWindow.LayoutWidth, PhoneMailWindow.Pictures), (PhoneMailSendWindow.LayoutWidth, PhoneMailSendWindow.Pictures),
+        (PhonePlayerTradeWindow.LayoutWidth, PhonePlayerTradeWindow.Pictures),
+        (PhonePartySearchWindow.LayoutWidth, PhonePartySearchWindow.Pictures), (PhonePartyRegisterWindow.LayoutWidth, PhonePartyRegisterWindow.Pictures),
     };
 
     static readonly Dictionary<double, Task<PhoneArt>> started = new();
@@ -79,7 +83,8 @@ static class PhoneUi
 
     // the shop is the largest of these windows; its code and that of the shared parts was a third of its first open
     static Task code;
-    static void CompileShop() => CodeAhead.Compile(typeof(PhoneShopWindow), typeof(PhoneShopHost), typeof(PhoneShopBag), typeof(PhoneShopBagHost), typeof(PhoneShopCanvas), typeof(ShopController),
+    static void CompileShop() => CodeAhead.Compile(typeof(PhoneTradeWindow), typeof(PhoneMarketWindow), typeof(PhoneMarketState), typeof(BlackMarketWindowState), typeof(PhoneMarketHost), typeof(PhoneMarketCanvas),
+        typeof(PhoneShopWindow), typeof(PhoneShopHost), typeof(PhoneShopBag), typeof(PhoneShopBagHost), typeof(PhoneShopCanvas), typeof(ShopController),
         typeof(ShopWindow), typeof(PhoneWindow), typeof(PhoneWindowHost), typeof(PhoneKit), typeof(PhoneSheet), typeof(PhoneArea), typeof(PhonePart), typeof(PhoneList), typeof(PhoneScroll), typeof(PhoneMarkup),
         typeof(PhoneMetrics), typeof(PhoneArt), typeof(PhoneInk), typeof(PhonePainter), typeof(PhoneCanvas), typeof(NativeWindowCanvas), typeof(NativePictures), typeof(NativePicture),
         typeof(DrawLayer), typeof(TextPainter), typeof(TextNode), typeof(ShapedGlyphs), typeof(GlyphShadow), typeof(PaintStyle),
@@ -112,7 +117,9 @@ static class PhoneUi
             PhoneArt art = null;
             try { art = PhoneArt.Finish(started[m.K]); }
             catch (Exception e) { GD.PushWarning($"phone windows: the desktop's open, their pictures cannot be made ({e.Message})"); }
-            art?.Missing.Remove(PhoneCommunityWindow.HomePicture);      // not in every data set, nor is its tab
+            // not in every data set, nor is the home's tab
+            art?.Missing.Remove(PhoneCommunityWindow.HomePicture);
+            art?.Missing.Remove(PhoneGuildWindow.BonusSign);
             if (art?.Missing.Count > 0)
             {
                 GD.PushWarning($"phone windows: the desktop's open, the UI packs lack {string.Join(", ", art.Missing)}");

@@ -1870,6 +1870,7 @@ public partial class LiveSession
         ctx.Massive = Construction.IsMassiveConstruction((uint)(fieldEntry.Current?.MapId ?? 0), serverChannel, accountId);
         ctx.Housing = Housing;
         ctx.Table = CubeCraft.Locks?.Housing;
+        ctx.Stock = Furnishing;
         ctx.UgcMaps = UgcMaps();
         ctx.FieldId = fieldEntry.Current?.MapId ?? 0;
         ctx.HomeUgcMap = homeUgcMap;
@@ -2320,7 +2321,6 @@ public partial class LiveSession
 
         public void OnGuideTrigger(int triggerType, int rowId) => s.guide?.AddTrigger((Ms2.Ui.Guide.GuideTrigger)triggerType, rowId);
 
-        public void StillOpen(string what) => GD.Print($"live: STILL-OPEN {what}; nothing sent");
         public void OpenGuildPosterUpload(string name, int housePosterId)
         {
             if (LiveCheck) GD.Print($"live: guild poster '{name}' upload, poster {housePosterId}");

@@ -5,6 +5,7 @@ using Ms2.Net.Packets;
 using Ms2.Net.Wire;
 using Ms2.Ui.Hud;
 using Ms2.Ui.Items;
+using Ms2.Ui.Phone;
 using NUnit.Framework;
 
 namespace Ms2.Ui.Tests;
@@ -14,7 +15,7 @@ namespace Ms2.Ui.Tests;
 /// packets and the close. Texts are not compared, so no language's strings.</summary>
 [NonParallelizable]   // a test sets MessageBoxQueue.Layer
 [DataFixture]
-public class ItemEnchantDialogTests
+public partial class ItemEnchantDialogTests
 {
     static PackSet packs { get => packsBySet.Value; set => packsBySet.Value = value; }
     static readonly PerDataSet<PackSet> packsBySet = new();
@@ -50,12 +51,18 @@ public class ItemEnchantDialogTests
         public Dictionary<long, Ms2.Ui.Items.Item> Inv = new();
         public UiModel Model;
         public UiHost Host;
+        /// <summary>The window the engine draws, null with the movie.</summary>
+        public EnchantWindowHost N;
+        /// <summary>The window laid out for a phone, null without one, and the time it reads.</summary>
+        public PhoneEnchantHost P;
+        public double Now;
         public int Closed;
         /// <summary>The boxes the window took back.</summary>
         public readonly List<MessageBoxData> Taken = new();
 
-        public Rig(byte expMode = 1, Action<Rig> before = null)
+        public Rig(byte expMode = 1, Action<Rig> before = null, bool native = false, PhoneScreen? phone = null, Rig after = null)
         {
+            if (after != null) (Book, Inv, Sent) = (after.Book, after.Inv, after.Sent);   // the same talk's window, drawn another way
             Packs();
             Model = new UiModel(GameTables.Shared(packs, "en")) { HasLocalPlayer = true };
             Book.SetModeByName(expMode == 2 ? "expMode" : "");
@@ -64,6 +71,7 @@ public class ItemEnchantDialogTests
             Book.CanEnchantItem = i => true;
             C = new ItemEnchantDialogController
             {
+                TakesOver = after != null,
                 Book = Book, ShowData = b => { Boxes.Add(b); Assert.That(b.EnterAllowed, Is.False, "Enter answers box " + b.Type + ": " + b.Msg); },   // every box of this window: FUN_141a024a0(0)
                 BagItems = cat => cat == 0 ? Inv.Values.ToList() : Array.Empty<Ms2.Ui.Items.Item>(),
             };
@@ -72,7 +80,11 @@ public class ItemEnchantDialogTests
             C.BoxText += OkBoxes.Add;
             C.Closed += () => Closed++;
             before?.Invoke(this);
-            var (rt, p) = src.Open(C.Movie, r => r.Budget = 20_000_000);
+            if (after != null) { after.C.HandOver(); after.Host.Unload(); }
+            if (native) N = new EnchantWindowHost(C);
+            if (phone is { } screen) P = new PhoneEnchantHost(C, new PhoneEnchantWindow(new PhoneKit(new PhoneMetrics(screen, PhoneEnchantWindow.LayoutWidth), new PhonePartsTests.Letters())) { Clock = () => Now });
+            var p = P?.Player ?? N?.Player ?? src.Open(C.Movie, r => r.Budget = 20_000_000).Item2;
+            var rt = p.RT;
             p.StageW = 1280; p.StageH = 720;
             p.Translate = k => k.TrimStart('$');
             Host = new UiHost(p, C, Model);
@@ -211,6 +223,86 @@ public class ItemEnchantDialogTests
     }
 
     /// <summary>UIItemEnchantDialog::vfunc_67 (:490): the window's boxes close with it.</summary>
+    /// <summary>The bag's slots and the slots of the chosen item are two things: filling the bag anew leaves the chosen item's.</summary>
+    [GameData]
+    [Test]
+    public void FillingTheBagAnewKeepsTheChosenItemsSlots()
+    {
+        var r = new Rig();
+        r.Add(5); r.C.BindEnchantable();
+        int have = 9;
+        r.C.CountByTag = _ => have;
+        r.Select(5, r.Info(5, ing: new[] { new EnchantIngredient(100, r.Book.IsGms2 ? 0 : 0x60, 3) }));
+        string slot = ItemEnchantDialogController.IngredientPrefix + "0";
+        Assert.That(r.Model.ItemSlots.ContainsKey(ItemEnchantDialogController.SelectedSlot), Is.True);
+        bool material = r.Model.ItemSlots.ContainsKey(slot);
+        r.C.BindEnchantable();
+        Assert.That(r.Model.ItemSlots.ContainsKey(ItemEnchantDialogController.SelectedSlot), Is.True);
+        Assert.That(r.Model.ItemSlots.ContainsKey(slot), Is.EqualTo(material));
+        Assert.That(r.Model.ItemSlots.ContainsKey(ItemEnchantDialogController.BagName(5)), Is.True);
+    }
+
+    /// <summary>What the bag gains or loses while the window is open is in its lists at once; while an enchant is out and its film
+    /// runs, only behind it.</summary>
+    [GameData]
+    [Test]
+    public void AChangedBagIsTakenOverButNotBeforeTheResultIsSeen()
+    {
+        var r = new Rig();
+        r.Add(5); r.C.BindEnchantable();
+        string[] Bag() => r.C.GetBagSlotBindings(ItemEnchantDialogController.Bag).ToArray();
+        string[] Names(params long[] uids) => uids.Select(ItemEnchantDialogController.BagName).ToArray();
+        Assert.That(Bag(), Is.EqualTo(Names(5)));
+        r.Add(6); r.C.BagChanged();
+        Assert.That(Bag(), Is.EqualTo(Names(5, 6)));
+        r.Select(5, r.Info(5));
+        r.C.OnCallback("onEnchant", new object[0]);
+        Assert.That(r.Book.Waits, Is.EqualTo(EnchantWait.Enchant));
+        r.Inv.Remove(6); r.C.BagChanged();
+        Assert.That(Bag(), Is.EqualTo(Names(5, 6)), "the enchant is out");
+        r.Book.Apply(new ItemEnchantMessage.Success(5, r.Inv[5].Record, new Dictionary<int, int>()));
+        Assert.That(Bag(), Is.EqualTo(Names(5, 6)), "the film runs");
+        r.C.OnCallback("onComplete", new object[0]);
+        Assert.That(Bag(), Is.EqualTo(Names(5)));
+        r.Select(5, r.Info(5));
+        r.C.OnCallback("onEnchant", new object[0]);
+        r.Add(7); r.C.BagChanged();
+        r.Book.Apply(new ItemEnchantMessage.Error(3));
+        Assert.That(Bag(), Is.EqualTo(Names(5, 7)), "a refused enchant has no film");
+    }
+
+    /// <summary>The box names the item and the chance of its moment: a second click asks nothing more, another choice takes it back.</summary>
+    [GameData]
+    [Test]
+    public void OneBoxIsAskedAndAnotherChoiceTakesItBack()
+    {
+        var r = new Rig();
+        r.Add(5, charge: 4000); r.Add(6); r.C.BindEnchantable();
+        r.Select(5, r.Info(5));
+        var before = MessageBoxQueue.Layer;
+        var layer = new MessageBoxController();
+        var open = new List<MessageBoxData>();
+        r.C.ShowData = b => { open.Add(b); MessageBoxQueue.Show(b); };
+        r.C.CloseBox = b => { r.Taken.Add(b); MessageBoxQueue.Withdraw(b); };
+        r.Sent.Clear();
+        try
+        {
+            HudTests.Load(layer, HudTests.Model());
+            MessageBoxQueue.Layer = layer;
+            r.C.OnCallback("onEnchant", new object[0]);
+            r.C.OnCallback("onEnchant", new object[0]);
+            Assert.That((open.Count, r.Sent.Count), Is.EqualTo((1, 0)));
+            r.C.OnCallback("onSelectItem", new object[] { "6" });
+            Assert.That(r.Taken, Is.EqualTo(open));
+            Assert.That(r.Sent.OfType<ItemEnchantSelectRequest>().Count(), Is.EqualTo(1));
+        }
+        finally
+        {
+            MessageBoxQueue.Clear(1);
+            MessageBoxQueue.Layer = before;
+        }
+    }
+
     [GameData]
     [Test]
     public void ClosingTheWindowClosesItsBoxes()
@@ -405,7 +497,7 @@ public class ItemEnchantDialogTests
         // (4 - 1) * 1000 in s_itemenchant_fee: the KMS strings have it, the GMS2 ones do not (its fee text is empty)
         string feeText = r.Model.Tables.Common("s_itemenchant_fee") ?? "";
         Assert.That(Rt.ToString(r.Get(o, "enchantFee")), Is.EqualTo(r.C.FeeText(1, 4)));
-        Assert.That(r.C.FeeText(1, 4), feeText.Length > 0 ? Is.Not.Empty : Is.Empty);
+        Assert.That(r.C.FeeText(1, 4), feeText.Length > 0 ? Does.Contain("3,000") : Is.Empty, "the price is grouped as every price");
         Assert.That(r.Model.ItemSlots.ContainsKey(ItemEnchantDialogController.IngredientPrefix + "0"), Is.True);
         Assert.That(r.Model.ItemSlots.ContainsKey(ItemEnchantDialogController.IngredientPrefix + "1"), Is.True);
         r.C.CountByTag = _ => 9;
@@ -488,6 +580,7 @@ public class ItemEnchantDialogTests
         Assert.That(r.Boxes, Has.Count.EqualTo(2)); Assert.That(r.Sent, Is.Empty);
         r.Boxes[1].Callback(0, r.Boxes[1]);
         Assert.That(r.Sent[0], Is.EqualTo(new ItemEnchantRequest(5, 0)));
+        r.Book.Apply(new ItemEnchantMessage.Error(3));
         r.Sent.Clear(); r.Boxes.Clear();
         r.C.OnCallback("onEnchant", new object[0]);
         r.Boxes[0].Check0Selected = true;
@@ -650,6 +743,7 @@ public class ItemEnchantDialogTests
         r.Add(5); r.Select(5, r.Info(5)); r.Sent.Clear();
         r.Book.Apply(new ItemEnchantMessage.FailStackInfo(4, 0, new long[0], default)); r.Sent.Clear();
         r.C.OnCallback("onClickFailStackUp", new object[0]);
+        r.Book.Apply(new ItemEnchantMessage.FailStackInfo(4, 0, new long[0], default));
         r.C.OnCallback("onClickFailStackDown", new object[0]);
         Assert.That(r.Sent, Is.EqualTo(new IOutPacket[] { new ItemEnchantFailStackRequest(5), new ItemEnchantFailStackRequest(3) }));
         r.Sent.Clear(); r.C.OnCallback("onRetry", new object[0]);

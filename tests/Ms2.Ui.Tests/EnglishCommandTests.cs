@@ -119,7 +119,7 @@ public class EnglishCommandTests
     }
 
     /// <summary>The emote quests: every emotion name of a type 154 condition names an emotion skill (ParamStr) that an English word runs.</summary>
-    [Test, GameData]
+    [Test, GameData("kms", "gms2")]
     public void EveryEmoteQuestCanBeDoneWithAnEnglishWord()
     {
         using var packs = new PackSet(DataSets.Dir());
@@ -155,7 +155,7 @@ public class EnglishCommandTests
     }
 
     /// <summary>Chat commands (stringchatcommand): the aliases are English in every string language of the KMS data.</summary>
-    [Test, GameData]
+    [Test, GameData("kms", "gms2")]
     public void ChatCommandAliasesAreEnglish()
     {
         using var packs = new PackSet(DataSets.Dir());

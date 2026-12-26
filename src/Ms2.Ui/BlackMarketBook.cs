@@ -116,6 +116,10 @@ public sealed class BlackMarketBook
     public IReadOnlyList<BlackMarketEntry> SearchProducts => search;
     /// <summary>m_nReload: the next search result replaces the list.</summary>
     public bool Reload { get; private set; }
+    /// <summary>The goods the last answer to a search held, those of unknown items too (they are in no list).</summary>
+    public int LastAnswer { get; private set; }
+    /// <summary>The search asked for last found no answer: the goods of the one before stay and can be added to.</summary>
+    public void KeepSearch() => Reload = false;
     /// <summary>Mode 6's m_nF8, m_tmA, m_tmB. STILL-OPEN: nothing in the client reads them back.</summary>
     public byte StatusFlag { get; private set; }
     public long StatusTimeA { get; private set; }
@@ -130,7 +134,7 @@ public sealed class BlackMarketBook
     /// <summary>Client::Constants BlackMarketSellMinPrice / BlackMarketSellMaxPrice (<see cref="GameTables"/>), set by the
     /// HUD.</summary>
     public Func<long> SellMinPrice = () => 10, SellMaxPrice = () => 9900000000;
-    /// <summary>The data's locale (<see cref="GameTables.Locale"/>), set by the HUD: which cost rate the client Lua gives.</summary>
+    /// <summary>The server's locale (<see cref="GameTables.ServerLocale"/>), set by the HUD: which cost rate the client Lua gives.</summary>
     public string Locale = "KR";
     /// <summary>g_143ab2a90.FindItemByUid: the inventory item of a uid, or null.</summary>
     public Func<long, Item> FindItem = _ => null;
@@ -226,7 +230,8 @@ public sealed class BlackMarketBook
         if (item == null) return RegisterCheck.NoItem;
         if (item.Count < (uint)count) return RegisterCheck.LackCount;
         if (ActionBlocked(RegisterBlockAction)) return RegisterCheck.Blocked;
-        long total = price * count;
+        // a product over an i64 is over every limit (the client would wrap)
+        long total = count > 0 && price > long.MaxValue / count ? long.MaxValue : price * count;
         if (total < SellMinPrice() || SellMaxPrice() < total) return RegisterCheck.PriceRange;
         deposit = RegisterDeposit(total);
         if (Mesos() < deposit) return RegisterCheck.LackDeposit;
@@ -290,11 +295,18 @@ public sealed class BlackMarketBook
         if (own.Remove(id)) ownOrder.Remove(id);
     }
 
-    /// <summary>AddSearchProduct @0x140a20f30: into the map by id and onto the list's tail.</summary>
+    /// <summary>AddSearchProduct @0x140a20f30: into the map by id and onto the list's tail. Ours: a listing that the list holds
+    /// already (goods sold in between move the next batch up) stands in its old place with what it is now, not twice.</summary>
     void AddSearchProduct(BlackMarketEntry e)
     {
+        if (searchById.TryGetValue(e.Id, out var had) && search.IndexOf(had) is >= 0 and var at)
+        {
+            e.Row = had.Row;
+            e.StateA = had.StateA;
+            search[at] = e;
+        }
+        else search.Add(e);
         searchById[e.Id] = e;
-        search.Add(e);
     }
 
     BlackMarketEntry Entry(BlackMarketProduct p) =>
@@ -376,6 +388,7 @@ public sealed class BlackMarketBook
             search.Clear();
         }
         Reload = false;
+        LastAnswer = products.Count;
         int old = search.Count;
         int tail = old - 1;
         foreach (var p in products)

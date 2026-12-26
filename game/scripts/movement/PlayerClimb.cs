@@ -28,7 +28,7 @@ public partial class Player
     Func<bool> ownClimbUsableFn;     // OwnClimbUsable once, so a frame allocates no delegate
     bool OwnClimbUsable() => OwnSkillUse(climbSkill);
     bool climbAltUp, climbAltSide, climbUpLanded;
-    float climbInputT, climbHangT;
+    float climbInputT, climbHangT, climbDownTime;
     Vector2 climbInput;
 
     /// <summary>The own climbing is learnt (SkillCast.StateSkillLearnt: the GMS2 client's MyPC::FUN_141527650, mypc.cpp:2488-2491,
@@ -206,6 +206,11 @@ public partial class Player
         climbInputT = 0;
         climbHangT = 0;
         climbUpLanded = false;
+        // TakeDown goes down until its sequence has ended: the blend, the sequence and three of the original's frames (the start, the
+        // end seen in the next frame, the state's one), 104.8 units. Kept as that way whatever the frame rate: it decides whether the
+        // hands stay under the top (90 over the feet) or over it, where the hang finds no wall and lets go
+        string down = Anims?.Name(Act.ClimbDownTake);
+        climbDownTime = 0.1f + (down != null && Anim.HasAnimation(down) ? (float)Anim.GetAnimation(down).Length : 0) + 3f / FrameRate.Reference;
         moveCheck.Init();   // StateMoveSkill::vfunc_4's m_tick.Init (statemanager.cpp:676)
     }
 
@@ -296,10 +301,21 @@ public partial class Player
         }
         // vfunc_3 ends with GetHitReport()->FUN_140cfaf30() (state.cpp:1078-1079), also when MoveByPhase or the check left the state:
         // the climb's moves leave no report
+        if (State == MoveState.Climb && ClimbMarkerEnds()) Enter(MoveState.Idle);   // state.cpp:1076-1077
         ClearHitReport();
         if (State != MoveState.Climb) return;
-        ClimbSequenceEvents();
+        ClimbSequenceEvents(dt);
     }
+
+    /// <summary>StateClimb::FUN_1417bd6c0 (state.cpp:1303-1335): a moving block that comes up within 50 under the feet, or one that
+    /// comes down on the hands (90 up, 50 more), ends the climb; not the one touched last.</summary>
+    bool ClimbMarkerEnds()
+    {
+        var feet = GlobalPosition;
+        return MarkerRay(feet, false) is > 0f || MarkerRay(feet + new Vector3(0f, 90f, 0f), true) is < 0f;
+    }
+
+    float? MarkerRay(Vector3 from, bool up) => ClimbProbe.MarkerRay(rayQ, this, from, up, OnSurvivalGround, Platforms, hitOwner, hitSub)?.VelocityZ;
 
     void UpdateClimbPhase(Vector2 input)
     {
@@ -323,15 +339,18 @@ public partial class Player
         switch (csub)
         {
             case ClimbSub.Up: ClimbUp(v, dt); break;
-            case ClimbSub.Down: ClimbMove(Vector3.Down * v * dt); break;
+            case ClimbSub.Down: ClimbMove(Vector3.Down * v * dt, dt); break;
             case ClimbSub.Left: ClimbSideways(true, h, dt); break;
             case ClimbSub.Right: ClimbSideways(false, h, dt); break;
             case ClimbSub.UpLeft: ClimbUp(v, dt); ClimbSideways(true, h, dt); break;
             case ClimbSub.UpRight: ClimbUp(v, dt); ClimbSideways(false, h, dt); break;
-            case ClimbSub.DownLeft: ClimbMove(Vector3.Down * v * dt); ClimbSideways(true, h, dt); break;
-            case ClimbSub.DownRight: ClimbMove(Vector3.Down * v * dt); ClimbSideways(false, h, dt); break;
-            case ClimbSub.OverTop: ClimbMove((Vector3.Up * MoveConfig.ClimbOverUp + Forward * MoveConfig.ClimbOverFwd) * dt); break;
-            case ClimbSub.TakeDown: ClimbMove(Vector3.Down * MoveConfig.ClimbOverUp * dt); break;
+            case ClimbSub.DownLeft: ClimbMove(Vector3.Down * v * dt, dt); ClimbSideways(true, h, dt); break;
+            case ClimbSub.DownRight: ClimbMove(Vector3.Down * v * dt, dt); ClimbSideways(false, h, dt); break;
+            case ClimbSub.OverTop: ClimbMove((Vector3.Up * MoveConfig.ClimbOverUp + Forward * MoveConfig.ClimbOverFwd) * dt, dt); break;
+            case ClimbSub.TakeDown:
+                float down = Mathf.Clamp(climbDownTime - climbHangT + dt, 0, dt);
+                ClimbMove(Vector3.Down * MoveConfig.ClimbOverUp * down, down);
+                break;
             case ClimbSub.Hang:
                 if (climbHangT >= MoveConfig.ClimbHangCheck)
                 {
@@ -344,7 +363,7 @@ public partial class Player
 
     void ClimbUp(float v, float dt)
     {
-        if (IsWallInFront()) ClimbMove(Vector3.Up * v * dt);
+        if (IsWallInFront()) ClimbMove(Vector3.Up * v * dt, dt);
     }
 
     /// <summary>MoveLeft / MoveRight: only along a cube found 30 to that side.</summary>
@@ -352,13 +371,23 @@ public partial class Player
     {
         var side = left ? -Right3 : Right3;
         if (!Probe.SideCube(GlobalPosition, Forward, side)) return;
-        ClimbMove(side * h * dt);
+        ClimbMove(side * h * dt, dt);
     }
 
-    /// <summary>vfunc_68 with no gravity (the last argument 1): the controller's move, sliding along what it hits.</summary>
-    void ClimbMove(Vector3 delta)
+    /// <summary>
+    /// vfunc_68 with no gravity (the last argument 1): the force zone's push joins the move (pcbase.cpp:1771-1775, :1793), then the
+    /// controller moves the body, sliding along what it hits: of a push at the wall only the part along it is left, and one off the
+    /// wall ends the climb at the next check (<see cref="ClimbCheck"/>). One push a call, so a diagonal, which is two calls
+    /// (state.cpp:1470-1492), takes it twice; hanging and the take-up make no call and take none. A pushed move forces a sync record
+    /// (vfunc_110, :1820-1823). A rising zone's bNoVelocity adds nothing here: it is set already.
+    /// </summary>
+    /// <param name="dt">The call's time; the controller gets none, so the fall time stands.</param>
+    void ClimbMove(Vector3 delta, float dt)
     {
-        if (delta != Vector3.Zero) MoveStep(delta);
+        delta += ForcePush(dt, out _, out bool pushed);
+        if (delta == Vector3.Zero) return;
+        MoveStep(delta);
+        if (pushed) syncPushed = true;
     }
 
     bool IsWallInFront() => Probe.WallInFront(GlobalPosition, Forward);
@@ -391,14 +420,14 @@ public partial class Player
     }
 
     /// <summary>TextKeyEvent ("upLanding") and EndOfSequence of the climb sequences.</summary>
-    void ClimbSequenceEvents()
+    void ClimbSequenceEvents(float dt)
     {
         if (csub == ClimbSub.OverTop && !climbUpLanded && CurrentAnim == Anims?.Name(Act.ClimbUpLand))
         {
             float k = Anims.TextKey(CurrentAnim, "upLanding");
-            if (k >= 0 && Anim.CurrentAnimationPosition >= k) { climbUpLanded = true; ClimbMove(Forward * 2f); }
+            if (k >= 0 && Anim.CurrentAnimationPosition >= k) { climbUpLanded = true; ClimbMove(Forward * 2f, dt); }
         }
-        if (Anim.IsPlaying() || Anims == null) return;
+        if (Anims == null || Anim.IsPlaying()) { endedT = 0; return; }
         string cur = CurrentAnim;
         if (cur == Anims.Name(Act.ClimbLUp) || cur == Anims.Name(Act.ClimbRUp))
         {
@@ -411,6 +440,7 @@ public partial class Player
             climbRestart = climbInput.Y != 0;
         }
         else if (cur == Anims.Name(Act.ClimbLCenter) || cur == Anims.Name(Act.ClimbRCenter)) climbRestart = climbInput.X != 0;
+        else if (!SequenceEnded(dt)) return;   // the takes and the landings, which no key holds on
         else if (cur == Anims.Name(Act.ClimbUpLand) && csub == ClimbSub.OverTop) ClimbOverTop();
         else if (cur == Anims.Name(Act.ClimbUpTake) && csub == ClimbSub.TakeUp) csub = ClimbSub.Hang;
         else if (cur == Anims.Name(Act.ClimbDownTake) && csub == ClimbSub.TakeDown) csub = ClimbSub.Hang;

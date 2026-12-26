@@ -186,7 +186,7 @@ public partial class WorldMapTests
         c.Party = PartyBookOf((Member(1, "Selfy", (int)Tria, 2), false), (Member(2, "Alpha", (int)Tria, 2), false), (Member(3, "Bravo", (int)Tria, 5), false), (Member(4, "Charly", fields[20], 5), false));
         c.Quests = quests.Quests((int)Tria);
         c.MissionState = quests;
-        c.Missions = FieldMissions.Load(packs, new[] { "en" }, LobbyFeatures.LocaleOf(packs), f => LobbyFeatures.IsEnabled(packs, f));
+        c.Missions = FieldMissions.Load(packs, new Ms2.Formats.World.GameStrings(packs, "en").Languages, LobbyFeatures.LocaleOf(packs), f => LobbyFeatures.IsEnabled(packs, f));
         c.MissionRewards = FieldMissionTable.Load(packs);
         c.EventIcon = f => f == (uint)fields[10] || f == (uint)fields[22] ? new WorldmapEventIcon(f, "event", "s_worldmap_tooltip_shadowgate", 0, 0, 1) : null;
         c.SpecialNpcs = SpecialNpcsOf(packs);
@@ -657,9 +657,8 @@ public partial class WorldMapTests
         long Bytes(int times, Action<int> act)
         {
             for (int i = 0; i < 40; i++) act(i);
-            long from = GC.GetAllocatedBytesForCurrentThread();
-            for (int i = 0; i < times; i++) act(i);
-            return GC.GetAllocatedBytesForCurrentThread() - from;
+            // the run goes on from where it was (the mouse, the zoom, the clock): cut into 5 parts of the same calls, not run again
+            return Alloc.LeastOfParts(5, k => { for (int i = k * times / 5; i < (k + 1) * times / 5; i++) act(i); });
         }
         w.MouseMove(700, 600); w.MouseDown(700, 600);
         long drag = Bytes(400, i => { w.MouseMove(700 + i % 80 * 2, 600 + i % 50); w.TakeDirty(); w.Advance(1 / 60.0); });

@@ -29,13 +29,19 @@ public static class GameFolder
             if (Problem(dir) is { } wrong) return new(wrong, ServerKind.Unknown);
             using var packs = new PackSet(dir);
             // the version reads as Korean when the pack does not open
-            return packs.List("Xml").Any() ? new(null, KindOf(packs)) : new(LaunchText.FilesUnread, ServerKind.Unknown);
+            if (!packs.List("Xml").Any()) return new(LaunchText.FilesUnread, ServerKind.Unknown);
+            return packs.MissingPart() == null ? new(null, KindOf(packs)) : new(LaunchText.FilesPart, ServerKind.Unknown);
         }
         // whatever a damaged pack makes of its reader, the folder is not usable
         catch (Exception) { return new(LaunchText.FilesUnread, ServerKind.Unknown); }
     }
 
-    public static ServerKind KindOf(PackSet packs) => LobbyFeatures.LocaleOf(packs) switch { "KR" => ServerKind.Korean, "NA" => ServerKind.Global, _ => ServerKind.Unknown };
+    public static ServerKind KindOf(PackSet packs) => LobbyFeatures.LocaleOf(packs) switch { "KR" => ServerKind.Korean, "NA" => ServerKind.Global, "CN" => ServerKind.Chinese, _ => ServerKind.Unknown };
+
+    /// <summary>Whether game files are of the version a server runs; true while one of the two is not known. The Chinese files are a twin
+    /// of the Korean ones and fit the servers of that version.</summary>
+    public static bool Fits(ServerKind server, ServerKind files) =>
+        server == ServerKind.Unknown || files == ServerKind.Unknown || server == (files == ServerKind.Chinese ? ServerKind.Korean : files);
 
     /// <summary>The same folder by its path; the disk is not asked.</summary>
     public static bool Same(string a, string b)

@@ -27,7 +27,26 @@ public sealed class GameStrings
     {
         this.packs = packs;
         Languages = (languages.Length > 0 ? languages : new[] { "en" }).Concat(new[] { "en", "kr" }).Distinct().ToArray();
+        Languages = WithOwnFolder(packs, Languages);
     }
+
+    /// <summary>The string folder of a data set that has none of <paramref name="languages"/>: the Chinese files hold string/cn alone, and
+    /// their client reads that one. Null when the data has one of them, or no strings at all.</summary>
+    static string OnlyLanguage(PackSet packs, string[] languages)
+    {
+        if (packs == null) return null;
+        bool Has(string lang) => packs.Exists("Xml", $"string/{lang}/stringcommon.xml");
+        try { return languages.Any(Has) ? null : TablePath.RegionFolders.FirstOrDefault(Has); }
+        catch (FileNotFoundException) { return null; }
+    }
+
+    /// <summary>The string folder to read for <paramref name="language"/>: itself, or the only one the data has (string/cn) when it has
+    /// neither that one nor en nor kr.</summary>
+    public static string Folder(PackSet packs, string language) => OnlyLanguage(packs, [language, "en", "kr"]) ?? language;
+
+    /// <summary><paramref name="languages"/>, with the data's only string folder in front when the data has none of them.</summary>
+    public static string[] WithOwnFolder(PackSet packs, string[] languages) =>
+        OnlyLanguage(packs, [.. languages, "en", "kr"]) is { } own ? [own, .. languages] : languages;
 
     /// <summary>
     /// The &lt;key&gt; rows (or other elements) of every table whose name starts with <paramref name="prefix"/>, preferred language
@@ -43,16 +62,44 @@ public sealed class GameStrings
     public IEnumerable<List<XElement>> RowFiles(string prefix, string element = "key", bool available = false)
     {
         foreach (var lang in Languages)
-        {
-            string start = $"string/{lang}/{prefix}";   // once per language, not per entry of the archive
-            foreach (var entry in packs.List("Xml").Where(n => n.StartsWith(start, StringComparison.OrdinalIgnoreCase)
-                                                                 && n.EndsWith(".xml", StringComparison.OrdinalIgnoreCase)).OrderBy(n => n))
+            foreach (var entry in Tables(lang, prefix))
             {
                 XDocument x;
                 try { x = Parse(packs.Read("Xml", entry)); } catch { continue; }
                 yield return x.Descendants(element).Where(e => !available || FeatureElements.IsAvailable(packs, e)).ToList();
             }
-        }
+    }
+
+    /// <summary>
+    /// The available &lt;key id name&gt; rows of the script strings (scriptnpc*.xml, then scriptquest*.xml), each prefix's in the order
+    /// of <see cref="Rows"/>; an id that is no number is left out. The files are read side by side.
+    /// </summary>
+    internal IEnumerable<(long Id, string Name)> ScriptRows()
+    {
+        var files = new List<string>();
+        foreach (var prefix in new[] { "scriptnpc", "scriptquest" })
+            foreach (var lang in Languages) files.AddRange(Tables(lang, prefix));
+        var read = new List<(long, string)>[files.Count];
+        Parallel.For(0, files.Count, i =>
+        {
+            TableXml table;
+            try { table = TableXml.Read(packs, "Xml", files[i]); } catch (Exception bad) when (TableXml.Unreadable(bad)) { return; }
+            using (table)
+            {
+                var rows = read[i] = new(table.ItemCount);
+                for (int k = 0; k < table.ItemCount; k++)
+                    if (table.At(k) is var r && r.Is("key") && FeatureElements.IsAvailable(packs, r) && long.TryParse(r["id"], out long id)) rows.Add((id, r["name"]));
+            }
+        });
+        return read.Where(rows => rows != null).SelectMany(rows => rows);
+    }
+
+    /// <summary>The entries string/&lt;lang&gt;/&lt;prefix&gt;*.xml.</summary>
+    IEnumerable<string> Tables(string lang, string prefix)
+    {
+        string start = $"string/{lang}/{prefix}";   // once per language, not per entry of the archive
+        return packs.List("Xml").Where(n => n.StartsWith(start, StringComparison.OrdinalIgnoreCase)
+                                             && n.EndsWith(".xml", StringComparison.OrdinalIgnoreCase)).OrderBy(n => n);
     }
 
     /// <summary>
@@ -92,13 +139,19 @@ public sealed class GameStrings
         bool gated = IsClientTable(name) || string.Equals(name, "stringcommon", StringComparison.OrdinalIgnoreCase);
         bool skipEmpty = IsClientTable(name) && !string.Equals(name, "racename", StringComparison.OrdinalIgnoreCase);
         HashSet<string> claimed = skipEmpty ? new(StringComparer.Ordinal) : null;   // ids an earlier language has an available empty row for
-        foreach (var lang in Languages)
+        // the languages' files side by side, then merged in the languages' order
+        var files = Array.ConvertAll(Languages, lang => (packs.Exists("Xml", $"string/{lang}/{name}.xml") ? new[] { $"string/{lang}/{name}.xml" } : Array.Empty<string>())
+            .Concat(Parts(lang, name)).ToArray());
+        var read = new (Dictionary<string, string> Own, HashSet<string> Empty)[Languages.Length];
+        void ReadLanguage(int i)
         {
-            var own = new Dictionary<string, string>(StringComparer.Ordinal);
-            HashSet<string> empty = skipEmpty ? new(StringComparer.Ordinal) : null;
-            string entry = $"string/{lang}/{name}.xml";
-            if (packs.Exists("Xml", entry)) AddRows(own, entry, valueAttr, idAttr, gated, skipEmpty, empty, only);
-            foreach (var part in Parts(lang, name)) AddRows(own, part, valueAttr, idAttr, gated, skipEmpty, empty, only);
+            read[i] = (new(StringComparer.Ordinal), skipEmpty ? new(StringComparer.Ordinal) : null);
+            foreach (var entry in files[i]) AddRows(read[i].Own, entry, valueAttr, idAttr, gated, skipEmpty, read[i].Empty, only);
+        }
+        if (files.Count(f => f.Length > 0) > 1) Parallel.For(0, files.Length, ReadLanguage);
+        else for (int i = 0; i < files.Length; i++) ReadLanguage(i);
+        foreach (var (own, empty) in read)
+        {
             foreach (var (id, value) in own)
             {
                 if (!d.TryGetValue(id, out string had))
@@ -264,8 +317,8 @@ public sealed class GameStrings
     }
 
     /// <summary>
-    /// The shared rows of the table: the ones already shared, else <paramref name="rows"/> (the same table read before, e.g. from
-    /// the per-install cache), which are shared from now on and must not change.
+    /// The shared rows of the table: the ones already shared, else <paramref name="rows"/> (the same table read
+    /// before), which are shared from now on and must not change.
     /// </summary>
     public IReadOnlyDictionary<string, string> Adopt(string name, Dictionary<string, string> rows)
     {
@@ -338,12 +391,12 @@ public sealed class GameStrings
             var set = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
             var attrs = new HashSet<(string, string)>();
             if (TablePath.Resolve(packs, "string.xml") is { } path)
-                foreach (var k in Parse(packs.Read("Xml", path)).Root?.Elements("key") ?? Enumerable.Empty<System.Xml.Linq.XElement>())
-                    if (FeatureElements.IsAvailable(packs, k) && (string)k.Attribute("name") is { } n)
+                foreach (var k in Text.XmlRows.Elements(packs, "Xml", path, "key", rootChildren: true))
+                    if (FeatureElements.IsAvailable(packs, k) && k["name"] is { } n)
                     {
                         set.Add(n);
-                        bool custom = string.Equals((string)k.Attribute("parser"), "customValue", StringComparison.Ordinal);
-                        attrs.Add((n.ToLowerInvariant(), custom ? (string)k.Attribute("parserValue") ?? "" : "name"));
+                        bool custom = string.Equals(k["parser"], "customValue", StringComparison.Ordinal);
+                        attrs.Add((n.ToLowerInvariant(), custom ? k["parserValue"] ?? "" : "name"));
                     }
             clientAttrs = attrs;
             clientTables = set;
@@ -354,12 +407,15 @@ public sealed class GameStrings
     void AddRows(Dictionary<string, string> d, string entry, string valueAttr, string idAttr, bool gated, bool skipEmpty, HashSet<string> empty,
         IReadOnlySet<string> only)
     {
-        foreach (var r in Text.XmlRows.Elements(packs.Read("Xml", entry), "key"))    // Descendants("key"), streamed
+        using var table = TableXml.Read(packs, "Xml", entry);
+        for (int i = 0; i < table.ItemCount; i++)       // every <key>, at any depth
         {
-            var id = r.GetAttribute(idAttr);
+            var r = table.At(i);
+            if (!r.Is("key")) continue;
+            var id = r[idAttr];
             if (id == null || only?.Contains(id) == false) continue;
-            if (gated && !FeatureElements.IsAvailable(packs, r.GetAttribute("locale") ?? "", r.GetAttribute("feature") ?? "")) continue;
-            string value = r.GetAttribute(valueAttr);
+            if (gated && !FeatureElements.IsAvailable(packs, r["locale"] ?? "", r["feature"] ?? "")) continue;
+            string value = r[valueAttr];
             if (skipEmpty && string.IsNullOrEmpty(value)) { empty.Add(id); continue; }
             if (d.TryGetValue(id, out string had) && IsUntranslated(value) && !IsUntranslated(had)) continue;
             d[id] = value;
@@ -398,9 +454,10 @@ public sealed class GameStrings
 
     void KeyRows(string entry, List<KeyRow> rows)
     {
-        foreach (var r in Text.XmlRows.Elements(packs.Read("Xml", entry), "key"))
-            if (r.GetAttribute("id") is { } id)
-                rows.Add(new KeyRow(id, r.GetAttribute("feature") ?? "", r.GetAttribute("locale") ?? ""));
+        using var table = TableXml.Read(packs, "Xml", entry);
+        for (int i = 0; i < table.ItemCount; i++)
+            if (table.At(i) is var r && r.Is("key") && r["id"] is { } id)
+                rows.Add(new KeyRow(id, r["feature"] ?? "", r["locale"] ?? ""));
     }
 
     Dictionary<string, List<(long N, string Entry)>> parts;   // "lang/name" (lower case) -> its parts, built on first use
@@ -500,6 +557,7 @@ public sealed class GameStrings
     /// </summary>
     public static Dictionary<string, string> FlashTable(PackSet packs, string language, string locale)
     {
+        language = Folder(packs, language);
         var map = FolderFlashTable(packs, language, locale);
         var own = OwnTranslation(packs, language, locale);
         Dictionary<string, string> kr = null, en = null;
@@ -567,9 +625,52 @@ public sealed class GameStrings
         ["$s_ms2godot_community_more"] = "More",
         ["$s_ms2godot_community_choose"] = "Choose a player from the list",
         // the quest journal for touch
+        // the windows used with a gamepad
+        ["$s_ms2godot_pad_ok"] = "OK",
+        ["$s_ms2godot_pad_restock"] = "Get new products now?",
+        ["$s_ms2godot_pad_no"] = "No",
+        ["$s_ms2godot_pad_close"] = "Close",
+        ["$s_ms2godot_pad_back"] = "Back",
+        ["$s_ms2godot_pad_take"] = "Take out",
+        ["$s_ms2godot_pad_track"] = "Track",
+        ["$s_ms2godot_pad_untrack"] = "Stop tracking",
+        ["$s_ms2godot_pad_boss"] = "Boss rewards",
+        ["$s_ms2godot_pad_portal"] = "Go through the portal",
+        ["$s_ms2godot_pad_type"] = "Type",
+        ["$s_ms2godot_pad_change"] = "Change",
+        ["$s_ms2godot_pad_choose"] = "Choose",
+        ["$s_ms2godot_pad_more"] = "More",
+        ["$s_ms2godot_pad_move"] = "Pick up",
+        ["$s_ms2godot_pad_put"] = "Put here",
+        ["$s_ms2godot_pad_tabs"] = "Tabs",
+        ["$s_ms2godot_pad_categories"] = "Categories",
+        ["$s_ms2godot_pad_window"] = "Next window",
+        ["$s_ms2godot_pad_mark"] = "Mark",
+        ["$s_ms2godot_pad_unmark"] = "Remove the mark",
         ["$s_ms2godot_guide_tap_menu"] = "Tap menu",
         ["$s_ms2godot_touch_main"] = "Main action",
         ["$s_ms2godot_touch_other"] = "Other action",
+        ["$s_ms2godot_option_in_game"] = "Available after you enter the game",
+        ["$s_ms2godot_option_go_there"] = "Accessibility",
+        ["$s_ms2godot_option_keep"] = "Cancel",
+        ["$s_ms2godot_option_reset_row"] = "Set this option back to its default?",
+        // the search and the key list of the options window
+        ["$s_ms2godot_option_results"] = "Search results",
+        ["$s_ms2godot_option_no_match"] = "No matches",
+        ["$s_ms2godot_option_one_match"] = "1 match",
+        ["$s_ms2godot_option_matches"] = "{0} matches",
+        ["$s_ms2godot_option_first_match"] = "Go to the first match",
+        ["$s_ms2godot_option_filter_keys"] = "Filter keys...",
+        ["$s_ms2godot_option_filter_clear"] = "Clear filter",
+        ["$s_ms2godot_option_unbind"] = "Unbind",
+        // the help shown once with the controls of a phone, a line each
+        ["$s_ms2godot_touch_help_page"] = "Flick along the skills to turn the page.",
+        ["$s_ms2godot_touch_help_potion"] = "Hold the potion button for the second item.",
+        ["$s_ms2godot_touch_help_menu"] = "Tap the menu icon for everything else.",
+        // the line on the first start on a large screen: {1} and {2} are the client's own names of the options and of their page
+        ["$s_ms2godot_scale_set"] = "UI scale set to {0}% for your display ({1} -> {2}).",
+        ["$s_ms2godot_scale_keep"] = "Keep",
+        ["$s_ms2godot_scale_classic"] = "Use 100%",
         ["$s_ms2godot_quest_track"] = "Track",
         ["$s_ms2godot_quest_tracked"] = "Tracked",
         ["$s_ms2godot_quest_always_tracked"] = "This quest is always tracked",
@@ -577,6 +678,10 @@ public sealed class GameStrings
         ["$s_ms2godot_quest_of"] = "{0} of {1}",
         ["$s_ms2godot_quest_chapter"] = "{0} of {1} quests",
         ["$s_ms2godot_quest_ready"] = "Ready to hand in",
+        ["$s_ms2godot_guild_choose"] = "Choose something in the list.",
+        ["$s_ms2godot_guild_none"] = "There is nothing here yet.",
+        ["$s_ms2godot_guild_no_right"] = "Your rank in the guild does not allow this.",
+        ["$s_ms2godot_guild_memo"] = "My Note",
         ["$s_ms2godot_mail_wait"] = "One moment, the last request is not answered yet.",
         ["$s_ms2godot_mail_tick_first"] = "Tick letters first.",
         ["$s_ms2godot_mail_no_ticks"] = "No letter here can be ticked.",
@@ -596,8 +701,25 @@ public sealed class GameStrings
         // the Language tab in the field: the HUD is built once per session, so the language waits for character select
         ["$s_ms2godot_language_next_scene"] = "The new language is used from the next time you go to character select.",
         // login and character select, while the chosen language's tables are written (the first time only)
+        // the setup's and the start's status lines (SetupTexts: the code names its step by these English lines)
+        ["$s_ms2godot_setup_checking"] = "Checking the UI code",
+        ["$s_ms2godot_setup_ui"] = "Building the UI from your client's movies (first launch with this client)...",
+        ["$s_ms2godot_setup_movies"] = "Reading the UI movies",
+        ["$s_ms2godot_setup_translating"] = "Translating the UI code",
+        ["$s_ms2godot_setup_compiling"] = "Compiling the UI code",
+        ["$s_ms2godot_setup_machine"] = "Compiling the UI code for this device",
+        ["$s_ms2godot_setup_layouts"] = "Reading the client's UI layouts",
+        ["$s_ms2godot_setup_images"] = "Reading the client's UI images",
+        ["$s_ms2godot_setup_players"] = "Baking the player animations",
+        ["$s_ms2godot_setup_lamps"] = "Reading the lamps",
+        ["$s_ms2godot_setup_done"] = "Done",
+        ["$s_ms2godot_setup_graphics"] = "Preparing the graphics for this device (once)...",
+        ["$s_ms2godot_setup_opening"] = "Opening the game's windows",
+        ["$s_ms2godot_setup_field"] = "Loading the field",
+        ["$s_ms2godot_setup_frames"] = "Compiling the field's graphics: {0} frames so far",
         ["$s_ms2godot_language_preparing"] = "Preparing the new language. It is used as soon as it is ready.",
         ["$s_ms2godot_options_next_map"] = "Some changes take effect on the next map.",
+        ["$s_ms2godot_options_not_saved"] = "The settings could not be written to the disk. They are lost when you close the game.",
         ["$s_ms2godot_settings_not_ours"] = "This is not a settings archive of this client. Only an archive or folder made with Export settings can be imported.",
         // the phone bag: short words for its buttons, and why one of them cannot be used
         ["$s_ms2godot_bag_trade"] = "Trade",
@@ -673,6 +795,18 @@ public sealed class GameStrings
         ["$s_ms2godot_skill_no_save"] = "Nothing to save.",
         ["$s_ms2godot_skill_add_build"] = "Add a build",
         ["$s_ms2godot_skill_choose"] = "Choose a skill",
+        // the trade for touch
+        ["$s_ms2godot_trade_open"] = "Not locked yet",
+        ["$s_ms2godot_trade_changed"] = "Changed. Look again",
+        ["$s_ms2godot_trade_they_changed"] = "Their offer has changed. Please look again before you trade.",
+        ["$s_ms2godot_trade_mine_locked"] = "Your offer is locked.",
+        ["$s_ms2godot_trade_both_first"] = "Both sides must lock their offer first.",
+        ["$s_ms2godot_trade_mesos"] = "How many mesos?",
+        ["$s_ms2godot_trade_put_in"] = "Put in",
+        ["$s_ms2godot_trade_take_back"] = "Take back",
+        ["$s_ms2godot_trade_is_in"] = "This item is in the trade already.",
+        ["$s_ms2godot_trade_open_bag"] = "Open the bag",
+        ["$s_ms2godot_party_listed"] = "Remove your listing first to change it.",
         ["$s_ms2godot_shop_not_now"] = "Not possible now.",
         ["$s_ms2godot_shop_locked"] = "This item is locked.",
         ["$s_ms2godot_shop_wait"] = "One moment, please.",
@@ -690,6 +824,8 @@ public sealed class GameStrings
         ["$s_ms2godot_shop_time_days"] = "New goods: {0} d {1} h",
         ["$s_ms2godot_shop_time_hours"] = "New goods: {0} h {1} min",
         ["$s_ms2godot_shop_time_minutes"] = "New goods: {0} min",
+        ["$s_ms2godot_market_own"] = "My listings",
+        ["$s_ms2godot_market_not_taken"] = "This item cannot be sold on the Black Market.",
         // the page before the login: the saved servers
         ["$s_ms2godot_server_connect"] = "Connect",
         ["$s_ms2godot_server_single"] = "Single Player",
@@ -702,6 +838,7 @@ public sealed class GameStrings
         ["$s_ms2godot_server_signal"] = "Signal",
         ["$s_ms2godot_server_korean"] = "Korean",
         ["$s_ms2godot_server_global"] = "Global",
+        ["$s_ms2godot_server_chinese"] = "Chinese (CMS2)",
         ["$s_ms2godot_server_checking"] = "Checking",
         ["$s_ms2godot_server_up"] = "Online",
         ["$s_ms2godot_server_down"] = "No answer",
@@ -728,15 +865,18 @@ public sealed class GameStrings
         ["$s_ms2godot_server_files_pick"] = "Choose",
         ["$s_ms2godot_server_files_own"] = "Own files",
         ["$s_ms2godot_server_files_hint"] = "The first start with other game files prepares them once (about 1 GB).",
+        ["$s_ms2godot_server_files_chinese"] = "Chinese files work with servers of the Korean version only, not with Chinese servers.",
         ["$s_ms2godot_server_files_checking"] = "Checking the game files...",
         ["$s_ms2godot_server_files_of"] = "Game files: {0}",
         ["$s_ms2godot_server_files_none"] = "No folder chosen.",
         ["$s_ms2godot_server_files_gone"] = "The folder does not exist.",
         ["$s_ms2godot_server_files_no_xml"] = "Xml.m2d is not in this folder. Choose the client's Data folder.",
         ["$s_ms2godot_server_files_no_model"] = "Resource/Model has no .m2d packs.",
+        ["$s_ms2godot_server_files_part"] = "A part of these game files is missing. Copy the whole folder again.",
         ["$s_ms2godot_server_files_unread"] = "The files in this folder cannot be read.",
         ["$s_ms2godot_server_ask_global"] = "\"{0}\" is a global server, and its game files here are Korean.\nChoose other files, or connect all the same?",
         ["$s_ms2godot_server_ask_korean"] = "\"{0}\" is a Korean server, and its game files here are global.\nChoose other files, or connect all the same?",
+        ["$s_ms2godot_server_ask_chinese"] = "\"{0}\" is a global server, and the Chinese game files here only work with Korean servers.\nChoose other files, or connect all the same?",
         ["$s_ms2godot_server_restarting"] = "Starting again with the game files of \"{0}\"...",
         ["$s_ms2godot_server_ask_close"] = "The game cannot start itself again here.\nClose it and start it again: it then goes on to \"{0}\".",
         ["$s_ms2godot_server_close"] = "Close",

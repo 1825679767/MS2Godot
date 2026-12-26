@@ -93,9 +93,7 @@ public class EmoticonOffStageTests
         r.Asleep("beside the view");
         int frame = r.Movie(r.Ea).currentFrame;
         marks = r.H.RT.DisplayMarks;
-        long bytes = GC.GetAllocatedBytesForCurrentThread();
-        for (int i = 0; i < 100; i++) r.P.Tick();
-        bytes = GC.GetAllocatedBytesForCurrentThread() - bytes;
+        long bytes = Alloc.Least(() => { for (int i = 0; i < 100; i++) r.P.Tick(); });
         Assert.That(r.H.RT.DisplayMarks - marks, Is.Zero, "marks of 100 frames off the stage");
         Assert.That(bytes, Is.Zero, "bytes of 100 frames off the stage");
         Assert.That(r.Movie(r.Ea).currentFrame, Is.Not.EqualTo(frame), "it plays on");

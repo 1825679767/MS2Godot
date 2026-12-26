@@ -17,9 +17,10 @@
 //   times the light's specular colour, the material specular colour and the gloss map. The cut-off tests the
 //   half-lambert term, so it never drops to zero on the dark side. Hair averages that with an anisotropic term: its
 //   tangent map gives a direction T in the surface plane and the highlight follows 1 - (T.H)^2.
-// - Final: (emissive + scene ambient * material ambient + diffuse * material diffuse) * colour boost, not clamped,
-//   times the dyed texture, plus the glow map (MS2StandardMaterial meshes, times GlowModifier), plus the specular; gamma
-//   space, written as the gamma value, as field_lit.gdshader.
+// - Final: ((emissive + scene ambient * material ambient + diffuse * material diffuse) * the dyed texture, plus the glow
+//   map (MS2StandardMaterial meshes, times GlowModifier)) * colour boost, not clamped, plus the specular; gamma space,
+//   written as the gamma value, as field_lit.gdshader. The glow joins the diffuse accumulator before HandleColorBoost
+//   scales it (ms2standardmaterial.cpp:1541-1556, then :417 and :652-662), so a hit flash brightens the glow too.
 //
 // light_form (ModelData.LightForm of the mesh's active material) picks one of three light forms:
 // - 0, the character light above: material types 1-3 (MS2StandardMaterial::Init, ms2standardmaterial.cpp:1816-1851,
@@ -158,13 +159,6 @@ uniform vec3 decal_color2 = vec3(0.0);
 uniform vec3 mat_ambient = vec3(1.0);
 uniform vec3 mat_diffuse = vec3(1.0);
 uniform vec3 emissive = vec3(0.0);
-uniform float color_boost = 1.0;
-uniform float fresnel_boost = 5.0;
-uniform float fresnel_exponent = 4.0;
-uniform bool skin = false;
-uniform vec3 sss_color = vec3(1.0, 0.2, 0.2);   // client defaults (rim light settings)
-uniform float sss_power = 1.0;
-uniform float light_pitch_deg = 30.0;
 uniform int light_form = 0;   // 0 character light, 1 MS2Light, 2 NiStandardMaterial (header)
 uniform bool alpha_boost = false;   // MS2AlphaBoostMaterial (header)
 // the client's fog-off subtrees (ModelMesh.NoFog: a "nofog" tag, flag 0x400 or an additive alpha property; FUN_141567b60
@@ -173,15 +167,8 @@ uniform bool no_fog = false;
 // NiStandardMaterial::GenerateDescriptor's HEIGHTFOG (NiStandardMaterial.cpp:687-697): off when the mesh's own alpha
 // property has dest blend ONE, blending on or not (ModelBuilder sets it; the effects' height_fog is the same rule)
 uniform bool height_fog = true;
-uniform sampler2D normal_tex : hint_normal, filter_linear_mipmap_anisotropic, repeat_enable;
 uniform sampler2D gloss_tex : filter_linear_mipmap_anisotropic, repeat_enable;
-uniform sampler2D hair_tex : filter_linear_mipmap_anisotropic, repeat_enable;
-uniform bool has_normal = false;
 uniform bool has_gloss = false;
-uniform bool has_hair = false;
-uniform bool specular_on = false;
-uniform vec3 mat_specular = vec3(0.0);
-uniform float spec_power = 1.0;
 uniform sampler2D glow_tex : filter_linear_mipmap_anisotropic, repeat_enable;
 uniform bool has_glow = false;
 uniform float glow_scale = 1.0;
@@ -225,6 +212,8 @@ vec4 filter_sample(sampler2D s, int m, vec2 uv) {
 }
 #endif
 #include "res://shaders/ms2_alpha_anim.gdshaderinc"
+// the character light: its uniforms, directions and light fragment (the placed models of a character material share it)
+#include "res://shaders/ms2_char_light.gdshaderinc"
 // the terms the vertex colour (COLOR) stands in for (ModelMesh.VertexColors), and LIGHTING_E (ModelMesh.LightingE)
 uniform bool vc_emissive = false;
 uniform bool vc_diffuse = false;
@@ -286,18 +275,6 @@ void vertex() {
 #endif
 }
 
-// One light's specular intensity: Blinn-Phong with the material glossiness as the power, cut where the light's half-lambert
-// term is 0; hair averages it with the anisotropic term of its tangent ht (1 - (T.H)^2).
-float spec_term(vec3 l, vec3 n, vec3 v, vec3 ht, float hl) {
-	vec3 h = normalize(l + v);
-	float s = pow(max(1e-5, dot(n, h)), spec_power);
-	if (has_hair) {
-		float th = dot(ht, h);
-		s = 0.5 * (s + pow(max(1e-5, 1.0 - th * th), spec_power));
-	}
-	return hl <= 0.0 ? 0.0 : s;
-}
-
 // MS2Light's specular with no view vector: the half vector is the light vector, so N.H is N.L; cut where N.L <= 0.
 float std_spec(float ndl) {
 	return ndl > 0.0 ? pow(max(1e-5, ndl), spec_power) : 0.0;
@@ -306,25 +283,6 @@ float std_spec(float ndl) {
 // NiStandardMaterial's specular: H = normalize(L + V), cut where N.L <= 0 (NiStandardMaterialNodeLibrary.cpp:2480-2504).
 float ni_spec(vec3 l, vec3 n, vec3 v) {
 	return dot(n, l) > 0.0 ? pow(max(1e-5, dot(n, normalize(l + v))), spec_power) : 0.0;
-}
-
-
-// One field light (rows r0-r5) through the character light's fragment, as the sun's (MS2CharacterLight,
-// ms2materialnodelibrary.cpp:1336-1440): see the loop's comment in fragment().
-void ms2_char_light(vec3 p, vec3 n, vec3 v, vec3 ht, float rim, vec4 r0, vec4 r1, vec4 r2, vec4 r3, vec4 r4, vec4 r5,
-		inout vec3 diffuse, inout vec3 spec_light) {
-	vec3 pl;
-	float att = ms2_light_at(p, r0, r1, r2, r3, r4, r5, pl);
-	float hl = pow(0.5 * dot(pl, n) + 0.5, 2.0);
-	float li = hl + rim;
-	diffuse += r1.rgb * (li * att) + r2.rgb * (1.0 - li);
-	if (skin) {
-		float pndl = dot(pl, n);
-		diffuse += r1.rgb * sss_color * (max(0.0, smoothstep(-sss_power, 1.0, pndl) - smoothstep(0.0, 1.0, pndl)) * att);
-	}
-	if (specular_on) {
-		spec_light += r3.rgb * (spec_term(pl, n, v, ht, hl) * att);
-	}
 }
 
 // One field light (rows r0-r5) through MS2Light or NiStandardMaterial (nis), as the sun's.
@@ -343,59 +301,6 @@ void ms2_std_light(vec3 p, vec3 n, vec3 v, bool nis, vec4 r0, vec4 r1, vec4 r2, 
 	if (specular_on) {
 		spec_light += r3.rgb * ((nis ? ni_spec(pl, n, v) : std_spec(pndl)) * att);
 	}
-}
-
-// The field's lights, each as ms2_char_light, up to ms2_light_count (ms2_lights.gdshaderinc: one call per light).
-void ms2_char_lights(vec3 p, vec3 n, vec3 v, vec3 ht, float rim, inout vec3 diffuse, inout vec3 spec_light) {
-	int count = int(ms2_light_count);
-	if (count < 1) { return; }
-	ms2_char_light(p, n, v, ht, rim, ms2_l0_0, ms2_l0_1, ms2_l0_2, ms2_l0_3, ms2_l0_4, ms2_l0_5, diffuse, spec_light);
-	if (count < 2) { return; }
-	ms2_char_light(p, n, v, ht, rim, ms2_l1_0, ms2_l1_1, ms2_l1_2, ms2_l1_3, ms2_l1_4, ms2_l1_5, diffuse, spec_light);
-	if (count < 3) { return; }
-	ms2_char_light(p, n, v, ht, rim, ms2_l2_0, ms2_l2_1, ms2_l2_2, ms2_l2_3, ms2_l2_4, ms2_l2_5, diffuse, spec_light);
-	if (count < 4) { return; }
-	ms2_char_light(p, n, v, ht, rim, ms2_l3_0, ms2_l3_1, ms2_l3_2, ms2_l3_3, ms2_l3_4, ms2_l3_5, diffuse, spec_light);
-	if (count < 5) { return; }
-	ms2_char_light(p, n, v, ht, rim, ms2_l4_0, ms2_l4_1, ms2_l4_2, ms2_l4_3, ms2_l4_4, ms2_l4_5, diffuse, spec_light);
-	if (count < 6) { return; }
-	ms2_char_light(p, n, v, ht, rim, ms2_l5_0, ms2_l5_1, ms2_l5_2, ms2_l5_3, ms2_l5_4, ms2_l5_5, diffuse, spec_light);
-	if (count < 7) { return; }
-	ms2_char_light(p, n, v, ht, rim, ms2_l6_0, ms2_l6_1, ms2_l6_2, ms2_l6_3, ms2_l6_4, ms2_l6_5, diffuse, spec_light);
-	if (count < 8) { return; }
-	ms2_char_light(p, n, v, ht, rim, ms2_l7_0, ms2_l7_1, ms2_l7_2, ms2_l7_3, ms2_l7_4, ms2_l7_5, diffuse, spec_light);
-	if (count < 9) { return; }
-	ms2_char_light(p, n, v, ht, rim, ms2_l8_0, ms2_l8_1, ms2_l8_2, ms2_l8_3, ms2_l8_4, ms2_l8_5, diffuse, spec_light);
-	if (count < 10) { return; }
-	ms2_char_light(p, n, v, ht, rim, ms2_l9_0, ms2_l9_1, ms2_l9_2, ms2_l9_3, ms2_l9_4, ms2_l9_5, diffuse, spec_light);
-	if (count < 11) { return; }
-	ms2_char_light(p, n, v, ht, rim, ms2_l10_0, ms2_l10_1, ms2_l10_2, ms2_l10_3, ms2_l10_4, ms2_l10_5, diffuse, spec_light);
-	if (count < 12) { return; }
-	ms2_char_light(p, n, v, ht, rim, ms2_l11_0, ms2_l11_1, ms2_l11_2, ms2_l11_3, ms2_l11_4, ms2_l11_5, diffuse, spec_light);
-	if (count < 13) { return; }
-	ms2_char_light(p, n, v, ht, rim, ms2_l12_0, ms2_l12_1, ms2_l12_2, ms2_l12_3, ms2_l12_4, ms2_l12_5, diffuse, spec_light);
-	if (count < 14) { return; }
-	ms2_char_light(p, n, v, ht, rim, ms2_l13_0, ms2_l13_1, ms2_l13_2, ms2_l13_3, ms2_l13_4, ms2_l13_5, diffuse, spec_light);
-	if (count < 15) { return; }
-	ms2_char_light(p, n, v, ht, rim, ms2_l14_0, ms2_l14_1, ms2_l14_2, ms2_l14_3, ms2_l14_4, ms2_l14_5, diffuse, spec_light);
-	if (count < 16) { return; }
-	ms2_char_light(p, n, v, ht, rim, ms2_l15_0, ms2_l15_1, ms2_l15_2, ms2_l15_3, ms2_l15_4, ms2_l15_5, diffuse, spec_light);
-	if (count < 17) { return; }
-	ms2_char_light(p, n, v, ht, rim, ms2_l16_0, ms2_l16_1, ms2_l16_2, ms2_l16_3, ms2_l16_4, ms2_l16_5, diffuse, spec_light);
-	if (count < 18) { return; }
-	ms2_char_light(p, n, v, ht, rim, ms2_l17_0, ms2_l17_1, ms2_l17_2, ms2_l17_3, ms2_l17_4, ms2_l17_5, diffuse, spec_light);
-	if (count < 19) { return; }
-	ms2_char_light(p, n, v, ht, rim, ms2_l18_0, ms2_l18_1, ms2_l18_2, ms2_l18_3, ms2_l18_4, ms2_l18_5, diffuse, spec_light);
-	if (count < 20) { return; }
-	ms2_char_light(p, n, v, ht, rim, ms2_l19_0, ms2_l19_1, ms2_l19_2, ms2_l19_3, ms2_l19_4, ms2_l19_5, diffuse, spec_light);
-	if (count < 21) { return; }
-	ms2_char_light(p, n, v, ht, rim, ms2_l20_0, ms2_l20_1, ms2_l20_2, ms2_l20_3, ms2_l20_4, ms2_l20_5, diffuse, spec_light);
-	if (count < 22) { return; }
-	ms2_char_light(p, n, v, ht, rim, ms2_l21_0, ms2_l21_1, ms2_l21_2, ms2_l21_3, ms2_l21_4, ms2_l21_5, diffuse, spec_light);
-	if (count < 23) { return; }
-	ms2_char_light(p, n, v, ht, rim, ms2_l22_0, ms2_l22_1, ms2_l22_2, ms2_l22_3, ms2_l22_4, ms2_l22_5, diffuse, spec_light);
-	if (count < 24) { return; }
-	ms2_char_light(p, n, v, ht, rim, ms2_l23_0, ms2_l23_1, ms2_l23_2, ms2_l23_3, ms2_l23_4, ms2_l23_5, diffuse, spec_light);
 }
 
 // The field's lights, each as ms2_std_light, up to ms2_light_count.
@@ -527,8 +432,7 @@ void fragment() {
 	vec3 tg = normalize(world_tangent);
 	vec3 bn = normalize(world_binormal);
 	if (has_normal) {
-		vec3 m = filter_sample(normal_tex, 5, n_uv).rgb * 2.0 - 1.0;
-		n = normalize(tg * m.x + bn * m.y + n * m.z);
+		n = ms2_char_normal(tg, bn, n, n_uv);
 	}
 	vec3 cam_pos = INV_VIEW_MATRIX[3].xyz;
 #ifdef RT
@@ -539,17 +443,7 @@ void fragment() {
 	vec3 v = normalize(cam_pos - world_pos);
 #endif
 
-	// gakCharacterLightDirection and gakRimLightDirection from the camera direction (SetSunDirection @0x14107b050,
-	// unit_14107ac30_tcreatecharinfo.cpp:262-281): the flat direction and the camera direction, both turned down by
-	// s_fPitch about up x dir, an axis of length h that is not unitised, so neither result is unit length. In closed
-	// form, with h the camera direction's horizontal length and dz its up part: light = cos * flat - sin * h * up, rim =
-	// cos * dir + sin * (h * dz * flat - h * h * up). s_fYaw is 0 (only the rim light dialog sets it). Y up here.
-	// The client unitises kFlat with efd::Point3::UnitizeVector (Point3_Win32.inl:255-259), a table worth 7 bits, so its
-	// light is up to 1/128 longer or shorter than this exact normalize (0.1-0.2% in the captures: under 1 LSB here); the
-	// rim takes no unitise and matches exactly. A camera looking straight down (h = 0): UnitizeVector turns the zero kFlat
-	// into zero, so the client's light is 0 (a flat half-lambert of 0.25), where the bias below picks +x. No camera mode
-	// reaches |h| < 1e-5.
-	vec3 up = vec3(0.0, 1.0, 0.0);
+	// the camera's forward axis, which the character light and its rim follow (ms2_char_dirs)
 	vec3 fwd = -INV_VIEW_MATRIX[2].xyz;
 #ifdef RT
 	// the camera-locked light and rim follow the ray at a hit that is not the camera's (v is not the camera's)
@@ -557,11 +451,8 @@ void fragment() {
 		fwd = -v;
 	}
 #endif
-	float h = length(fwd.xz);
-	vec3 flat_dir = normalize(vec3(fwd.x, 0.0, fwd.z) + vec3(1e-5, 0.0, 0.0));
-	float tilt = radians(light_pitch_deg);
-	vec3 light_dir = flat_dir * cos(tilt) - up * (sin(tilt) * h);
-	vec3 rim_dir = fwd * cos(tilt) + (flat_dir * (h * fwd.y) - up * (h * h)) * sin(tilt);
+	vec3 light_dir, rim_dir;
+	ms2_char_dirs(fwd, light_dir, rim_dir);
 	bool own = own_lights > 0.5;
 	bool chr = light_form == 0;
 	bool nis = light_form == 2;
@@ -576,27 +467,18 @@ void fragment() {
 	float chr_i = 0.0;   // the character light's intensity (the share of the sun's ambient it leaves)
 #endif
 	if (chr) {
-		vec3 l = -light_dir;
-		float half_lambert = pow(0.5 * dot(l, n) + 0.5, 2.0);
-		float fresnel = fresnel_boost * pow(1.0 - abs(dot(n, v)), fresnel_exponent);
-		float rim = max(0.0, -dot(rim_dir, n)) * fresnel;
-		float intensity = half_lambert + rim;
+		vec3 ht = ms2_char_hair(tg, bn, UV);
+		float intensity, rim, band, sun_spec;
+		ms2_char_sun(n, v, ht, light_dir, rim_dir, intensity, rim, band, sun_spec);
 		diffuse = sun_color * intensity + sun_ambient * (1.0 - intensity);
 #ifdef RT
 		chr_i = intensity;
 #endif
 		if (skin) {
-			float ndl = dot(l, n);
-			float band = max(0.0, smoothstep(-sss_power, 1.0, ndl) - smoothstep(0.0, 1.0, ndl));
 			diffuse += sun_color * sss_color * band;
 		}
-		vec3 ht = vec3(0.0);
-		if (specular_on && has_hair) {
-			vec2 d = filter_sample(hair_tex, 8, UV).rg * 2.0 - 1.0;
-			ht = normalize(tg * d.x + bn * d.y);
-		}
 		if (specular_on) {
-			spec_light = sun_specular * spec_term(l, n, v, ht, half_lambert);
+			spec_light = sun_specular * sun_spec;
 		}
 		// The field's point and spot lights (ms2_lights.gdshaderinc), each through the same light fragment as the sun with its
 		// own vector and Attenuate (MS2CharacterLight, ms2materialnodelibrary.cpp:1336-1440): the half-lambert term plus the rim
@@ -606,7 +488,7 @@ void fragment() {
 		// LightService.cpp:1926-1932).
 #ifndef RT
 		if (!own) {
-			ms2_char_lights(world_pos, n, v, ht, rim, diffuse, spec_light);
+			ms2_char_lights(world_pos, n, v, ht, rim, 0, diffuse, spec_light);
 		}
 #endif
 	} else {
@@ -692,7 +574,7 @@ void fragment() {
 	vec3 alb = lighting_e ? vec3(0.0) : dif_m * boost * t.rgb;
 	vec3 extra = spec;
 	if (has_glow && !(chaos_on > 0.5)) {
-		extra += map_sample(glow_tex, 2, g_uv).rgb * glow_scale;
+		extra += map_sample(glow_tex, 2, g_uv).rgb * (glow_scale * boost);
 	}
 	vec3 full = (chr && !lighting_e ? emi + ambient * amb_m + diffuse * dif_m : emi) * boost * t.rgb;
 	vec3 sky = chr && !lighting_e ? (ambient * amb_m + sun_ambient * (1.0 - chr_i) * dif_m) * boost * t.rgb : vec3(0.0);
@@ -714,17 +596,15 @@ void fragment() {
 	vec3 lit = lighting_e ? emi : emi + ambient * amb_m + diffuse * dif_m;
 	// ColorBoost scales the whole composite, emissive and ambient too, before the albedo and with nothing saturated
 	// (captures/02000110_450_1650_4350_char, PS 0x42a9d9d0: mad r0, c18.x, col * albedo, spec)
-	if (chr) {
-		lit *= color_boost;
-	}
-	vec3 c = lit * t.rgb;
+	float boost = chr ? color_boost : 1.0;
+	vec3 c = lit * boost * t.rgb;
 	bool chaos = chaos_on > 0.5;
-	// a chaos material applies no glow map (GLOWMAPCOUNT && !m_bChaos)
+	// a chaos material applies no glow map (GLOWMAPCOUNT && !m_bChaos); ColorBoost scales the glow with the lit colour
 	if (has_glow && !chaos) {
 #ifdef HAS_SEQ_FLIP
-		c += (seq_flip_glow >= 0.0 && (flip_maps & 2) != 0 ? flip_sample(flip_glow_tex, 2, vec3(g_uv, seq_flip_glow)).rgb : map_sample(glow_tex, 2, g_uv).rgb) * glow_scale;
+		c += (seq_flip_glow >= 0.0 && (flip_maps & 2) != 0 ? flip_sample(flip_glow_tex, 2, vec3(g_uv, seq_flip_glow)).rgb : map_sample(glow_tex, 2, g_uv).rgb) * (glow_scale * boost);
 #else
-		c += map_sample(glow_tex, 2, g_uv).rgb * glow_scale;
+		c += map_sample(glow_tex, 2, g_uv).rgb * (glow_scale * boost);
 #endif
 	}
 	c += spec;

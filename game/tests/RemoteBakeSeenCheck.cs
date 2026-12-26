@@ -30,7 +30,7 @@ public partial class RemoteBakeSeenCheck : Node3D
     {
         dir = Path.Combine(OS.GetUserDataDir(), "checks", $"remote-bake-seen-{System.Environment.ProcessId}");
         Directory.CreateDirectory(dir);
-        NpcBakes.StoreDir = dir;
+        RemoteBakes.StoreDir = dir;
         Settings.BakedRemoteAnimation = true;
         var packs = PackSet.Shared(Settings.DataDir);
         var builder = new ModelBuilder(ModelBuilder.SharedSpec(Settings.NifXml), packs);
@@ -100,7 +100,7 @@ public partial class RemoteBakeSeenCheck : Node3D
     {
         GD.Print($"remote bake seen: {(fail == null ? "ok" : "FAIL " + fail)}");
         layer = null;
-        NpcBakes.StoreDir = null;
+        RemoteBakes.StoreDir = null;
         try { if (dir != null && Directory.Exists(dir)) Directory.Delete(dir, true); }
         catch (IOException) { }
         GetTree().Quit(fail == null ? 0 : 1);

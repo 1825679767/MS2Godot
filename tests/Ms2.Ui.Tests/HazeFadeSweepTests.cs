@@ -14,7 +14,7 @@ namespace Ms2.Ui.Tests;
 /// The haze meshes (ModelMesh.Shimmer) of the map entities something fades: a trigger, a vibrate, a breakable or a lift
 /// (SetNodeAlpha @0x14098b3e0), or the camera (BGTransparencyMgr::Apply). SetNodeAlpha leaves a material with an
 /// NiAlphaController alone (HasAlphaControllerProperty, alphaanimation.cpp:412-421, :497), so such a haze is not weakened by the
-/// fade of its entity, and the client's look is the one of a haze that stays until the fade ends.
+/// fade of its entity, and the client's look is the one of a haze that stays until the fade ends (TriggerFade).
 /// </summary>
 [DataFixture]
 public class HazeFadeSweepTests

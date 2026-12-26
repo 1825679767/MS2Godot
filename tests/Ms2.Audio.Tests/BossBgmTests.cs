@@ -143,7 +143,7 @@ public class BossBgmTests
         foreach (var fd in root.Elements("fieldData"))
         {
             fields++;
-            var spec = FieldBgmSpec.Parse(FieldData.SelectedEnvironment(packs, fd)?.Element("bgm"));
+            var spec = FieldBgmSpec.Parse(Ms2.Ui.FeatureElements.SelectEnvironment(packs, fd)?.Element("bgm"));
             if (spec.BossBgmId == 0) continue;
             withBoss++; cues.Add(spec.BossBgmId);
             var mc = new MusicController(lib.Fev);

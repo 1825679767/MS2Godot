@@ -1,5 +1,6 @@
 using System.Globalization;
 using System.Xml.Linq;
+using Ms2.Formats.Text;
 
 namespace Ms2.Ui.Skills;
 
@@ -34,7 +35,7 @@ public sealed class JobSkillData
     public uint RequireQuestId;
 
     /// <summary>JobSkillData::Load @0x140643720 (jobtable.cpp:97).</summary>
-    public static JobSkillData Load(XElement e)
+    public static JobSkillData Load(TableXml.Node e)
     {
         var d = new JobSkillData
         {
@@ -45,39 +46,39 @@ public sealed class JobSkillData
             RequireQuestId = Xml.UInt(e, "requireQuestID"),
         };
         // XmlValue(CPoint) @0x140645190 (:82): two "," tokens through FUN_140718170
-        if (e.Attribute("uiPosition") is { } p)
+        if (e["uiPosition"] is { } p)
         {
-            var t = Xml.Tokens((string)p);
+            var t = Xml.Tokens(p);
             d.UiX = t.Count > 0 ? Xml.Atoi(t[0]) : 0;
             d.UiY = t.Count > 1 ? Xml.Atoi(t[1]) : 0;
         }
-        if (e.Attribute("quickSlotPriority") != null) d.QuickSlotPriority = Xml.Int(e, "quickSlotPriority");
-        foreach (var t in Xml.Tokens((string)e.Attribute("subSkillIDs"))) d.SubSkillIds.Add((uint)Xml.Atoi(t));
-        foreach (var t in Xml.Tokens((string)e.Attribute("requireLevel"))) d.RequireLevel.Add((ushort)Xml.Atoi(t));
-        foreach (var t in Xml.Tokens((string)e.Attribute("requireSkillIDs"))) d.RequireSkillIds.Add((uint)Xml.Atoi(t));
-        foreach (var t in Xml.Tokens((string)e.Attribute("requireSkillLevels"))) d.RequireSkillLevels.Add((ushort)Xml.Atoi(t));
+        if (e.Has("quickSlotPriority")) d.QuickSlotPriority = Xml.Int(e, "quickSlotPriority");
+        foreach (var t in Xml.Tokens(e["subSkillIDs"])) d.SubSkillIds.Add((uint)Xml.Atoi(t));
+        foreach (var t in Xml.Tokens(e["requireLevel"])) d.RequireLevel.Add((ushort)Xml.Atoi(t));
+        foreach (var t in Xml.Tokens(e["requireSkillIDs"])) d.RequireSkillIds.Add((uint)Xml.Atoi(t));
+        foreach (var t in Xml.Tokens(e["requireSkillLevels"])) d.RequireSkillLevels.Add((ushort)Xml.Atoi(t));
         return d;
     }
 
     /// <summary>The GMS2 &lt;skill main sub subJobCode uiPosition quickSlotPriority&gt; row (no require lists in that table).</summary>
-    internal static JobSkillData LoadGms2(XElement e)
+    internal static JobSkillData LoadGms2(TableXml.Node e)
     {
         var d = new JobSkillData
         {
             SkillId = Xml.UInt(e, "main"),
             UiHighlight = Xml.Bool(e, "uiHighlight"),
-            JobLevel = e.Attribute("subJobCode") != null ? 2 : 1,
+            JobLevel = e.Has("subJobCode") ? 2 : 1,
             SubJobCode = Xml.Int(e, "subJobCode"),
-            OutOfTree = e.Attribute("uiPosition") == null,
+            OutOfTree = !e.Has("uiPosition"),
         };
-        if (e.Attribute("uiPosition") is { } p)
+        if (e["uiPosition"] is { } p)
         {
-            var t = Xml.Tokens((string)p);
+            var t = Xml.Tokens(p);
             d.UiX = t.Count > 0 ? Xml.Atoi(t[0]) : 0;
             d.UiY = t.Count > 1 ? Xml.Atoi(t[1]) : 0;
         }
-        if (e.Attribute("quickSlotPriority") != null) d.QuickSlotPriority = Xml.Int(e, "quickSlotPriority");
-        foreach (var t in Xml.Tokens((string)e.Attribute("sub"))) d.SubSkillIds.Add((uint)Xml.Atoi(t));
+        if (e.Has("quickSlotPriority")) d.QuickSlotPriority = Xml.Int(e, "quickSlotPriority");
+        foreach (var t in Xml.Tokens(e["sub"])) d.SubSkillIds.Add((uint)Xml.Atoi(t));
         return d;
     }
 
@@ -92,23 +93,24 @@ public sealed class JobSkillData
     /// the KMS job.xml requirement (GetRequireLevel of each level, the skills, their levels, the quest), except where the GMS2
     /// data picks another feature's level (10500021: its CharacterBalance_01 levels, which the KMS row has, are off in GMS2).
     /// </summary>
-    internal void LoadGms2Upgrade(XElement skill, Func<XElement, string, string, List<XElement>> collect)
+    internal void LoadGms2Upgrade(TableXml.Node skill, Func<TableXml.Node, string, string, List<TableXml.Node>> collect)
     {
         bool anyLevel = false, skills = false, quest = false;
         var levels = new List<ushort>();
         foreach (var l in collect(skill, "level", "value"))
         {
             int value = Xml.Int(l, "value");
-            if (value < 1 || l.Element("upgrade") is not { } u) continue;
+            var u = l.Element("upgrade");
+            if (value < 1 || !u.Exists) continue;
             while (levels.Count < value) levels.Add(0);
-            if (u.Attribute("level") != null) { levels[value - 1] = (ushort)Xml.Int(u, "level"); anyLevel = true; }
-            if (!skills && u.Attribute("skillIDs") != null)
+            if (u.Has("level")) { levels[value - 1] = (ushort)Xml.Int(u, "level"); anyLevel = true; }
+            if (!skills && u.Has("skillIDs"))
             {
                 skills = true;
-                foreach (var t in Xml.Tokens((string)u.Attribute("skillIDs"))) RequireSkillIds.Add((uint)Xml.Atoi(t));
-                foreach (var t in Xml.Tokens((string)u.Attribute("skillLevels"))) RequireSkillLevels.Add((ushort)Xml.Atoi(t));
+                foreach (var t in Xml.Tokens(u["skillIDs"])) RequireSkillIds.Add((uint)Xml.Atoi(t));
+                foreach (var t in Xml.Tokens(u["skillLevels"])) RequireSkillLevels.Add((ushort)Xml.Atoi(t));
             }
-            if (!quest && Xml.Tokens((string)u.Attribute("questIDs")) is { Count: > 0 } q) { quest = true; RequireQuestId = (uint)Xml.Atoi(q[0]); }
+            if (!quest && Xml.Tokens(u["questIDs"]) is { Count: > 0 } q) { quest = true; RequireQuestId = (uint)Xml.Atoi(q[0]); }
         }
         if (anyLevel) RequireLevel.AddRange(levels);
     }
@@ -146,7 +148,7 @@ public sealed class JobData
     readonly SortedDictionary<uint, JobSkillData> skills = new(), subSkills = new();
 
     /// <summary>JobData::Load @0x140643a60 (:145). Each &lt;v&gt; also sets the table's max level of its skill (0 when absent).</summary>
-    internal static JobData Load(XElement e, Dictionary<uint, ushort> maxLevels)
+    internal static JobData Load(TableXml.Node e, Dictionary<uint, ushort> maxLevels)
     {
         var j = new JobData
         {
@@ -154,11 +156,10 @@ public sealed class JobData
             SubJob1 = Xml.Int(e, "subJob1"),
             SubJob2 = Xml.Int(e, "subJob2"),
         };
-        if (e.Attribute("startField") != null) j.StartField = Xml.UInt(e, "startField");
-        if (e.Attribute("defaultWeaponSlot") != null) j.DefaultWeaponSlot = Xml.Int(e, "defaultWeaponSlot");
+        if (e.Has("startField")) j.StartField = Xml.UInt(e, "startField");
+        if (e.Has("defaultWeaponSlot")) j.DefaultWeaponSlot = Xml.Int(e, "defaultWeaponSlot");
         j.LoadCharacterSound(e);
-        if (e.Element("skills") is { } s)
-            foreach (var v in s.Elements("v"))
+        foreach (var v in e.Element("skills").Elements("v"))
             {
                 var d = JobSkillData.Load(v);
                 j.skills.TryAdd(d.SkillId, d);
@@ -174,19 +175,18 @@ public sealed class JobData
     /// subJobCode in the file is a SubJob2 code of jobgroup.xml, and GetJobRank (@gms 0x1403bbfd0) is that file's subJobLevel. The sub jobs of the group
     /// are in table/jobgroup.xml (subJobLevel 0 and 1 are SubJob1 and SubJob2), passed in <paramref name="subJobs"/>.
     /// </summary>
-    internal static JobData LoadGms2(XElement e, Dictionary<uint, ushort> maxLevels, Dictionary<int, int[]> subJobs)
+    internal static JobData LoadGms2(TableXml.Node e, Dictionary<uint, ushort> maxLevels, Dictionary<int, int[]> subJobs)
     {
         var j = new JobData { JobGroupId = Xml.Int(e, "code"), IsGms2 = true };
         if (subJobs != null && subJobs.TryGetValue(j.JobGroupId, out var sj)) { j.SubJob1 = sj[0]; j.SubJob2 = sj[1]; }
         j.LoadCharacterSound(e);
-        if (e.Attribute("startField") != null) j.StartField = Xml.UInt(e, "startField");
+        if (e.Has("startField")) j.StartField = Xml.UInt(e, "startField");
         // <learn level="N"><skill id> (JobData::Load @gms 0x1403b9b60, jobtable_gms2.cpp:212-232): the skills learnt without a
         // point, from character level N on (JobSystem.UpdateLearnable).
         var learnLevel = new Dictionary<uint, int>();
         foreach (var l in e.Elements("learn"))
             foreach (var s in l.Elements("skill")) learnLevel[Xml.UInt(s, "id")] = Xml.Int(l, "level");   // SetAt: the last row counts
-        if (e.Element("skills") is { } skills)
-            foreach (var v in skills.Elements("skill"))
+        foreach (var v in e.Element("skills").Elements("skill"))
             {
                 var d = JobSkillData.LoadGms2(v);
                 if (learnLevel.TryGetValue(d.SkillId, out int ll)) { d.LearnLevel = ll; d.IsLearn = true; }
@@ -197,10 +197,10 @@ public sealed class JobData
         return j;
     }
 
-    void LoadCharacterSound(XElement e)
+    void LoadCharacterSound(TableXml.Node e)
     {
         CharacterBgm = Xml.Int(e, "characterBGM");
-        CharacterVoice = (string)e.Attribute("characterVoice") ?? "";
+        CharacterVoice = e["characterVoice"] ?? "";
     }
 
     /// <summary>GetSubJob @0x140643e60 (:181): 1 or 2, else none (0).</summary>
@@ -232,30 +232,32 @@ public sealed class JobTable
     /// <param name="jobGroup">GMS2 table/jobgroup.xml (the sub jobs of each group); unused for the KMS shape.</param>
     /// <param name="skillFile">GMS2: the skill's own file (skill/&lt;nn&gt;/&lt;id&gt;.xml, null when none), read for the
     /// requirements of each job skill (<see cref="JobSkillData.LoadGms2Upgrade"/>); null leaves them empty. Unused for the KMS shape.</param>
-    public JobTable(XDocument doc, Func<XElement, string, string, List<XElement>> collect, XDocument jobGroup = null, Func<uint, XDocument> skillFile = null)
+    public JobTable(TableXml doc, Func<TableXml.Node, string, string, List<TableXml.Node>> collect, TableXml jobGroup = null, Func<uint, TableXml> skillFile = null)
     {
-        var root = doc?.Root;
-        if (root == null || root.Name != "ms2") return;
+        var root = doc?.Root ?? default;
+        if (!root.Is("ms2")) return;
         if (IsCodeShape(root))
         {
             var subJobs = new Dictionary<int, int[]>();
-            foreach (var g in jobGroup?.Root?.Elements("JobGroup") ?? Enumerable.Empty<XElement>())
+            foreach (var g in (jobGroup?.Root ?? default).Elements("JobGroup"))
             {
                 int code = Xml.Int(g, "jobCode"), level = Xml.Int(g, "subJobLevel");
                 // a subJobLevel other than 0 and 1 has no SubJob field and is dropped (the file has none)
                 if (level is 0 or 1) { if (!subJobs.TryGetValue(code, out var a)) subJobs[code] = a = new int[2]; a[level] = Xml.Int(g, "subJobCode"); }
             }
-            var files = new Dictionary<uint, XElement>();
             foreach (var e in collect(root, "job", "code"))
             {
                 var j = JobData.LoadGms2(e, maxLevels, subJobs);
-                if (!jobs.TryAdd(j.JobGroupId, j) || skillFile == null) continue;
-                foreach (var d in j.Skills)
-                {
-                    if (!files.TryGetValue(d.SkillId, out var f)) files[d.SkillId] = f = skillFile(d.SkillId)?.Root is { Name.LocalName: "ms2" } r ? r : null;
-                    if (f != null) d.LoadGms2Upgrade(f, collect);
-                }
+                jobs.TryAdd(j.JobGroupId, j);
             }
+            if (skillFile == null) return;
+            // a skill's file has its requirements in every job; the files are read side by side
+            Parallel.ForEach(jobs.Values.SelectMany(j => j.Skills).GroupBy(d => d.SkillId), rows =>
+            {
+                using var file = skillFile(rows.Key);
+                if (file?.Root.Is("ms2") == true)
+                    foreach (var d in rows) d.LoadGms2Upgrade(file.Root, collect);
+            });
             return;
         }
         foreach (var e in collect(root, "job", "jobGroupID"))       // JobTable::Load @0x140644540 (:309)
@@ -266,8 +268,16 @@ public sealed class JobTable
     }
 
     /// <summary>The GMS2 table/job.xml shape: &lt;job code&gt; and no jobGroupID (the KMS shape keeps its own reader).</summary>
-    public static bool IsCodeShape(XElement root) => root != null
-        && !root.Elements("job").Any(e => e.Attribute("jobGroupID") != null) && root.Elements("job").Any(e => e.Attribute("code") != null);
+    public static bool IsCodeShape(TableXml.Node root)
+    {
+        bool code = false;
+        foreach (var e in root.Elements("job"))
+        {
+            if (e.Has("jobGroupID")) return false;
+            code |= e.Has("code");
+        }
+        return code;
+    }
 
     /// <summary>The GMS2 per-skill file of a skill id: skill/&lt;the id's millions, two digits at least&gt;/&lt;the id, eight digits
     /// at least&gt;.xml (job.xml's 01000001 is skill/01/01000001.xml).</summary>
@@ -277,7 +287,7 @@ public sealed class JobTable
     /// The GMS2 skill requirements are not read (<see cref="GameTables"/> reads them; the create screen reads the sub jobs only).</summary>
     public static JobTable Load(Ms2.Formats.Pack.PackSet packs)
     {
-        XDocument Doc(string path) => packs.Exists("Xml", path) ? Ms2.Formats.World.GameStrings.Parse(packs.Read("Xml", path)) : null;
+        TableXml Doc(string path) => packs.Exists("Xml", path) ? TableXml.Read(packs, "Xml", path) : null;
         return new JobTable(Doc("table/job.xml"), (parent, child, key) => FeatureElements.Collect(packs, parent, child, key), Doc("table/jobgroup.xml"));
     }
 
@@ -311,9 +321,10 @@ static class Xml
 {
     public static int Int(XElement e, string name) => Atoi((string)e.Attribute(name));
     public static uint UInt(XElement e, string name) => (uint)Atoll((string)e.Attribute(name));
-    public static bool Bool(XElement e, string name)
+    public static bool Bool(XElement e, string name) => Bool((string)e.Attribute(name));
+
+    static bool Bool(string s)
     {
-        var s = (string)e.Attribute(name);
         return s != null && (string.Equals(s, "true", StringComparison.OrdinalIgnoreCase) || Atoi(s) != 0);
     }
 
@@ -322,9 +333,10 @@ static class Xml
     /// yes or 1 is true, with false, no or 0 false, any case (TiXmlBase::StringEqual matches the tag as a prefix); a missing,
     /// empty or other value keeps <paramref name="keep"/>.
     /// </summary>
-    public static bool GetBool(XElement e, string name, bool keep)
+    public static bool GetBool(XElement e, string name, bool keep) => GetBool((string)e.Attribute(name), keep);
+
+    static bool GetBool(string s, bool keep)
     {
-        var s = (string)e.Attribute(name);
         if (string.IsNullOrEmpty(s)) return keep;
         if (s.StartsWith("true", StringComparison.OrdinalIgnoreCase) || s.StartsWith("yes", StringComparison.OrdinalIgnoreCase) || s[0] == '1') return true;
         if (s.StartsWith("false", StringComparison.OrdinalIgnoreCase) || s.StartsWith("no", StringComparison.OrdinalIgnoreCase) || s[0] == '0') return false;
@@ -355,4 +367,13 @@ static class Xml
 
     public static float Float(XElement e, string name) =>
         float.TryParse((string)e.Attribute(name), NumberStyles.Float, CultureInfo.InvariantCulture, out var f) ? f : 0f;
+
+    // the same of an element read from a table's bytes
+    public static int Int(TableXml.Node e, string name) => Atoi(e[name]);
+    public static uint UInt(TableXml.Node e, string name) => (uint)Atoll(e[name]);
+    public static long Long(TableXml.Node e, string name) => Atoll(e[name]);
+    public static bool Bool(TableXml.Node e, string name) => Bool(e[name]);
+    public static bool GetBool(TableXml.Node e, string name, bool keep) => GetBool(e[name], keep);
+    public static float Float(TableXml.Node e, string name) =>
+        float.TryParse(e[name], NumberStyles.Float, CultureInfo.InvariantCulture, out var f) ? f : 0f;
 }

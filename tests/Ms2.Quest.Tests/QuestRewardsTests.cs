@@ -1,4 +1,5 @@
 using System.Xml.Linq;
+using Ms2.Formats.Text;
 using Ms2.Formats.World;
 using NUnit.Framework;
 
@@ -6,7 +7,7 @@ namespace Ms2.Quest.Tests;
 
 public class QuestRewardsTests
 {
-    static bool All(XElement _) => true;
+    static bool All(TableXml.Node _) => true;
 
     // synthetic tables: exp table 1 (levels 1 .. 3), the epicQuest type at 2.5 times it; meso table 2 by level, 7 without one;
     // rewards 1003 (table 2) and 1004 (table 7, factor 1.5); guild npc level 2 pays 1.5 times; quest type 4 meso turned off

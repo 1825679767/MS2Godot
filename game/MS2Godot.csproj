@@ -21,6 +21,16 @@
   <PropertyGroup Condition="'$(Configuration)' != 'ExportRelease' Or '$(Ms2TestHooks)' == 'true'">
     <DefineConstants>$(DefineConstants);MS2_TESTHOOKS</DefineConstants>
   </PropertyGroup>
+  <!-- MS2_LIVEDRIVE: the scripted live runs (MS2_LIVE_AUTO, LiveSession.AutoDrive and CombatRunSteps). With the test hooks, but not
+       in an Android export: nothing sets the variable there, and Mono on ARM64 cannot compile a method of that size. -->
+  <PropertyGroup Condition="('$(Configuration)' != 'ExportRelease' Or '$(Ms2TestHooks)' == 'true') And '$(GodotTargetPlatform)' != 'android'">
+    <DefineConstants>$(DefineConstants);MS2_LIVEDRIVE</DefineConstants>
+  </PropertyGroup>
+  <!-- An exported game never reloads its assemblies, so it needs no code that saves and restores every field for that (the
+       editor's hot reload keeps it). For HudScene alone it was the largest method of the client, with a stack frame to match. -->
+  <PropertyGroup Condition="'$(Configuration)' == 'ExportRelease' Or '$(Configuration)' == 'ExportDebug'">
+    <GodotDisabledSourceGenerators>ScriptSerialization</GodotDisabledSourceGenerators>
+  </PropertyGroup>
   <!-- The release export has no test scenes' scripts either (the presets leave tests/ out of the pack). tools/perfgate/census.sh
        exports with Ms2TestHooks=true (an environment variable or -p:Ms2TestHooks=true) when it needs them. -->
   <ItemGroup Condition="'$(Configuration)' == 'ExportRelease' And '$(Ms2TestHooks)' != 'true'">
@@ -30,14 +40,15 @@
     <Compile Include="../src/Ms2.Devtools/*.cs" LinkBase="devtools-lib" />
   </ItemGroup>
   <!-- The commit the game was built from, for the bug report text (ui/HudScene.DebugInfo.cs, scripts/DebugLogTail.cs): the assembly's informational version
-       becomes "<version>+<sha>", with "-dirty" after the sha when tracked files had changes. Without git (a source archive)
+       becomes "<version>+<sha>", with "-dirty" after the sha when tracked files had changes, but for the export presets,
+       which tools/release/export.sh rewrites for its run. Without git (a source archive)
        nothing is set and the report says "unknown". -->
   <Target Name="Ms2SourceRevision" BeforeTargets="GetAssemblyVersion;GenerateAssemblyInfo;AddSourceRevisionToInformationalVersion" Condition="'$(SourceRevisionId)' == ''">
     <Exec Command="git rev-parse --short=12 HEAD" ConsoleToMSBuild="true" IgnoreExitCode="true" StandardErrorImportance="low" WorkingDirectory="$(MSBuildProjectDirectory)">
       <Output TaskParameter="ConsoleOutput" PropertyName="Ms2GitSha" />
       <Output TaskParameter="ExitCode" PropertyName="Ms2GitShaExit" />
     </Exec>
-    <Exec Command="git status --porcelain --untracked-files=no" ConsoleToMSBuild="true" IgnoreExitCode="true" StandardErrorImportance="low" WorkingDirectory="$(MSBuildProjectDirectory)">
+    <Exec Command="git status --porcelain --untracked-files=no -- :/ &quot;:(top,exclude)game/export_presets.cfg&quot;" ConsoleToMSBuild="true" IgnoreExitCode="true" StandardErrorImportance="low" WorkingDirectory="$(MSBuildProjectDirectory)">
       <Output TaskParameter="ConsoleOutput" PropertyName="Ms2GitStatus" />
     </Exec>
     <PropertyGroup Condition="'$(Ms2GitShaExit)' == '0' And '$(Ms2GitSha)' != ''">

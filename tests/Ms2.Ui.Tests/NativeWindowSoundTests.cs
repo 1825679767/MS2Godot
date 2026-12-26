@@ -23,12 +23,22 @@ public class NativeWindowSoundTests
         [nameof(PhoneChat)] = new[] { "None", "Panel", "Log", "Field", "List", "Line" },
         [nameof(StoreWindow)] = new[] { "None", "Body", "DragBar", "Slot", "Track", "CandidateTrack", "Count", "Search" },
         [nameof(ShopWindow)] = new[] { "None", "Body", "DragBar", "Track", "Search", "Truck", "Coins", "Figure", "Worn" },
+        [nameof(BlackMarketWindow)] = new[] { "None", "Body", "Panel", "DragBar", "Row", "Slot", "SaleSlot", "Field", "MeratInfo", "ListTrack" },
         [nameof(QuestWindow)] = new[] { "None", "Panel", "Body", "DragBar", "ListTrack", "DetailTrack", "Detail", "Search", "Goal", "Reward", "Link" },
         [nameof(SkillWindow)] = new[] { "None", "Panel", "DragBar", "Point" },
+        [nameof(GuildHouseWindow)] = new[] { "None", "Panel", "Bar", "Picture", "ScrollTrack" },
+        [nameof(GuildWindow)] = new[] { "None", "Body", "DragBar", "Gauge", "Counts", "HousePicture", "Slot", "ScrollTrack", "Popup", "PopupBar", "Field", "PopupTrack", "MenuTrack" },
         [nameof(MailWindow)] = new[] { "None", "Body", "DragBar", "Paper", "TextTrack", "Slot", "Link" },
         [nameof(MailSendWindow)] = new[] { "None", "Body", "DragBar", "Receiver", "Title", "Content", "TextTrack" },
+        [nameof(OptionWindow)] = new[] { "None", "Body", "DragBar", "Name", "Filter", "Search", "BarTrack", "Menu", "MenuTrack" },
+        [nameof(TradeWindow)] = new[] { "None", "Body", "DragBar", "Slot", "Meso" },
+        [nameof(PartySearchWindow)] = new[] { "None", "Body", "DragBar", "Search", "Row", "Leader" },
+        [nameof(PartyRegisterWindow)] = new[] { "None", "Body", "DragBar", "Title" },
         [nameof(TalkWindow)] = new[] { "None", "Panel", "Item", "ScrollTrack" },
         [nameof(MessageBoxWindow)] = new[] { "None", "Panel", "Slot", "Needed", "ScrollTrack", "Input" },
+        [nameof(EnchantWindow)] = new[] { "None", "Body", "Item", "Catalyst", "ItemTrack", "CatalystTrack", "BagInfo", "StackInfo", "Chosen",
+            "Outcome", "Equip", "Ingredient" },
+        [nameof(RemakeWindow)] = new[] { "None", "Body", "Item", "ItemTrack", "Chosen", "Outcome", "Ingredient", "Option", "Kept" },
         [nameof(WorldMapWindow)] = new[] { "None", "Body", "Panel", "DragBar", "Map", "ListTrack", "Search", "Tickets", "Attack", "MissionPanel", "RewardSlot" },
     };
 
@@ -38,17 +48,14 @@ public class NativeWindowSoundTests
         typeof(INativeWindow).Assembly.GetTypes().Where(t => typeof(INativeWindow).IsAssignableFrom(t) && t is { IsAbstract: false, IsInterface: false }
             && t.Namespace != typeof(Phone.PhoneWindow).Namespace && !typeof(Phone.PhoneWindow).IsAssignableFrom(t) && !t.IsNested);
 
-    /// <summary>A window by its first constructor; one that asks for something (which data set) gets nothing, the sounds are the same.</summary>
-    internal static INativeWindow New(Type type)
-    {
-        var made = type.GetConstructors()[0];
-        return (INativeWindow)made.Invoke(made.GetParameters().Select(p => p.ParameterType.IsValueType ? Activator.CreateInstance(p.ParameterType) : null).ToArray());
-    }
+    /// <summary>A window made for its data needs none of it to name its sounds.</summary>
+    internal static PressSounds SoundsOf(Type type) => ((INativeWindow)(type.GetConstructor(Type.EmptyTypes) != null ? Activator.CreateInstance(type)
+        : System.Runtime.CompilerServices.RuntimeHelpers.GetUninitializedObject(type))).Sounds;
 
     [Test]
     public void EveryPartOfANativeWindowHasASoundOrAReason([ValueSource(nameof(Windows))] Type type)
     {
-        var sounds = New(type).Sounds;
+        var sounds = SoundsOf(type);
         Assert.That(sounds, Is.Not.Null);
         Assert.That(sounds.Silent.Keys, Is.EquivalentTo(Silent.GetValueOrDefault(type.Name, Array.Empty<string>())),
             "a part a player can press is silent: give it its sound, or list it here when the movie's is silent too");
@@ -109,9 +116,9 @@ public class NativeWindowSoundRowTests
         var soundDir = Path.Combine(d, "Sound");
         if (!File.Exists(Path.Combine(soundDir, "MS2Sound.fev"))) Assert.Ignore("no sound bank in the data set");
         var packs = TestData.Packs(d);
-        var bank = new SoundLibrary(soundDir, Ms2.Formats.Pack.TablePath.Region(e => packs.Exists("Xml", e)) == "kr" ? 0 : 2);
+        var bank = new SoundLibrary(soundDir, DataSets.VoiceLanguage(soundDir));
         var table = SystemSoundTable.Parse(System.Text.Encoding.UTF8.GetString(packs.Read("Xml", "table/systemsound.xml")));
-        var names = NativeWindowSoundTests.Windows().Select(t => NativeWindowSoundTests.New(t).Sounds)
+        var names = NativeWindowSoundTests.Windows().Select(NativeWindowSoundTests.SoundsOf)
             .Where(s => s != null).SelectMany(s => s.Names).Distinct().ToList();
         Assert.That(names, Does.Contain(UiSound.ButtonClick));
         var missing = from n in names from gender in new[] { 0, 1 }

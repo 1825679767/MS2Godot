@@ -19,23 +19,32 @@ public class GameOptionTests
     static MovieSource src => TestData.Movies(packs);
     static GameTables tables => GameTables.Shared(packs, "en");
 
+    /// <summary>A key table of its own: a test that binds keys leaves the shared one alone.</summary>
+    internal static KeyTable NewKeys() => new(packs, "en");
+
     /// <summary>The game around the dialog, recorded; the movie calls go to the controller.</summary>
     internal sealed class Host : IGameOptionDialogHost
     {
         public GameOptionController Movie;
+        /// <summary>The stage of a window that is not the movie's.</summary>
+        public Ms2.Avm2.Flash.Player Stage;
         public GameOptionDialog Dialog;
         public readonly List<string> Log = new();
         public GameOption Opt = new(0) { SoundOption = { BgmSoundStep = 6, MainSoundStep = 8 } };
         public readonly SoundFlag Flag = new();
         public SoundVolumes Volumes;
-        public IOptionTab Tab => Movie;
-        public void Invoke(string m, params object[] a) => Movie.Invoke(m, a);
-        public string InvokeString(string m) => Movie.InvokeString(m);
-        public void SetApplyEnabled(bool e) { Log.Add("apply " + e); Movie.SetApplyEnabled(e); }
-        public void CloseDialog() { Log.Add("close"); Movie.CloseMovie(); }
-        public int AddOwnTab(IOwnOptionTab tab) => Movie.AddOwnTab(tab);
-        public void EnableOwnTab() => Movie.EnableOwnTab();
-        public bool IsClosed => Movie == null || Movie.IsClosed;
+        /// <summary>The dialog runs on the native window's form instead of the movie.</summary>
+        public OptionForm Form;
+        public bool FormClosed;
+        public IOptionTab Tab => (IOptionTab)Form ?? Movie.Controls;
+        public void Invoke(string m, params object[] a) { if (Form != null) Form.Invoke(m, a); else Movie.Invoke(m, a); }
+        public string InvokeString(string m) => Form != null ? Form.InvokeString(m) : Movie.InvokeString(m);
+        public void SetApplyEnabled(bool e) { Log.Add("apply " + e); if (Form != null) Form.SetApplyEnabled(e); else Movie.SetApplyEnabled(e); }
+        public void CloseDialog() { Log.Add("close"); if (Form != null) FormClosed = true; else Movie.CloseMovie(); }
+        public int AddOwnTab(IOwnOptionTab tab) => Form != null ? Form.AddOwnTab(tab) : Movie.AddOwnTab(tab);
+        public void EnableOwnTab() { if (Form != null) Form.EnableOwnTab(); else Movie.EnableOwnTab(); }
+        public bool ShowTab(int index) => Form != null ? Form.ShowTab(index) : Movie.ShowTab(index);
+        public bool IsClosed => Form != null ? FormClosed : Movie == null || Movie.IsClosed;
         public void MessageBox(int id, string tag) => Log.Add($"box {id:x} {tag}");
         public void Notice(int id) => Log.Add($"notice {id:x}");
         public void ResetBox(string t, string a, string c, string x) => Log.Add($"reset {c}");
@@ -43,6 +52,8 @@ public class GameOptionTests
         public string CommonByKey(string k) => k;
         public string FormatStringId(int id, params object[] a) => $"#{id:x}:" + string.Join(",", a);
         public readonly HashSet<int> Features = new();
+        /// <summary>The movie is told of the features too (its rows for one show).</summary>
+        public bool MovieFeatures;
         public bool IsFeatureEnabled(int f) => Features.Contains(f);
         public int BuildNumber => 0;
         public string Locale => "KR";
@@ -129,9 +140,11 @@ public class GameOptionTests
         host.Movie = new GameOptionController { Dialog = host.Dialog };
         setup?.Invoke(host);
         if (tab != 0) host.Dialog.SetTab(tab);
-        var (rt, p) = src.Open(host.Movie.Movie, r => r.Budget = 20_000_000);
+        var (rt, p) = host.Stage is { } native ? (native.RT, native) : src.Open(host.Movie.Movie, r => r.Budget = 20_000_000);
         p.StageW = stageW; p.StageH = stageH;
-        var h = new UiHost(p, host.Movie, new UiModel(tables));
+        var model = new UiModel(tables);
+        if (host.MovieFeatures) model.FeatureEnabledByName = n => host.Features.Contains(Array.IndexOf(FeatureTable.Names, n) + 1);
+        var h = new UiHost(p, host.Movie, model);
         Assert.That(h.Load(), Is.True, "load: " + string.Join("; ", rt.Errors));
         for (int i = 0; i < 30; i++) p.Tick();
         TestContext.WriteLine($"calls [{string.Join(", ", h.Calls)}] unhandled [{string.Join(", ", h.Unhandled)}]");
@@ -242,7 +255,9 @@ public class GameOptionTests
         public readonly List<string> ReadKeys = new();
         public bool Get(string key) { Reads++; ReadKeys.Add(key); return Values.TryGetValue(key, out var v) ? v : ExperimentalOptionPage.DefaultOf(key); }
         public float GetNumber(string key) { Reads++; ReadKeys.Add(key); return Numbers.TryGetValue(key, out var v) ? v : ExperimentalOptionPage.DefaultNumber(key); }
-        public string Lock(string key) => Locks.GetValueOrDefault(key);
+        /// <summary>Why no row can be changed, null when they can.</summary>
+        public string LockAll;
+        public string Lock(string key) => Locks.GetValueOrDefault(key) ?? LockAll;
         public void Save(IReadOnlyList<KeyValuePair<string, bool>> values)
         {
             foreach (var (k, v) in values) { Values[k] = v; Saves.Add($"{k}={v}"); }
@@ -1642,7 +1657,7 @@ public class GameOptionTests
             x.Opt.StatusOption.DisplayHideOtherPet = true;
         });
         var c = host.Movie;
-        bool kr = UiDataRows.IsKr(packs);
+        bool kr = !UiDataRows.IsNa(packs);
         Assert.That(c.IsSelected("m_displayHideMyPet"), Is.True);
         Assert.That(c.IsSelected("m_displayHideOtherPet"), kr ? Is.Null : Is.True);
         Assert.That(host.Dialog.IsNoPageChanged(), Is.True, "reading the controls back leaves the page unchanged");

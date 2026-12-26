@@ -25,8 +25,8 @@ public sealed class AchieveCategory
 
     /// <summary>
     /// IsOpen (@0x14093f240): a row without an event filter is open; one with a filter is open while
-    /// GameEventManagerCli::IsEnabled(filter) holds. STILL-OPEN: the game events are not ported;
-    /// <paramref name="eventEnabled"/> answers for them (the client data has no row with a filter).
+    /// GameEventManagerCli::IsEnabled(filter) holds (<paramref name="eventEnabled"/>; the client data has no row with a
+    /// filter).
     /// </summary>
     public bool IsOpen(Func<string, bool> eventEnabled) => EventFilter.Length == 0 || eventEnabled(EventFilter);
 
@@ -96,7 +96,7 @@ public sealed class AchieveCategoryTable
 {
     public readonly IReadOnlyList<AchieveCategory> Tabs;
 
-    /// <summary>The event test of <see cref="AchieveCategory.IsOpen"/> (STILL-OPEN: no game events; every filter is off).</summary>
+    /// <summary>The event test of <see cref="AchieveCategory.IsOpen"/> (the HUD sets the session's game events; none without a session).</summary>
     public Func<string, bool> EventEnabled = _ => false;
 
     public AchieveCategoryTable(IReadOnlyList<AchieveCategory> tabs) => Tabs = tabs;

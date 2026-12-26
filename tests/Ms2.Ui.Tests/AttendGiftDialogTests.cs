@@ -115,7 +115,7 @@ public class AttendGiftDialogTests
     /// <summary>The case of the data set whose fixture is being built (Restore: the restored KMS data, Gms2: the GMS2 data).</summary>
     static IEnumerable<TestCaseData> Sets()
     {
-        yield return DataSets.Name == "kms" ? new TestCaseData("restore").SetName("Restore") : new TestCaseData("gms2").SetName("Gms2");
+        yield return DataSets.Name != "gms2" ? new TestCaseData("restore").SetName("Restore") : new TestCaseData("gms2").SetName("Gms2");
     }
 
     static (PackSet, MovieSource) Data(string set) => SetData();

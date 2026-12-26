@@ -19,7 +19,7 @@ public class ChatBanFilterTests
 {
     static List<string> Words(PackSet packs, string file)
     {
-        var xml = PackXml.Text(packs.Read("Xml", "string/en/" + file));
+        var xml = PackXml.Text(packs.Read("Xml", $"string/{Ms2.Formats.World.GameStrings.Folder(packs, "en")}/{file}"));
         return XDocument.Parse(xml).Root.Elements("key").Select(k => ((string)k.Attribute("name") ?? "").ToLowerInvariant())
             .Where(n => n.Length >= 3 && n.All(char.IsAsciiLetter)).ToList();
     }
@@ -148,7 +148,8 @@ public class ChatBanFilterTests
         Assert.That(sent[0].Message, Is.EqualTo("say " + new string('*', word.Length) + " now"));
     }
 
-    [Test, GameData]
+    // the banwordall.xml of the Chinese files has no words
+    [Test, GameData("kms", "gms2")]
     public void ABanWordAllEntryIsMaskedOnlyAsAWholeToken()
     {
         using var packs = new PackSet(DataSets.Dir());
@@ -217,12 +218,7 @@ public class ChatBanFilterTests
         string line = "hello there, how are you today?";
         string Run() => checker.FilterReservedWords(checker.MaskBannedWords(line));
         Assert.That(Run(), Is.SameAs(line));
-        long Measure(int n)
-        {
-            long before = GC.GetAllocatedBytesForCurrentThread();
-            for (int i = 0; i < n; i++) Run();
-            return GC.GetAllocatedBytesForCurrentThread() - before;
-        }
+        long Measure(int n) => Alloc.Least(() => { for (int i = 0; i < n; i++) Run(); });
         Measure(10);
         long few = Measure(1000), many = Measure(20000);
         TestContext.Out.WriteLine($"ALLOC 1000 runs={few} B, 20000 runs={many} B");

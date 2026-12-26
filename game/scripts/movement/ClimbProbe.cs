@@ -61,6 +61,20 @@ readonly struct ClimbProbe
         return q.Nearest(space, from, from + d * len, self, groups, seenOnly, cubes) is { } hit ? (hit.Position, hit.Normal) : null;
     }
 
+    /// <summary>StateClimb::FUN_1417bd6c0's ray (state.cpp:1305-1316), 50 up or down from <paramref name="from"/> (Godot space): the
+    /// moving block it hits, by its speed along the game's z and the distance; null for anything else and for the shape of the hit
+    /// report (<paramref name="hitOwner"/>, <paramref name="hitSub"/>).</summary>
+    public static (float VelocityZ, float Dist)? MarkerRay(RayQuery q, CollisionObject3D body, Vector3 from, bool up, bool survival,
+        Ms2.Ui.BreakableObjects platforms, ulong hitOwner, int hitSub)
+    {
+        if (platforms == null || !body.IsInsideTree()) return null;
+        var to = from + (up ? Vector3.Up : Vector3.Down) * 50f;
+        if (q.Nearest(body.GetWorld3D().DirectSpaceState, from, to, body.GetRid(), GroupsOn(survival)) is not { } h) return null;
+        var collider = GodotObject.InstanceFromId(h.ColliderId);
+        if (!ColliderTags.Owner(collider, h.Shape, out ulong id, out int sub) || (id == hitOwner && sub == hitSub)) return null;
+        return platforms.Find(ColliderTags.Of(collider, h.Shape).Breakable) is { } marker ? ((float)marker.Velocity.Z, from.DistanceTo(h.Position)) : null;
+    }
+
     /// <summary>
     /// PC::FUN_14165b500(1)'s try <paramref name="i"/> (pc.cpp:3839-3880): a ray 90 above the feet along +Y then +X (MS2
     /// axes; +X first when the yaw is under 135) up to 58; its normal's reverse is cast again, and a cube there gives the

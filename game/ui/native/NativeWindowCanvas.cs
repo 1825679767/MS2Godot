@@ -40,7 +40,7 @@ public abstract partial class NativeWindowCanvas : Node2D, INativeContent
     readonly List<Part> running = new();
     readonly Dictionary<PaintStyle, PaintStyle> grown = new();      // the styles at a larger text size option
     readonly Func<HtmlImage, TextNode.ImageBox> box;                // a picture inside a text with markup
-    protected readonly UiAssets assets;
+    protected internal readonly UiAssets assets;
     protected internal readonly NativePictures pics;
     protected readonly Func<string, Texture2D> image;
     CanvasItemMaterial add;
@@ -218,6 +218,7 @@ public abstract partial class NativeWindowCanvas : Node2D, INativeContent
     void Flush()
     {
         if (!drawn.Dirty) return;
+        shell?.DrawnAnew();
         try { Fill(); }
         finally { TextPainter.End(); }
     }
@@ -505,18 +506,23 @@ public abstract partial class NativeWindowCanvas : Node2D, INativeContent
         // the block is laid out in the field's own units
         var own = t.Rect.Size / t.Scale;
         var (block, size) = LaidOut(style, html, own.X, own - new Vector2(4, 4), shrinks);
-        for (float wide = own.X; freely && size < 1 && block.Count > 1;)
+        // the block can already be the one line LaidOut falls back to: a wider break is still tried then
+        for (float wide = own.X * 1.1f; freely && size < 1 && wide <= 8 * own.X; wide *= 1.1f)
         {
-            var (fewer, larger) = LaidOut(style, html, wide *= 1.1f, own - new Vector2(4, 4), true);
+            var fewer = text.Rich(style, html, wide, box);
+            float larger = SizeOf(style, fewer, own - new Vector2(4, 4), true);
             if (larger > size) (block, size) = (fewer, larger);
-            if (fewer.Count == 1 || wide > 8 * own.X) break;
+            if (fewer.Count == 1) break;
         }
         DrawBlock(l, t, style, block, size, at, color, middle ? null : bottom ? Math.Max(0, own.Y - 4 - block.Height * size) : 0);
     }
 
+    /// <summary>A field with <paramref name="by"/> more below, where a line at a larger text size keeps its descenders.</summary>
+    protected static PictureText Taller(PictureText t, float by) => t with { Rect = t.Rect with { Size = t.Rect.Size + new Vector2(0, by) } };
+
     /// <summary>A text whose long lines go on in the next one, whatever the layout calls the field. At a larger text size it grows
     /// only as far as the field has the height for all its lines.</summary>
-    protected void DrawAllLines(DrawLayer l, PictureText t, string s, Vector2 at)
+    protected internal void DrawAllLines(DrawLayer l, PictureText t, string s, Vector2 at)
     {
         if (string.IsNullOrEmpty(s)) return;
         var style = StyleOf(t with { Style = t.Style.Wrapped() });
@@ -526,6 +532,33 @@ public abstract partial class NativeWindowCanvas : Node2D, INativeContent
         while (block.Height > own.Y - 3 && style.Grown > 1)
             block = text.Rich(style = style.Sized(MathF.Max(1, style.Grown - 0.05f)), html, own.X, static _ => default);
         DrawBlock(l, t, style, block, 1, at, null, 0);
+    }
+
+    /// <summary>A break after the last line: it would count as one more.</summary>
+    [System.Text.RegularExpressions.GeneratedRegex(@"[\r\n]+((?:</\w+>)*)$")]
+    private static partial System.Text.RegularExpressions.Regex EndBreak();
+
+    /// <summary>A text with markup that is written in <paramref name="rows"/> lines, all of them whole: at a larger text size it grows
+    /// only as far as every line stays one line and all have room, and lines too long even then are made smaller. Returns the
+    /// middle of its first line from the field's top, and the way from line to line.</summary>
+    protected (float First, float Step) DrawLines(DrawLayer l, PictureText t, string html, int rows, Vector2 at)
+    {
+        if (string.IsNullOrEmpty(html)) return default;
+        html = EndBreak().Replace(html, "$1");
+        var style = StyleOf(t);
+        var own = t.Rect.Size / t.Scale;
+        bool Fits(RichText b) => b.Count <= rows && b.Height <= own.Y - 3 && b.Width <= own.X - 3;
+        var block = text.Rich(style, html, own.X, box);
+        while (!Fits(block) && style.Grown > 1)
+            block = text.Rich(style = style.Sized(MathF.Max(1, style.Grown - 0.05f)), html, own.X, box);
+        float size = 1;
+        if (!Fits(block))
+        {
+            block = text.Rich(style, html, OneLine, box);
+            size = SizeOf(style, block, own - new Vector2(4, 4), true);
+        }
+        DrawBlock(l, t, style, block, size, at, null, 0);
+        return ((TextPainter.Gutter + (block.Lines[0].Top + block.Lines[0].Height / 2) * size) * t.Scale.Y, block.Pitch * size * t.Scale.Y);
     }
 
     /// <summary>A laid out text in its field, cut there when it has no room: the lines without room don't show. <paramref name="lower"/>: how far under the field's top
@@ -595,7 +628,7 @@ public abstract partial class NativeWindowCanvas : Node2D, INativeContent
         return grown[t.Style] = k > 1.001f ? s.Sized(s.Grown * k) : s;
     }
 
-    protected static NativePicture Only(NativePictures pics, string symbol, string child) => pics.Part(symbol, child, (n, _) => n == child, 0, Transform2D.Identity);
+    protected internal static NativePicture Only(NativePictures pics, string symbol, string child) => pics.Part(symbol, child, (n, _) => n == child, 0, Transform2D.Identity);
 
     /// <summary>Asks for the frame each state of a part rests at (<see cref="NativeWindowArt.Start"/>).</summary>
     protected static void Rests(NativePictures pics, string symbol, Action<int> get = null)

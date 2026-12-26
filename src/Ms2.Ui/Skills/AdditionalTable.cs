@@ -1,5 +1,7 @@
 using System.Globalization;
 using System.Xml.Linq;
+using Ms2.Formats.Pack;
+using Ms2.Formats.Text;
 
 namespace Ms2.Ui.Skills;
 
@@ -552,68 +554,70 @@ public sealed class AdditionalData
 /// <summary>
 /// SkillDataTableCli's additional effects (GetAdditional @0x140aafd60, FUN_140aafef0 @0x140aafef0, skilldatatablecli.cpp:300-330)
 /// over ./Data/Xml/Additional/*.xml, by id. The client reads every file at startup (a later row with the same id replaces the
-/// earlier one). Here the effects come from the per-install <see cref="AdditionalCache"/>, each id decoded on its first lookup.
-/// Without a valid cache the XML is parsed on first use: the files are named by id prefix (additional/105.xml holds the
-/// 105xxxxx ids), so an id's own files are read on its first lookup and the rest only when it is not in them.
+/// earlier one). Here the files are read side by side on first use, which finds where each effect stands, and an effect is made from its
+/// row on its first lookup (<see cref="RowFiles"/>).
 /// </summary>
 public sealed class AdditionalTable
 {
     readonly Func<IReadOnlyList<string>> names;
-    readonly Func<string, XDocument> read;
+    readonly PackSet packs;
     readonly Func<XElement, bool> featureEnabled;
     readonly Func<string, int> saType;
     // filled on read; one table can be read from several threads (the Ui tests share one per data set), so every read and
     // fill holds the lock on data
     readonly Dictionary<uint, AdditionalData> data = new();
-    readonly HashSet<string> loaded = new(StringComparer.Ordinal);
-    readonly AdditionalCache cache;
-    bool all;
+    RowFiles rows;
     Dictionary<string, string> gms2Files;     // GMS2: the file of each id stem
+    readonly object opening = new();
 
-    public static readonly AdditionalTable Empty = new(() => Array.Empty<string>(), _ => null, _ => true);
+    public static readonly AdditionalTable Empty = new(null, () => Array.Empty<string>(), _ => true, null);
 
     /// <param name="names">The additional/*.xml entry names.</param>
-    /// <param name="read">Reads one entry.</param>
     /// <param name="featureEnabled">IsElementFeatureEnabled.</param>
-    /// <param name="cache">The per-install cache; null or invalid = parse the XML.</param>
     /// <param name="saType">The special ability of a type name (see <see cref="AdditionalLevelData.SpecialAbilities"/>).</param>
-    public AdditionalTable(Func<IReadOnlyList<string>> names, Func<string, XDocument> read, Func<XElement, bool> featureEnabled,
-                           AdditionalCache cache = null, Func<string, int> saType = null)
+    public AdditionalTable(PackSet packs, Func<IReadOnlyList<string>> names, Func<XElement, bool> featureEnabled, Func<string, int> saType)
     {
+        this.packs = packs;
         this.saType = saType;
         this.names = names;
-        this.read = read;
         this.featureEnabled = featureEnabled;
-        this.cache = cache;
     }
 
-    /// <summary>Every effect from the XML (the cache build).</summary>
+    /// <summary>Finds where each effect stands (the field's prefetch, on a worker).</summary>
+    public void Open()
+    {
+        lock (opening)
+        {
+            if (rows != null || gms2Files != null) return;
+            var files = names();
+            if (files.Count > 0 && IsGms2File(files[0]))
+                // one file per id: only that file can hold it
+                gms2Files = files.GroupBy(n => Path.GetFileNameWithoutExtension(n), StringComparer.Ordinal).ToDictionary(g => g.Key, g => g.First(), StringComparer.Ordinal);
+            else rows = new RowFiles(packs, files, "additional");
+        }
+    }
+
+    /// <summary>Every effect (the data checks).</summary>
     internal IEnumerable<AdditionalData> LoadAll()
     {
-        lock (data)
-        {
-            foreach (var n in names()) LoadFile(n);
-            all = true;
-            return data.Values.ToList();
-        }
+        Open();
+        var ids = rows != null ? rows.Ids : gms2Files.Keys.Where(k => uint.TryParse(k, NumberStyles.None, CultureInfo.InvariantCulture, out _))
+            .Select(k => uint.Parse(k, CultureInfo.InvariantCulture)).ToList();
+        lock (data) return ids.Select(Get).Where(d => d != null).ToList();
     }
 
-    /// <summary>Under the lock on data.</summary>
-    void LoadFile(string name)
+    AdditionalData Load(uint id)
     {
-        if (loaded.Contains(name)) return;
-        if (read(name)?.Root is { } root && root.Name == "ms2")
+        Open();
+        if (rows != null)
         {
-            if (IsGms2File(name))
-            {
-                if (uint.TryParse(Path.GetFileNameWithoutExtension(name), NumberStyles.None, CultureInfo.InvariantCulture, out uint id)
-                    && AdditionalData.Load(FromGms2(id, root), featureEnabled, saType) is { } g) data[g.Id] = g;
-            }
-            else
-                foreach (var e in root.Elements("additional"))
-                    if (AdditionalData.Load(e, featureEnabled, saType) is { } d) data[d.Id] = d;
+            foreach (var e in rows.Elements(id))
+                if (AdditionalData.Load(e, featureEnabled, saType) is { } d) return d;
+            return null;
         }
-        loaded.Add(name);
+        if (!gms2Files.TryGetValue(id.ToString(CultureInfo.InvariantCulture), out var file)) return null;
+        using var x = TableXml.Read(packs, "Xml", file);
+        return x.Root.Is("ms2") ? AdditionalData.Load(FromGms2(id, x.Root.ToXElement()), featureEnabled, saType) : null;
     }
 
     /// <summary>The GMS2 data's folder of per-effect files, additionaleffect/&lt;id&gt;.xml, read when the data has no additional/.</summary>
@@ -753,30 +757,7 @@ public sealed class AdditionalTable
         lock (data) return Get(id);
     }
 
-    AdditionalData Get(uint id)
-    {
-        if (data.TryGetValue(id, out var d)) return d;
-        if (cache?.Valid == true) return data[id] = cache.ReadEffect(id);
-        if (all) return null;
-        string key = id.ToString(System.Globalization.CultureInfo.InvariantCulture);
-        var files = names();
-        if (files.Count > 0 && IsGms2File(files[0]))
-        {
-            // one file per id: only that file can hold it
-            gms2Files ??= files.GroupBy(n => Path.GetFileNameWithoutExtension(n), StringComparer.Ordinal).ToDictionary(g => g.Key, g => g.First(), StringComparer.Ordinal);
-            if (gms2Files.TryGetValue(key, out var file)) LoadFile(file);
-            return data.TryGetValue(id, out d) ? d : null;
-        }
-        foreach (var n in files)
-        {
-            string stem = Path.GetFileNameWithoutExtension(n);
-            if (stem.Length > 0 && key.StartsWith(stem, StringComparison.Ordinal)) LoadFile(n);
-        }
-        if (data.TryGetValue(id, out d)) return d;
-        foreach (var n in files) LoadFile(n);
-        all = true;
-        return data.TryGetValue(id, out d) ? d : null;
-    }
+    AdditionalData Get(uint id) => data.TryGetValue(id, out var d) ? d : data[id] = Load(id);
 
     /// <summary>FUN_140aafef0: the effect's level (<see cref="AdditionalData.GetLevel"/>); null without the effect.</summary>
     public AdditionalLevelData GetLevel(uint id, ushort level) => GetAdditional(id)?.GetLevel(level);

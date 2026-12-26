@@ -42,9 +42,11 @@ The rows use the same format as the data's `korflash.xml`:
 For each key the client takes the first of:
 
 1. the folder's own string tables (`korflash.xml`, `usmsubtitletext.xml`, `stringmovie.xml`) from the data;
-2. this folder's `ms2godot.xml`; for `kr`, when its tables are in Korean, then our own Korean texts of the phone windows
-   (`src/Ms2.Formats/World/OwnKoreanText.cs`); for the other languages our own texts of the npc shop's phone page and of the
-   menu after a held finger (`src/Ms2.Formats/World/OwnPhoneText.cs`);
+2. this folder's `ms2godot.xml`; for `kr`, when its tables are in Korean, then our own Korean texts of the phone windows and the gamepad
+   (`src/Ms2.Formats/World/OwnKoreanText.cs`); for the other languages our own texts of the phone pages
+   of the npc shop, the black market, the mail and the world map, of the menu after a held finger, of the gamepad and of the first start
+   (`src/Ms2.Formats/World/OwnPhoneText.cs`), and for `cn` all our own texts (`src/Ms2.Formats/World/OwnChineseText.cs` has the rest).
+   These are machine written: corrections are welcome;
 3. the `kr` folder's tables (rows in Korean are skipped outside the `kr` folder), or for `kr` the `en` folder's;
 4. the built-in English text below.
 
@@ -64,11 +66,66 @@ these keys (the KMS data has the Limit Break rows, for example) keeps its own te
 | `$s_unlimited_enchant_dialog_enchant` | Limit Break dialog button |
 | `$s_unlimited_enchant_dialog_retry` | Limit Break dialog retry button |
 | `$s_ms2godot_language_next_scene` | Notice after a language change in the field: the new language applies from the next visit to character select |
+| `$s_ms2godot_setup_checking` | Start screen, status line: the UI code of this install is checked |
+| `$s_ms2godot_setup_ui` | Start screen, status line: first launch with these files, before the first step is known |
+| `$s_ms2godot_setup_movies` | Start screen, status line: the UI movies are read |
+| `$s_ms2godot_setup_translating` | Start screen, status line: their code is translated |
+| `$s_ms2godot_setup_compiling` | Start screen, status line: that code is compiled |
+| `$s_ms2godot_setup_machine` | Start screen, status line: it is compiled for this processor |
+| `$s_ms2godot_setup_layouts` | Start screen, status line: the UI layouts are read |
+| `$s_ms2godot_setup_images` | Start screen, status line: the UI images are read |
+| `$s_ms2godot_setup_players` | Start screen, status line: the character animations are prepared |
+| `$s_ms2godot_setup_lamps` | Start screen, status line: the street lamps' lights are read |
+| `$s_ms2godot_setup_done` | Start screen, status line: the UI code is ready |
+| `$s_ms2godot_setup_graphics` | Cover over the first field after an install, first line: the graphics are prepared (the seconds so far follow it) |
+| `$s_ms2godot_setup_opening` | The same cover, second line at first: the game's windows are opened |
+| `$s_ms2godot_setup_field` | The same cover, second line after that: the field loads |
+| `$s_ms2godot_setup_frames` | The same cover, second line after that: `{0}` = the frames drawn while the graphics compile |
 | `$s_ms2godot_language_preparing` | Line at the top of the window while the texts of a language chosen at login or character select are prepared |
+| `$s_ms2godot_option_in_game` | The options on a phone, at login: why a page that is off cannot be opened |
+| `$s_ms2godot_option_go_there` | The options on a phone: the button of the text size row on the page of the touch controls; it opens the page the setting is on |
+| `$s_ms2godot_option_keep` | The options on a phone: the answer that leaves a row as it is |
+| `$s_ms2godot_option_reset_row` | The options on a phone, after a finger was held on a row: the question before it goes back to its default |
 | `$s_ms2godot_options_next_map` | Notice on OK / Apply in the options when a changed setting takes effect on the next map |
+| `$s_ms2godot_options_not_saved` | Notice on OK / Apply in the options when the file with the settings could not be written (read-only, or the disk is full) |
+| `$s_ms2godot_option_results` | The search of the options: the head of the list of matches before anything is typed |
+| `$s_ms2godot_option_no_match` | The search of the options: nothing matches |
+| `$s_ms2godot_option_one_match` | The search of the options: one row matches |
+| `$s_ms2godot_option_matches` | The search of the options: how many rows match; `{0}` is the number |
+| `$s_ms2godot_option_first_match` | The search of the options: the hover text of the button that goes to the first match |
+| `$s_ms2godot_option_filter_keys` | The key list of the options: what stands in the empty filter field |
+| `$s_ms2godot_option_filter_clear` | The key list of the options: the hover text of the button that empties the filter field |
+| `$s_ms2godot_option_unbind` | The key list of the options: takes the keys off an action |
+| `$s_ms2godot_pad_ok` | Windows used with a gamepad: "OK", confirm on a button or tab |
+| `$s_ms2godot_pad_restock` | Windows used with a gamepad: "Get new products now?", the question of the shop's restock button |
+| `$s_ms2godot_pad_no` | Windows used with a gamepad: "No", the answer of a question that changes nothing |
+| `$s_ms2godot_pad_close` | Windows used with a gamepad: "Close", closes the window |
+| `$s_ms2godot_pad_back` | Windows used with a gamepad: "Back", puts an item back, closes a list or a question |
+| `$s_ms2godot_pad_take` | Windows used with a gamepad: "Take out", confirm on an item of the bank or a storage |
+| `$s_ms2godot_pad_track` | Windows used with a gamepad: "Track", shows a quest in the tracker |
+| `$s_ms2godot_pad_untrack` | Windows used with a gamepad: "Stop tracking", takes a quest out of the tracker |
+| `$s_ms2godot_pad_boss` | Windows used with a gamepad: "Boss rewards", what the boss of a field on the world map leaves |
+| `$s_ms2godot_pad_portal` | Windows used with a gamepad: "Go through the portal", the way through the portal of a field on the world map |
+| `$s_ms2godot_pad_change` | Windows used with a gamepad: "Change", left and right on a number |
+| `$s_ms2godot_pad_type` | Windows used with a gamepad: "Type", confirm on a text field |
+| `$s_ms2godot_pad_choose` | Windows used with a gamepad: "Choose", confirm on a line of a list |
+| `$s_ms2godot_pad_more` | Windows used with a gamepad: "More", opens the list of what can be done with an item |
+| `$s_ms2godot_pad_move` | Windows used with a gamepad: "Pick up", picks an item up to put it on another slot |
+| `$s_ms2godot_pad_put` | Windows used with a gamepad: "Put here", puts the picked up item on the slot |
+| `$s_ms2godot_pad_tabs` | Windows used with a gamepad: "Tabs", the shoulder buttons go through the tabs |
+| `$s_ms2godot_pad_categories` | Windows used with a gamepad: "Categories", the triggers go through the categories |
+| `$s_ms2godot_pad_window` | Windows used with a gamepad: "Next window", the right stick's press goes to the next open window |
+| `$s_ms2godot_pad_mark` | Windows used with a gamepad: "Mark", marks a letter of the mailbox, or all of its page |
+| `$s_ms2godot_pad_unmark` | Windows used with a gamepad: "Remove the mark", takes that mark off |
 | `$s_ms2godot_guide_tap_menu` | The arrow of a guide at the folded menu's icon, on a phone: tap the menu (the client's own says click) |
 | `$s_ms2godot_touch_main` | The menu after a finger was held on an item in a window: does what a double click does |
 | `$s_ms2godot_touch_other` | The same menu: does what the right mouse button does |
+| `$s_ms2godot_touch_help_page` | The help shown once with the controls of a phone: a flick along the skills turns their page |
+| `$s_ms2godot_touch_help_potion` | The same help: the potion button held down gives the second item |
+| `$s_ms2godot_touch_help_menu` | The same help: everything else is behind the menu icon |
+| `$s_ms2godot_scale_set` | The line at the top on the first start on a large screen: {0} is the size in percent, {1} and {2} are the game's own names of the options and of their interface page |
+| `$s_ms2godot_scale_keep` | Button of that line: keep the size |
+| `$s_ms2godot_scale_classic` | Button of that line: go back to the size of 100 percent |
 | `$s_ms2godot_community_more` | Friends page for touch: the button that opens the chosen player's menu |
 | `$s_ms2godot_community_choose` | Friends page for touch: in the place of the player's buttons while nobody is chosen |
 | `$s_ms2godot_quest_track` | The button beside a quest in the quest journal for touch: track the quest |
@@ -230,7 +287,7 @@ these keys (the KMS data has the Limit Break rows, for example) keeps its own te
 | `$s_ms2godot_bag_no_play` | Bag on a phone: "This item cannot be played here.", said on the main button when it cannot be used |
 | `$s_ms2godot_bag_search` | Bag on a phone: "Enter search terms", the empty search field |
 | `$s_ms2godot_bag_merets` | Bag on a phone: "Merets", the list behind the meret amount |
-| `$s_ms2godot_bag_more` | Bag on a phone: "More", button or menu row of a chosen item |
+| `$s_ms2godot_bag_more` | Bag on a phone: "More", button or menu row of a chosen item; guild page: the button that opens a player's menu |
 | `$s_ms2godot_bag_character` | Bag on a phone: "Character", button under the character |
 | `$s_ms2godot_bag_wardrobe` | Bag on a phone: "Wardrobe", button under the character |
 | `$s_ms2godot_bag_choose` | Bag on a phone: "Choose an item", shown while no item is chosen |
@@ -297,6 +354,8 @@ these keys (the KMS data has the Limit Break rows, for example) keeps its own te
 | `$s_ms2godot_shop_time_days` | Shop on a phone: "New goods: {0} d {1} h", time to the restock: days and hours |
 | `$s_ms2godot_shop_time_hours` | Shop on a phone: "New goods: {0} h {1} min", time to the restock: hours and minutes |
 | `$s_ms2godot_shop_time_minutes` | Shop on a phone: "New goods: {0} min", time to the restock: minutes |
+| `$s_ms2godot_market_own` | Black market on a phone: "My listings", tab of what the player has on sale, beside the bag |
+| `$s_ms2godot_market_not_taken` | Black market on a phone: "This item cannot be sold on the Black Market.", after a tap on an item of the bag that cannot be |
 | `$s_ms2godot_server_connect` | The big button of the server page before the login: connect to the chosen server |
 | `$s_ms2godot_server_single` | Its button to play alone, without a server |
 | `$s_ms2godot_server_add` | Button: add a server to the list; also the button of the dialog that adds it |
@@ -308,6 +367,8 @@ these keys (the KMS data has the Limit Break rows, for example) keeps its own te
 | `$s_ms2godot_server_signal` | Column head: how well a server can be reached |
 | `$s_ms2godot_server_korean` | A server of the Korean version |
 | `$s_ms2godot_server_global` | A server of the global version |
+| `$s_ms2godot_server_chinese` | Name of the Chinese game files; no server runs that version here |
+| `$s_ms2godot_server_files_chinese` | Under the list, while Chinese game files are used: which servers they work with |
 | `$s_ms2godot_server_checking` | State of a server that has not answered yet |
 | `$s_ms2godot_server_up` | State of a server that answers |
 | `$s_ms2godot_server_down` | State of a server that does not answer |
@@ -335,26 +396,43 @@ these keys (the KMS data has the Limit Break rows, for example) keeps its own te
 | `$s_ms2godot_server_files_own` | In the list while streaming, instead of the folder: the server has its own game files |
 | `$s_ms2godot_server_files_hint` | In the dialog after a folder was chosen |
 | `$s_ms2godot_server_files_checking` | Under the list and in the dialog, while a folder is read |
-| `$s_ms2godot_server_files_of` | Under the list, {0} is one of the next five texts: why the folder of a server cannot be used |
+| `$s_ms2godot_server_files_of` | Under the list, {0} is one of the next six texts: why the folder of a server cannot be used |
 | `$s_ms2godot_server_files_none` | Why a folder of game files cannot be used; the setup screen says it too |
 | `$s_ms2godot_server_files_gone` | The same |
 | `$s_ms2godot_server_files_no_xml` | The same |
 | `$s_ms2godot_server_files_no_model` | The same |
 | `$s_ms2godot_server_files_unread` | The same |
+| `$s_ms2godot_server_files_part` | The same: an archive that is split into parts lacks one |
 | `$s_ms2godot_server_ask_global` | Question before connecting with game files of the other version, {0} is the server's name |
 | `$s_ms2godot_server_ask_korean` | The same |
+| `$s_ms2godot_server_ask_chinese` | The same: Chinese files on a global server |
 | `$s_ms2godot_server_restarting` | Under the list, while the game starts itself again, {0} is the server's name |
 | `$s_ms2godot_server_ask_close` | Question where the game cannot start itself again, {0} is the server's name |
 | `$s_ms2godot_server_close` | The button of that question that ends the program |
 | `$s_ms2godot_server_not_started` | Under the list |
-| `$s_ms2godot_mail_wait` | Phone mail page: a second button while the server has not answered the first |
+| `$s_ms2godot_guild_choose` | Phone guild page: beside a list with nothing chosen in it |
+| `$s_ms2godot_guild_none` | Phone guild page: in place of an empty list |
+| `$s_ms2godot_guild_no_right` | Phone guild page: a button the player's rank may not use |
+| `$s_ms2godot_guild_memo` | Phone guild page: the button that writes the player's own note in the member list |
+| `$s_ms2godot_mail_wait` | Phone mail, party and guild pages: a second button while the server has not answered the first |
 | `$s_ms2godot_mail_tick_first` | Phone mail page: collect or delete with no letter ticked |
 | `$s_ms2godot_mail_no_ticks` | Phone mail page: "all" on a page whose letters cannot be ticked |
-| `$s_ms2godot_mail_first_page` | Phone mail page: the page button at the first page |
-| `$s_ms2godot_mail_last_page` | Phone mail page: the page button at the last page |
+| `$s_ms2godot_mail_first_page` | Phone mail, party and guild pages: the page button at the first page |
+| `$s_ms2godot_mail_last_page` | Phone mail, party and guild pages: the page button at the last page |
 | `$s_ms2godot_mail_no_answer` | Phone mail page: reply to a letter of the game |
 | `$s_ms2godot_mail_nothing_inside` | Phone mail page: collect on a letter with nothing in it |
 | `$s_ms2godot_mail_offer_runs` | Phone mail page: delete on an offer that still runs |
+| `$s_ms2godot_trade_open` | Phone trade page: the ground at my name while my side is not locked |
+| `$s_ms2godot_trade_changed` | Phone trade page: the same at the partner's name after a change behind my lock |
+| `$s_ms2godot_trade_they_changed` | Phone trade page: a note when the partner changes something behind my lock; mine may still be on |
+| `$s_ms2godot_trade_mine_locked` | Phone trade page: why nothing can be moved, and the lock button, while my side is locked |
+| `$s_ms2godot_trade_both_first` | Phone trade page: the last button before both sides are locked |
+| `$s_ms2godot_trade_mesos` | Phone trade page: the title over the number pad |
+| `$s_ms2godot_trade_put_in` | Phone trade page: the button of an item of the bag |
+| `$s_ms2godot_trade_take_back` | Phone trade page: the button of an item on my side |
+| `$s_ms2godot_trade_is_in` | Phone trade page: why an item of the bag cannot be put in |
+| `$s_ms2godot_trade_open_bag` | Phone trade page: the button in the bag's place when the bag was closed |
+| `$s_ms2godot_party_listed` | Phone party search: why the listing that stands cannot be changed |
 
 The full English text of each key is in `src/Ms2.Formats/World/GameStrings.cs` (`OwnFlashText`) and `OwnDialogText.cs` beside it. A test checks that every
 key there is listed in this table.

@@ -12,9 +12,6 @@ public static class NavConfig
     public const int VertsPerPoly = 6;
     public const float CellSize = 0.05f;
 
-    /// <summary>Bumped when the build parameters or the geometry rules change; part of the cache key.</summary>
-    public const int Version = 2;
-
     public static RcNavMeshBuildSettings BuildSettings() => new()
     {
         cellSize = CellSize,

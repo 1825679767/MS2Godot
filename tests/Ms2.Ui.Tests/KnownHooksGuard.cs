@@ -37,7 +37,6 @@ public sealed class KnownHooksGuard
         Watch("UiHost.MouseCursor", () => UiHost.MouseCursor);
         Watch("GuideManager.Current", () => GuideManager.Current);
         Watch("ConfusionMove.Own", () => ConfusionMove.Own);
-        Watch("GameTables.AdditionalCacheOf", () => GameTables.AdditionalCacheOf);
         Watch("ModalDialogController.ModalDialogId", () => ModalDialogController.ModalDialogId);
     }
 

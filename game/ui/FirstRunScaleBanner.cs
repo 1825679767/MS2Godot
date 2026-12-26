@@ -1,5 +1,6 @@
 using Godot;
 using Ms2.Formats.Options;
+using Ms2.Formats.Pack;
 using Ms2.Ui;
 using Ms2.Ui.Hud;
 
@@ -24,6 +25,8 @@ public sealed partial class FirstRunScaleBanner : CanvasLayer
     static FirstRunScaleBanner instance;
     PanelContainer panel;
     Label textLabel;
+    Button keepButton, classicButton;
+    float around;                           // what stands beside the text in its line, and clear of the window's edges
     int suggestedPercent;
     bool dismissed;
 
@@ -35,6 +38,10 @@ public sealed partial class FirstRunScaleBanner : CanvasLayer
 
     /// <summary>Where the banner ends below the window's top; 0 while it is not up.</summary>
     public static float Bottom => Instance is { Shown: true } b ? b.panel.GetGlobalRect().End.Y : 0;
+
+    /// <summary>The banner's box in the window, and its three texts (for checks).</summary>
+    public Rect2 Box => panel?.GetGlobalRect() ?? default;
+    public string[] Texts => [textLabel?.Text, keepButton?.Text, classicButton?.Text];
 
     /// <summary>Ensures the one-time banner is shown if a fresh-install UI scale was suggested on this launch; otherwise no-op.</summary>
     public static FirstRunScaleBanner Ensure(Node any)
@@ -98,34 +105,64 @@ public sealed partial class FirstRunScaleBanner : CanvasLayer
         row.AddThemeConstantOverride("separation", sep);
         panel.AddChild(row);
 
-        textLabel = new Label
-        {
-            Text = GameOptions.ChineseUi ? $"界面已缩放至 {suggestedPercent}%，可在设置的界面选项中调整。" : $"UI scale set to {suggestedPercent}% for your display (Options -> Interface).",
-        };
+        var font = LanguagePick.ReadableFont();     // a language may need the fallbacks
+        textLabel = new Label { VerticalAlignment = VerticalAlignment.Center };
+        textLabel.AddThemeFontOverride("font", font);
         textLabel.AddThemeFontSizeOverride("font_size", textFontSize);
         textLabel.AddThemeColorOverride("font_color", new Color(0.92f, 0.95f, 1.0f));
         row.AddChild(textLabel);
+        around = padH + padR + 2 * sep + 2 * center.OffsetTop;
 
-        var keep = new Button { Text = GameOptions.UiText("Keep") };
-        keep.AddThemeFontSizeOverride("font_size", btnFontSize);
-        keep.Pressed += Dismiss;
-        row.AddChild(keep);
-
-        var classic = new Button { Text = GameOptions.UiText("Use 100%") };
-        classic.AddThemeFontSizeOverride("font_size", btnFontSize);
-        classic.Pressed += UseClassic;
-        row.AddChild(classic);
+        Button Choice(System.Action pressed)
+        {
+            var b = new Button();
+            b.AddThemeFontOverride("font", font);
+            b.AddThemeFontSizeOverride("font_size", btnFontSize);
+            b.Pressed += pressed;
+            row.AddChild(b);
+            return b;
+        }
+        keepButton = Choice(Dismiss);
+        classicButton = Choice(UseClassic);
 
         AddChild(root);
         SetProcess(false);
+        Say();
 
+        GameOptions.LanguageSwitched += Say;
+        GetTree().Root.SizeChanged += Fit;
         MessageBoxQueue.ShownChanged += SyncModalVisibility;
         ModalDialogController.ModalChanged += SyncModalVisibility;
         SyncModalVisibility();
     }
 
+    /// <summary>The texts in the language of the moment: the player may choose another one while the banner is up.</summary>
+    void Say()
+    {
+        var words = UiAssets.Shared(PackSet.Shared(Settings.DataDir));
+        textLabel.Text = GameOptions.ChineseUi
+            ? $"界面已缩放至 {suggestedPercent}%，可在设置的界面选项中调整。"
+            : string.Format(words.Str("$s_ms2godot_scale_set"), suggestedPercent,
+            words.Str("$s_gameoption_title"), words.Str("$s_gameoption_category_interface"));
+        keepButton.Text = GameOptions.UiText(words.Str("$s_ms2godot_scale_keep"));
+        classicButton.Text = GameOptions.UiText(words.Str("$s_ms2godot_scale_classic"));
+        Fit();
+    }
+
+    /// <summary>A text wider than the window leaves it takes more lines, so that the buttons stay in the window.</summary>
+    void Fit()
+    {
+        float most = Mathf.Max(1f, GetTree().Root.GetVisibleRect().Size.X - around
+            - keepButton.GetCombinedMinimumSize().X - classicButton.GetCombinedMinimumSize().X);
+        float width = Mathf.Ceil(textLabel.GetThemeFont("font").GetStringSize(textLabel.Text, HorizontalAlignment.Left, -1, textLabel.GetThemeFontSize("font_size")).X);
+        textLabel.AutowrapMode = width > most ? TextServer.AutowrapMode.WordSmart : TextServer.AutowrapMode.Off;
+        textLabel.CustomMinimumSize = new Vector2(Mathf.Min(width, most), 0);
+    }
+
     public override void _ExitTree()
     {
+        GameOptions.LanguageSwitched -= Say;
+        GetTree().Root.SizeChanged -= Fit;
         MessageBoxQueue.ShownChanged -= SyncModalVisibility;
         ModalDialogController.ModalChanged -= SyncModalVisibility;
         if (instance == this) instance = null;

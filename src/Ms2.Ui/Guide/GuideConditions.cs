@@ -1,5 +1,5 @@
 using System.Numerics;
-using System.Xml.Linq;
+using Ms2.Formats.Text;
 
 namespace Ms2.Ui.Guide;
 
@@ -20,7 +20,7 @@ public abstract class GuideCondition
     public int Value;
 
     /// <summary>vfunc_2 (@0x1413a5670): "value" and "not".</summary>
-    public virtual void Load(XElement e)
+    public virtual void Load(TableXml.Node e)
     {
         GuideXml.Int(e, "value", ref Value);
         GuideXml.Bool(e, "not", ref Not);
@@ -134,9 +134,9 @@ public abstract class GuideCondition
 
     /// <summary>FUN_1413a52c0: the condition of a &lt;condition&gt; element (FUN_1413a5420 creates "CGuideCondition" + its
     /// type through the class registry, which matches names case-insensitively), loaded. An unknown type throws.</summary>
-    public static GuideCondition Create(XElement e)
+    public static GuideCondition Create(TableXml.Node e)
     {
-        string type = (string)e.Attribute("type") ?? "";
+        string type = e["type"] ?? "";
         if (!Classes.TryGetValue(type, out var make))
             throw new GuideLoadException($"Unknown Guide Condition Tag({type})");
         var c = make();
@@ -145,7 +145,7 @@ public abstract class GuideCondition
     }
 
     /// <summary>The &lt;condition&gt; children of an element, as the list loaders read them.</summary>
-    protected static List<GuideCondition> LoadChildren(XElement e)
+    protected static List<GuideCondition> LoadChildren(TableXml.Node e)
     {
         var list = new List<GuideCondition>();
         foreach (var c in e.Elements("condition"))
@@ -166,7 +166,7 @@ public sealed class GuideLoadException(string message) : Exception(message);
 public sealed class AllOfCondition : GuideCondition
 {
     public List<GuideCondition> Children = new();
-    public override void Load(XElement e) { base.Load(e); Children = LoadChildren(e); }
+    public override void Load(TableXml.Node e) { base.Load(e); Children = LoadChildren(e); }
     public override int Check(GuideManager g)
     {
         foreach (var c in Children)
@@ -185,7 +185,7 @@ public sealed class AllOfCondition : GuideCondition
 public sealed class AnyOneCondition : GuideCondition
 {
     public List<GuideCondition> Children = new();
-    public override void Load(XElement e) { base.Load(e); Children = LoadChildren(e); }
+    public override void Load(TableXml.Node e) { base.Load(e); Children = LoadChildren(e); }
     public override int Check(GuideManager g)
     {
         foreach (var c in Children)
@@ -210,14 +210,14 @@ public sealed class TriggerCondition : GuideCondition
     public int? TriggerValue, SubValue;
     public GuideRange Range;
 
-    public override void Load(XElement e)
+    public override void Load(TableXml.Node e)
     {
         base.Load(e);
-        var s = (string)e.Attribute("trigger");
+        var s = e["trigger"];
         if (s != null) Trigger = GuideNames.ParseTrigger(s);       // FUN_1413b1fc0
         TriggerValue = GuideXml.OptInt(e, "value");
         SubValue = GuideXml.OptInt(e, "subValue");
-        if (e.Attribute("range") != null) GuideXml.Range(e, "range", ref Range);
+        if (e.Has("range")) GuideXml.Range(e, "range", ref Range);
         if (Trigger == GuideTrigger.None) throw new GuideLoadException("Unknown Guide Trigger Tag");
     }
 
@@ -257,7 +257,7 @@ public sealed class NextCondition : GuideCondition
 public sealed class GuideClearCondition : GuideCondition
 {
     public int GuideId;
-    public override void Load(XElement e) { base.Load(e); Kind = (int)GuideOccurrence.GuideClear; GuideId = 0; GuideXml.UInt(e, "id", ref GuideId); }
+    public override void Load(TableXml.Node e) { base.Load(e); Kind = (int)GuideOccurrence.GuideClear; GuideId = 0; GuideXml.UInt(e, "id", ref GuideId); }
     public override int Check(GuideManager g) => ApplyNotBool(g.IsCleared(GuideId));
     public override int SubKey(GuideManager g) => Not ? 0 : GuideId;
 }
@@ -266,7 +266,7 @@ public sealed class GuideClearCondition : GuideCondition
 public sealed class GuideOpenCondition : GuideCondition
 {
     public int GuideId;
-    public override void Load(XElement e) { base.Load(e); Kind = (int)GuideOccurrence.GuideOpen; GuideId = 0; GuideXml.UInt(e, "id", ref GuideId); }
+    public override void Load(TableXml.Node e) { base.Load(e); Kind = (int)GuideOccurrence.GuideOpen; GuideId = 0; GuideXml.UInt(e, "id", ref GuideId); }
     public override int Check(GuideManager g)
     {
         var entity = g.FindEntity(GuideId);
@@ -278,7 +278,7 @@ public sealed class GuideOpenCondition : GuideCondition
 public sealed class LastClosedTextTipCondition : GuideCondition
 {
     public int EntityId;
-    public override void Load(XElement e)
+    public override void Load(TableXml.Node e)
     {
         base.Load(e);
         EntityId = 0;
@@ -299,7 +299,7 @@ public sealed class LastClosedTextTipCondition : GuideCondition
 public sealed class FieldIdCondition : GuideCondition
 {
     public int RangeBeg, RangeEnd;
-    public override void Load(XElement e)
+    public override void Load(TableXml.Node e)
     {
         base.Load(e);
         Kind = (int)GuideOccurrence.FieldId;
@@ -336,7 +336,7 @@ public sealed class GameSceneCondition : GuideCondition
 
 public sealed class EnterDungeonCondition : GuideCondition
 {
-    public override void Load(XElement e) { base.Load(e); Kind = (int)GuideOccurrence.EnterDungeon; }
+    public override void Load(TableXml.Node e) { base.Load(e); Kind = (int)GuideOccurrence.EnterDungeon; }
     public override int Check(GuideManager g)
     {
         int state = g.World.DungeonEnterState(Value);
@@ -350,14 +350,14 @@ public sealed class PositionCondition : GuideCondition
 {
     public readonly record struct Cube(Vector3 Pos, float Range);
     public List<Cube> Cubes = new();
-    public override void Load(XElement e)
+    public override void Load(TableXml.Node e)
     {
         base.Load(e);
         foreach (var c in e.Elements("cube"))
         {
             float range = 75.0f;
             GuideXml.Float(c, "range", ref range);
-            var pos = GuideXml.Floats((string)c.Attribute("pos") ?? "", ",");
+            var pos = GuideXml.Floats(c["pos"] ?? "", ",");
             if (pos.Count == 3) Cubes.Add(new Cube(new Vector3(pos[0], pos[1], pos[2]), range));
         }
     }
@@ -394,7 +394,7 @@ public sealed class InteractObjectCondition : GuideCondition
 {
     public int InteractId, State;
     public float Distance;
-    public override void Load(XElement e)
+    public override void Load(TableXml.Node e)
     {
         base.Load(e);
         GuideXml.Int(e, "interactId", ref InteractId);
@@ -441,7 +441,7 @@ public sealed class ServerTimeCondition : GuideCondition
 {
     public string DateTime = "";
     public long Time;
-    public override void Load(XElement e) { base.Load(e); GuideXml.String(e, "dateTime", ref DateTime); }
+    public override void Load(TableXml.Node e) { base.Load(e); GuideXml.String(e, "dateTime", ref DateTime); }
     public override int Check(GuideManager g) => ApplyNotBool(Time <= g.World.ServerTime);
 }
 
@@ -453,7 +453,7 @@ public sealed class InputCondition : GuideCondition
 {
     public int Tick;
     int deadline;
-    public override void Load(XElement e) { base.Load(e); GuideXml.Int(e, "tick", ref Tick); }
+    public override void Load(TableXml.Node e) { base.Load(e); GuideXml.Int(e, "tick", ref Tick); }
     public override int Check(GuideManager g)
     {
         var w = g.World;
@@ -496,7 +496,7 @@ public sealed class DialogCondition : GuideCondition
     public string DialogName = "";
     public int DialogId, IsOpen = 1, SubIndex = -1;
     public List<string> Controls = new();
-    public override void Load(XElement e)
+    public override void Load(TableXml.Node e)
     {
         base.Load(e);
         Kind = (int)GuideOccurrence.Dialog;
@@ -530,7 +530,7 @@ public sealed class ButtonSelectedCondition : GuideCondition
 {
     public string DialogName = "";
     public List<string> Children = new();
-    public override void Load(XElement e)
+    public override void Load(TableXml.Node e)
     {
         base.Load(e);
         if (Not) throw new GuideLoadException("ButtonSelected is Not Allow Keword 'not'");
@@ -561,7 +561,7 @@ public sealed class ContractCondition : GuideCondition
 {
     public int DialogId;
     public string ChildName = "", DialogName = "";
-    public override void Load(XElement e)
+    public override void Load(TableXml.Node e)
     {
         base.Load(e);
         GuideXml.Int(e, "dialogID", ref DialogId);
@@ -600,7 +600,7 @@ public sealed class CanObserveModeCondition : GuideCondition
 
 public sealed class ChatEmoticonCondition : GuideCondition
 {
-    public override void Load(XElement e) { base.Load(e); Kind = (int)GuideOccurrence.ChatEmoticon; }
+    public override void Load(TableXml.Node e) { base.Load(e); Kind = (int)GuideOccurrence.ChatEmoticon; }
     public override int Check(GuideManager g) => g.World.ChatEmoticonFlag is bool b ? ApplyNotBool(b) : 0;
 }
 
@@ -619,14 +619,14 @@ public sealed class MasterySubTabIndexCondition : GuideCondition
 public sealed class MentoringPageCondition : GuideCondition
 {
     public string PageName = "";
-    public override void Load(XElement e) => GuideXml.String(e, "pageName", ref PageName);
+    public override void Load(TableXml.Node e) => GuideXml.String(e, "pageName", ref PageName);
     public override int Check(GuideManager g) => g.World.MentoringPageShown(PageName) ? 1 : 0;
 }
 
 public sealed class MenuExpandCondition : GuideCondition
 {
     public string MenuName = "";
-    public override void Load(XElement e) { base.Load(e); GuideXml.String(e, "menuName", ref MenuName); }
+    public override void Load(TableXml.Node e) { base.Load(e); GuideXml.String(e, "menuName", ref MenuName); }
     public override int Check(GuideManager g) => g.World.MenuExpanded(MenuName) is bool b ? ApplyNot(b) : 0;
 }
 
@@ -666,13 +666,13 @@ public sealed class CubeHolderSelectItemCondition : GuideCondition
 
 public sealed class BattleStateCondition : GuideCondition
 {
-    public override void Load(XElement e) { base.Load(e); Kind = (int)GuideOccurrence.BattleState; }
+    public override void Load(TableXml.Node e) { base.Load(e); Kind = (int)GuideOccurrence.BattleState; }
     public override int Check(GuideManager g) => g.World.HasPlayer ? ApplyNot(g.World.InBattle) : 0;
 }
 
 public sealed class DeadCondition : GuideCondition
 {
-    public override void Load(XElement e) { base.Load(e); Kind = (int)GuideOccurrence.Dead; }
+    public override void Load(TableXml.Node e) { base.Load(e); Kind = (int)GuideOccurrence.Dead; }
     public override int Check(GuideManager g) => g.World.HasPlayer ? ApplyNot(g.World.Dead) : 0;
 }
 
@@ -691,7 +691,7 @@ public sealed class ConstructSlotCondition : GuideCondition
 {
     public int SlotIdx;
     public bool Indoor, Outdoor;
-    public override void Load(XElement e)
+    public override void Load(TableXml.Node e)
     {
         base.Load(e);
         SlotIdx = 0; Indoor = false; Outdoor = false;
@@ -704,17 +704,17 @@ public sealed class ConstructSlotCondition : GuideCondition
 
 public sealed class JobCodeCondition : GuideCondition
 {
-    public override void Load(XElement e) { base.Load(e); Kind = (int)GuideOccurrence.JobCode; }
+    public override void Load(TableXml.Node e) { base.Load(e); Kind = (int)GuideOccurrence.JobCode; }
     public override int Check(GuideManager g) => g.World.HasPlayer ? ApplyNotBool(g.World.JobGroup == Value) : 0;
 }
 
 public sealed class SubJobCodeCondition : GuideCondition
 {
     public List<int> SubJobCodes = new();
-    public override void Load(XElement e)
+    public override void Load(TableXml.Node e)
     {
         base.Load(e);
-        var s = (string)e.Attribute("subJobCodes");
+        var s = e["subJobCodes"];
         if (s != null) SubJobCodes = GuideXml.Ints(s);
     }
     public override int Check(GuideManager g)
@@ -728,7 +728,7 @@ public sealed class SubJobCodeCondition : GuideCondition
 
 public sealed class MyPlayerLevelCondition : GuideCondition
 {
-    public override void Load(XElement e) { base.Load(e); Kind = (int)GuideOccurrence.MyPlayerLevel; }
+    public override void Load(TableXml.Node e) { base.Load(e); Kind = (int)GuideOccurrence.MyPlayerLevel; }
     public override int Check(GuideManager g) => g.World.HasPlayer ? ApplyNotBool(g.World.Level >= Value) : 0;
 }
 
@@ -768,7 +768,7 @@ public sealed class HasStatPointCondition : GuideCondition
 public sealed class EquipSkillCondition : GuideCondition
 {
     public int IsEquip = 1;
-    public override void Load(XElement e) { base.Load(e); GuideXml.Int(e, "isEquip", ref IsEquip); }
+    public override void Load(TableXml.Node e) { base.Load(e); GuideXml.Int(e, "isEquip", ref IsEquip); }
     public override int Check(GuideManager g) =>
         ApplyNotBool((g.World.FindQuickSlotBySkill(Value) != -1 ? 1u : 0u) == (uint)IsEquip);
 }
@@ -776,7 +776,7 @@ public sealed class EquipSkillCondition : GuideCondition
 public sealed class ExistShortcutCondition : GuideCondition
 {
     public int SlotIndex, SkillId;
-    public override void Load(XElement e)
+    public override void Load(TableXml.Node e)
     {
         base.Load(e);
         SlotIndex = 0; SkillId = 0;
@@ -791,7 +791,7 @@ public sealed class ExistShortcutCondition : GuideCondition
 public sealed class CountItemCondition : GuideCondition
 {
     public int ItemType, Min, Max;
-    public override void Load(XElement e)
+    public override void Load(TableXml.Node e)
     {
         base.Load(e);
         Kind = (int)GuideOccurrence.CountItem;
@@ -828,7 +828,7 @@ public sealed class CountInDoorInstallItemCondition : GuideCondition
 public sealed class DesignItemCondition : GuideCondition
 {
     public int ItemType;
-    public override void Load(XElement e)
+    public override void Load(TableXml.Node e)
     {
         base.Load(e);
         ItemType = 0;
@@ -842,7 +842,7 @@ public sealed class EquipItemCondition : GuideCondition
 {
     public int SlotType, ItemId, RangeBegin, RangeLast;
     public string SlotName = "";
-    public override void Load(XElement e)
+    public override void Load(TableXml.Node e)
     {
         base.Load(e);
         SlotType = 0; ItemId = 0; RangeBegin = 0; RangeLast = 0;
@@ -869,7 +869,7 @@ public sealed class EquipItemCondition : GuideCondition
 public sealed class ExistItemCondition : GuideCondition
 {
     public int ItemId, ItemType, IconType;
-    public override void Load(XElement e)
+    public override void Load(TableXml.Node e)
     {
         base.Load(e);
         ItemId = 0; ItemType = 0; IconType = 0;
@@ -892,14 +892,14 @@ public sealed class ExistItemCondition : GuideCondition
 /// <summary>QuestComplete: the quest's reward was taken.</summary>
 public sealed class QuestCompleteCondition : GuideCondition
 {
-    public override void Load(XElement e) { base.Load(e); Kind = (int)GuideOccurrence.QuestComplete; }
+    public override void Load(TableXml.Node e) { base.Load(e); Kind = (int)GuideOccurrence.QuestComplete; }
     public override int Check(GuideManager g) => ApplyNot(g.World.IsQuestRewarded(Value));
     public override int SubKey(GuideManager g) => Not ? 0 : Value;
 }
 
 public sealed class QuestProgressCondition : GuideCondition
 {
-    public override void Load(XElement e) { base.Load(e); Kind = (int)GuideOccurrence.QuestProgress; }
+    public override void Load(TableXml.Node e) { base.Load(e); Kind = (int)GuideOccurrence.QuestProgress; }
     public override int Check(GuideManager g) => ApplyNot(g.World.IsQuestActive(Value));
     public override int SubKey(GuideManager g) => Not ? 0 : Value;
 }
@@ -913,7 +913,7 @@ public sealed class QuestSatisfiedCondition : GuideCondition
 public sealed class AchieveExistTrophyCondition : GuideCondition
 {
     public int? AchieveType;
-    public override void Load(XElement e) { base.Load(e); AchieveType = GuideXml.OptInt(e, "achieveType"); }
+    public override void Load(TableXml.Node e) { base.Load(e); AchieveType = GuideXml.OptInt(e, "achieveType"); }
     public override int Check(GuideManager g) => ApplyNot(g.World.HasTrophyOfType(AchieveType));
 }
 
@@ -946,7 +946,7 @@ public sealed class MoneyCondition : GuideCondition
 public sealed class HasMoneyCondition : GuideCondition
 {
     public int MoneyType;
-    public override void Load(XElement e)
+    public override void Load(TableXml.Node e)
     {
         base.Load(e);
         MoneyType = 0;
@@ -961,7 +961,7 @@ public sealed class HasMoneyCondition : GuideCondition
 public sealed class HomeModeCondition : GuideCondition
 {
     public int Mode;
-    public override void Load(XElement e) { base.Load(e); GuideXml.Int(e, "mode", ref Mode); }
+    public override void Load(TableXml.Node e) { base.Load(e); GuideXml.Int(e, "mode", ref Mode); }
     public override int Check(GuideManager g) => ApplyNotBool(g.World.HouseMode == Mode);
 }
 
@@ -974,7 +974,7 @@ public sealed class PlaceUgcCubeCondition : GuideCondition
 {
     public int ItemId;
     public int? MinCount, MaxCount;
-    public override void Load(XElement e)
+    public override void Load(TableXml.Node e)
     {
         base.Load(e);
         ItemId = 0;
@@ -999,7 +999,7 @@ public sealed class PlaceUgcCubeCondition : GuideCondition
 public sealed class PlaceUgcCubeByIconTypeCondition : GuideCondition
 {
     public int IconType;
-    public override void Load(XElement e) { base.Load(e); IconType = 0; GuideXml.Int(e, "iconType", ref IconType); }
+    public override void Load(TableXml.Node e) { base.Load(e); IconType = 0; GuideXml.Int(e, "iconType", ref IconType); }
     public override int Check(GuideManager g) => ApplyNot(g.World.HasCubeWithIconCode(IconType));
 }
 
@@ -1007,7 +1007,7 @@ public sealed class PlaceUgcCubeItemCondition : GuideCondition
 {
     public Vector3? Pos;
     public bool? Attachable;
-    public override void Load(XElement e)
+    public override void Load(TableXml.Node e)
     {
         base.Load(e);
         Pos = GuideXml.OptPoint3(e, "pos");

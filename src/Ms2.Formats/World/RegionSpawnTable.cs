@@ -1,5 +1,4 @@
 using System.Globalization;
-using System.Xml.Linq;
 using Ms2.Formats.Pack;
 using Ms2.Formats.Text;
 using Ms2.Ui;
@@ -14,7 +13,7 @@ namespace Ms2.Formats.World;
 public sealed class RegionSpawnTable
 {
     public sealed record Region(int SpawnPointId, int MinDifficulty, int MaxDifficulty, int Population, string[] Tags);
-    sealed record NpcSpawn(int NpcId, string[] Main, string[] Sub, int RareDegree, int Difficulty);
+    internal sealed record NpcSpawn(int NpcId, string[] Main, string[] Sub, int RareDegree, int Difficulty);
 
     readonly Dictionary<int, Dictionary<int, Region>> regions = new();
     /// <summary>CNpcDataTable::m_mapSpawn: one row per npc id, the last read kept (SetAt); walked in id order, as FindSpawnResult
@@ -24,48 +23,46 @@ public sealed class RegionSpawnTable
     public RegionSpawnTable(PackSet packs)
     {
         // LoadMapSpawnTag (fielddata.cpp:488): the available <region> of each mapCode and spawnPointID (FUN_14028fd90)
-        if (Root(packs, "table/mapspawntag.xml") is { } tags)
+        if (Root(packs, "table/mapspawntag.xml") is { Exists: true } tags)
             foreach (var r in FeatureElements.Collect(packs, tags, "region", "mapCode", "spawnPointID"))
             {
-                if (!int.TryParse((string)r.Attribute("mapCode"), out int map) || !int.TryParse((string)r.Attribute("spawnPointID"), out int sp)) continue;
+                if (!int.TryParse(r["mapCode"], out int map) || !int.TryParse(r["spawnPointID"], out int sp)) continue;
                 if (!regions.TryGetValue(map, out var d)) regions[map] = d = new();
-                d[sp] = new Region(sp, I(r, "difficultyMin"), I(r, "difficulty"), I(r, "population"), List((string)r.Attribute("tag")));
+                d[sp] = new Region(sp, I(r, "difficultyMin"), I(r, "difficulty"), I(r, "population"), List(r["tag"]));
             }
         // LoadRegionSpawn (npcdata.cpp:1249): a row of another locale or a feature that is off is skipped
-        var rows = PerFileTable.Choose<IEnumerable<XElement>>(packs.Exists("Xml", NpcSpawnData),
-            () => (Root(packs, NpcSpawnData)?.Elements("NpcRegionSpawnData") ?? Enumerable.Empty<XElement>()).Where(e => FeatureElements.IsAvailable(packs, e)),
-            () => NpcFileRows(packs));
-        foreach (var r in rows)
-            if (int.TryParse((string)r.Attribute("npcID"), out int id))
-                npcs[id] = new NpcSpawn(id, List((string)r.Attribute("mainTags")), List((string)r.Attribute("subTags")), I(r, "rareDegree"), I(r, "difficulty"));
+        if (packs.Exists("Xml", NpcSpawnData))
+        {
+            foreach (var r in Root(packs, NpcSpawnData).Elements("NpcRegionSpawnData"))
+                if (FeatureElements.IsAvailable(packs, r) && int.TryParse(r["npcID"], out int id)) npcs[id] = Spawn(id, r);
+        }
+        else foreach (var r in NpcFileRows(packs)) npcs[r.NpcId] = r;
     }
+
+    static NpcSpawn Spawn(int id, TableXml.Node r) =>
+        new(id, List(r["mainTags"]), List(r["subTags"]), I(r, "rareDegree"), I(r, "difficulty"));
 
     const string NpcSpawnData = "table/npcregionspawndata.xml";
 
     /// <summary>
     /// GMS2 has no table/npcregionspawndata.xml: an npc's mainTags, subTags, rareDegree and difficulty are on the
-    /// &lt;basic&gt; of its npc/&lt;aa&gt;/&lt;bb&gt;/&lt;id&gt;.xml environment. Those of an npc with a main or sub tag, in id order, each
-    /// with its npcID. INFERRED from the data, the GMS2 client's reader is not in the restored source.
+    /// &lt;basic&gt; of its npc/&lt;aa&gt;/&lt;bb&gt;/&lt;id&gt;.xml environment. Those of an npc with a main or sub tag.
+    /// INFERRED from the data, the GMS2 client's reader is not in the restored source.
     /// </summary>
-    internal static IEnumerable<XElement> NpcFileRows(PackSet packs)
+    internal static IEnumerable<NpcSpawn> NpcFileRows(PackSet packs)
     {
-        if (PerFileTable.Rows(packs, "npc/", "npc")?.Root is not { } root) yield break;
-        foreach (var n in root.Elements("npc"))
+        foreach (var f in PerFileTable.Read(packs, "npc/"))
         {
-            // the row holds the environment the client picks alone (PerFileTable.Rows: FeatureElements.SelectEnvironment)
-            var env = n.Element("environment");
-            if ((env?.Element("basic") ?? env) is not { } basic) continue;
-            if (string.IsNullOrWhiteSpace((string)basic.Attribute("mainTags")) && string.IsNullOrWhiteSpace((string)basic.Attribute("subTags"))) continue;
-            yield return new XElement("NpcRegionSpawnData", new XAttribute("npcID", (string)n.Attribute("id") ?? ""),
-                new XAttribute("mainTags", (string)basic.Attribute("mainTags") ?? ""), new XAttribute("subTags", (string)basic.Attribute("subTags") ?? ""),
-                new XAttribute("rareDegree", (string)basic.Attribute("rareDegree") ?? ""), new XAttribute("difficulty", (string)basic.Attribute("difficulty") ?? ""));
+            var basic = f.Environment.Element("basic") is { Exists: true } b ? b : f.Environment;
+            if (string.IsNullOrWhiteSpace(basic["mainTags"]) && string.IsNullOrWhiteSpace(basic["subTags"])) continue;
+            yield return Spawn((int)f.Id, basic);
         }
     }
 
-    static XElement Root(PackSet packs, string entry) =>
-        packs.Exists("Xml", entry) && PackXml.Parse(packs.Read("Xml", entry)).Root is { } r && r.Name.LocalName == "ms2" ? r : null;
+    static TableXml.Node Root(PackSet packs, string entry) =>
+        packs.Exists("Xml", entry) && TableXml.Read(packs, "Xml", entry).Root is { Name: "ms2" } r ? r : default;
 
-    static int I(XElement e, string a) => int.TryParse((string)e.Attribute(a), NumberStyles.Integer, CultureInfo.InvariantCulture, out int v) ? v : 0;
+    static int I(TableXml.Node e, string a) => int.TryParse(e[a], NumberStyles.Integer, CultureInfo.InvariantCulture, out int v) ? v : 0;
     static string[] List(string s) => (s ?? "").Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
 
     /// <summary>The field's region spawn row for a spawn point id, or null (towns have none).</summary>

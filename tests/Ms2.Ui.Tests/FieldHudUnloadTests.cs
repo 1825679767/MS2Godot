@@ -278,7 +278,7 @@ public partial class HudTests
         var world = new GuideSummaryWorld { LivePane = guidePane };
         var mgr = new Ms2.Ui.Guide.GuideManager(world);
         var tbl = new Ms2.Ui.Guide.GuideTable();
-        tbl.Files.Add(new Ms2.Ui.Guide.GuideTableFile("summary.xml", new[]
+        tbl.Files.Add(new Ms2.Ui.Guide.GuideTableFile("summary.xml", new Ms2.Formats.Text.TableXml.Node[]
         {
             System.Xml.Linq.XElement.Parse(
                 "<event id='9001' saveId='77' saveStep='1' isForce='1' desc='summary'>" +

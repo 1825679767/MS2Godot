@@ -272,6 +272,10 @@ public partial class As3View : Node2D
     /// reveal fade-out so a heavy preceding frame cannot snap the fade halfway through on frame 1.</summary>
     public double MaxAdvanceDelta;
 
+    /// <summary>Called each frame after the movie's frames and before its display list is drawn: what its owner sets here shows with
+    /// what the movie's scripts set in the same frame.</summary>
+    public Action Ticked;
+
     public override void _Process(double delta)
     {
         long t0 = System.Diagnostics.Stopwatch.GetTimestamp();
@@ -298,6 +302,7 @@ public partial class As3View : Node2D
         }
         caretTime += delta;
         if (retired) return;        // released by a handler this frame's tick ran (the close's end): nothing left to show
+        Ticked?.Invoke();
         Sync();
         long m0 = System.Diagnostics.Stopwatch.GetTimestamp();
         SampleMouseOver();
@@ -1420,7 +1425,7 @@ public partial class As3View : Node2D
 
     // the window's IME (Ms2.Ui.WindowIme): on while a shown view's focus is an input field the IME may write into, synced once a frame by one
     // view in the tree, with inline preedit (Ms2.Ui.ImeComposition) and OS candidate popup rect positioned under the caret
-    static readonly Ms2.Ui.WindowIme ime = new(on => DisplayServer.WindowSetImeActive(on));
+    static readonly Ms2.Ui.WindowIme ime = new(on => DisplayServer.WindowSetImeActive(on), DisplayServer.HasFeature(DisplayServer.Feature.Ime));
     static readonly Ms2.Ui.ImeComposition imeComp = new();
     static readonly Action<int, int> SetImePos = (x, y) => DisplayServer.WindowSetImePosition(new Vector2I(x, y));
     static readonly Action<int, int, int, int> SetImeRect = (x, y, w, h) => DisplayServer.WindowSetImeRect(new Rect2I(x, y, w, h));

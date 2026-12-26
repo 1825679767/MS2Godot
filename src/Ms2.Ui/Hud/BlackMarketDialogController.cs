@@ -16,7 +16,7 @@ namespace Ms2.Ui.Hud;
 /// Mode 6 has nothing to port: CBlackMarketMan keeps its flag and two times, which nothing reads, and its send
 /// (SendBlackMarketMode6) has no caller (blackmarketman.cpp:117-126, :163).
 /// </summary>
-public sealed class BlackMarketDialogController : UiController, IBlackMarketDialog
+public sealed partial class BlackMarketDialogController : UiController, IBlackMarketDialog
 {
     public override string Movie => "uiblackmarketdialog";
     protected override bool TweenEnabled => true;   // UIBlackMarketDialog ctor: SetTweenEnabled(1) (uiblackmarketdialog.cpp:103)
@@ -71,7 +71,7 @@ public sealed class BlackMarketDialogController : UiController, IBlackMarketDial
     /// <summary>ShowMessageBox(text, 0, 0, ""): a plain box.</summary>
     public Action<string> ShowText = t => MessageBoxQueue.ShowMessageBox(t, 0, null, "");
     /// <summary>ShowTermsMessageBoxWithCallback(bit, title, text, callback).</summary>
-    public Action<int, string, string, Func<int, MessageBoxData, bool>> ShowTerms =
+    public Func<int, string, string, Func<int, MessageBoxData, bool>, MessageBoxData> ShowTerms =
         (bit, title, text, cb) => MessageBoxQueue.ShowTermsWithCallback(bit, title, text, cb);
     /// <summary>FUN_140d74e50(bit): the terms bit agreed.</summary>
     public Action<int> AgreeTerms = MessageBoxQueue.Agree;
@@ -85,6 +85,8 @@ public sealed class BlackMarketDialogController : UiController, IBlackMarketDial
     public Func<string, long> SlotItemUid = _ => 0;
     /// <summary>InvenSlot::CanRegisterToBlackMarket (<see cref="InventoryController.CanRegisterToBlackMarket"/>); the default keeps every slot out.</summary>
     public Func<Item, bool> CanRegister = _ => false;
+    /// <summary>The same test without its notices, for an item that lies on the counter already.</summary>
+    public Func<Item, bool> StaysRegistrable = _ => true;
     /// <summary>JobOffered (FUN_140222be0's filter) of a job code.</summary>
     public Func<int, bool> JobOffered = code => code switch { 1 or 90 or 100 or 110 => false, _ => true };
     /// <summary>String table 0x4d: a job's name.</summary>
@@ -146,6 +148,7 @@ public sealed class BlackMarketDialogController : UiController, IBlackMarketDial
     /// <summary>vfunc_65 (@0x1418cf620) after the base open succeeds: SendBlackMarketMode1, then SendMesoMarket.</summary>
     public void Opened()
     {
+        if (AnswerAwaited) Probe();      // from before the market closed, or showed in another form
         Book.SendOwnList();
         MesoBook?.SendLoad();
     }
@@ -165,6 +168,7 @@ public sealed class BlackMarketDialogController : UiController, IBlackMarketDial
     {
         base.OnLoadComplete();
         keys.Take();
+        if (Native != null) { StartNative(); return; }
         if (!FeatureEnabled(0x15)) Host.SetChildVisible("m_radioMeso", false);
         if (FeatureEnabled(0xf4))
         {
@@ -178,6 +182,7 @@ public sealed class BlackMarketDialogController : UiController, IBlackMarketDial
         mesoRegister.OnInit();
         mesoSingle.OnInit();
         Host.Invoke("initData");
+        GoOnWaiting();
     }
 
     object detailButton;
@@ -219,6 +224,8 @@ public sealed class BlackMarketDialogController : UiController, IBlackMarketDial
         keys.Give();
         base.Close();
         curPage = -1;
+        DropQuestion();
+        if (Native == null) DropWait();
         search.Shutdown();
         register.Shutdown();
         mesoSearch.Shutdown();
@@ -272,7 +279,7 @@ public sealed class BlackMarketDialogController : UiController, IBlackMarketDial
             case 3: mesoRegister.Show(); break;
             case 4: mesoSingle.Show(); break;
         }
-        if (index >= 2 && FeatureEnabled(0xf4)) Host.SetChildVisible("m_mesoMarketDetailButton", true);
+        if (index >= 2 && FeatureEnabled(0xf4) && Native == null) Host.SetChildVisible("m_mesoMarketDetailButton", true);
     }
 
     /// <summary>FUN_140d2cfc0: an item's link into the chat input (<see cref="MessengerBrowser.LinkItem(Item)"/>).</summary>
@@ -391,6 +398,8 @@ public sealed class BlackMarketDialogController : UiController, IBlackMarketDial
     {
         CheckDead();
         if (Root == null || IsClosed) return;
+        WatchAnswer();
+        if (bagMoved && Native != null && !AnswerAwaited) { bagMoved = false; register.CheckLaidOut(); }
         if (curPage == 0) search.Tick();
         else if (curPage == 1) register.Tick();
     }
@@ -405,7 +414,14 @@ public sealed class BlackMarketDialogController : UiController, IBlackMarketDial
     }
 
     /// <summary>vfunc_13: Enter → onProcessKey("onEnterKey"), Tab → onProcessKey("onTabKey").</summary>
-    public void Key(bool enter) => Host.Invoke("onProcessKey", (object)(enter ? "onEnterKey" : "onTabKey"));
+    public void Key(bool enter)
+    {
+        if (Native != null) { Native.Key(enter); return; }
+        Host.Invoke("onProcessKey", (object)(enter ? "onEnterKey" : "onTabKey"));
+    }
+
+    /// <summary>Up and down in the open list of names; the movie takes these keys itself.</summary>
+    public bool StepName(int by) => Native?.StepName(by) == true;
 
     /// <summary>UIBlackMarketDialog::IsRegisterPageSelected (@0x1418d0be0): the current page is the item register page.</summary>
     public bool IsRegisterPageSelected => curPage == 1;
@@ -418,7 +434,9 @@ public sealed class BlackMarketDialogController : UiController, IBlackMarketDial
     /// </summary>
     public void RegisterFromBag(Item item, object slot)
     {
-        if (Down || Host.Entity == null || curPage != 1 || item == null || slot == null) return;
+        if (Down || Host.Entity == null || curPage != 1 || item == null) return;
+        if (Native != null) { register.LayOut(item); return; }
+        if (slot == null) return;
         register.SetRegisterItem(slot, item);
     }
 
@@ -428,16 +446,24 @@ public sealed class BlackMarketDialogController : UiController, IBlackMarketDial
     /// off the movie's clearRegisterPageSlot.</summary>
     public void RightClick(string kind = null, string id = null)
     {
-        if (!PreviewHudOn()) { Host.Invoke("clearRegisterPageSlot"); return; }
-        Item item = kind == "ItemGUID" ? Book.FindItem(ParseInt64(id))
-            : kind == "MarketSN" ? PageProduct(ParseInt64(id))?.Item
-            : null;
-        if (item != null) OpenPreview(item);
+        if (!PreviewHudOn()) { if (Native == null) Host.Invoke("clearRegisterPageSlot"); return; }
+        if (PreviewItem(kind, id) is { } item) OpenPreview(item);
+    }
+
+    Item PreviewItem(string kind, string id) => kind == "ItemGUID" ? Book.FindItem(ParseInt64(id))
+        : kind == "MarketSN" ? PageProduct(ParseInt64(id))?.Item
+        : null;
+
+    /// <summary>The preview by a line of the pad's list, which has no key to hold.</summary>
+    internal void Preview(string kind, long id)
+    {
+        if (!Down && PreviewItem(kind, id.ToString(System.Globalization.CultureInfo.InvariantCulture)) is { } item) OpenPreview(item);
     }
 
     /// <summary>The register slot's item name field as the movie shows it (empty without a movie or an item); for scripted runs.</summary>
     public string RegisterSlotText()
     {
+        if (Native != null) return register.LaidOut?.Name ?? "";
         if (Down || Host.Entity == null || Host.Child("m_registerPage") is not { } page || Host.Invoke(page, "getName") is not { } name) return "";
         return Convert.ToString(Host.Get(name, "htmlText"), System.Globalization.CultureInfo.InvariantCulture) ?? "";
     }
@@ -446,7 +472,11 @@ public sealed class BlackMarketDialogController : UiController, IBlackMarketDial
 
     bool Down => Host == null || IsClosed;   // vfunc_55
 
-    public void BuildOwnerItemList(IReadOnlyList<BlackMarketEntry> own) { if (!Down) register.BuildOwnerItemList(own); }
+    public void BuildOwnerItemList(IReadOnlyList<BlackMarketEntry> own)
+    {
+        if (!Down) register.BuildOwnerItemList(own);
+        OwnListCame();
+    }
     public void OwnAdded(BlackMarketEntry entry) { if (!Down) register.OwnAdded(entry); }
     public void OwnRemoved(BlackMarketEntry entry, int reason) { if (!Down) register.OwnRemoved(entry, reason); }
     public void BuildItemList(int first, int end, int tail) { if (!Down) search.BuildItemList(first, end, tail); }
@@ -461,14 +491,13 @@ public sealed class BlackMarketDialogController : UiController, IBlackMarketDial
         search.UpdateItem(entry, entry.GetState(false, ServerTime()));
     }
 
-    public void ReferencePrice(int itemId, int rarity, long price) { if (!Down && curPage == 1) register.ReferencePrice(itemId, rarity, price); }
+    public void ReferencePrice(int itemId, int rarity, long price) { if (!Down && (curPage == 1 || Native != null)) register.ReferencePrice(itemId, rarity, price); }
     public void SearchNotice(int type, int result, long value) { if (!Down) search.SearchNotice(type, result, value); }
 
     /// <summary>vfunc_79: the register page's OnReplyReceived, then the search page's.</summary>
     public void ReplyReceived(int action)
     {
-        if (Down) return;
-        register.OnReplyReceived(action);
+        register.OnReplyReceived(action);       // a market that closed meanwhile has its answer all the same
         search.OnReplyReceived(action);
     }
 
@@ -481,12 +510,18 @@ public sealed class BlackMarketDialogController : UiController, IBlackMarketDial
     void Lock(bool enable)
     {
         if (Root == null) return;
+        WaitFor(enable ? Waits.No : Waits.Items);
+        if (Native == null) LockRoot(enable);
+    }
+
+    void LockRoot(bool enable)
+    {
         Host.Set(Root, "mouseChildren", enable);
         Host.Set(Root, "mouseEnabled", enable);
     }
 
     /// <summary>Whether the root is locked (FUN_1412761e0(root, 0)).</summary>
-    public bool Locked => Root != null && !Rt.ToBoolean(Host.Get(Root, "mouseChildren"));
+    public bool Locked => Native != null ? waiting != Waits.No : Root != null && !Rt.ToBoolean(Host.Get(Root, "mouseChildren"));
 
     /// <summary>The item's name in its rarity colour (SetName with colour).</summary>
     string ColoredName(Item item) =>
@@ -556,37 +591,57 @@ public sealed class BlackMarketDialogController : UiController, IBlackMarketDial
     static readonly int[] JobCodes = { 1, 10, 20, 30, 40, 50, 60, 70, 80, 90, 100, 110 };
 
     /// <summary>
-    /// FUN_140f14ce0: a product row. No entry or item → false; the slot data, the listing id, the coloured name, the level
+    /// FUN_140f14ce0: a product row. No entry or item → null; the slot data, the listing id, the coloured name, the level
     /// limit, the price of what remains, the unit price when the item stacks (0x91b), the state; own rows (<paramref
-    /// name="manage"/>) also the listing time and, on sale, the end of the period (0x91d); others myItem when the seller
-    /// is the player.
+    /// name="manage"/>) also the listing time and, on sale, the end of the period (0x91d); others <see cref="MarketGoods.Mine"/>
+    /// when the seller is the player.
     /// </summary>
+    MarketGoods GoodsOf(BlackMarketEntry e, bool manage)
+    {
+        if (e?.Item == null) return null;
+        var g = new MarketGoods { Id = e.Id, Own = manage };
+        if (!Model.HasLocalPlayer) return g;
+        var item = e.Item;
+        ItemSlot.Build(g.Slot, item, true, 0x4415, Model, Model.ItemSlotSources);
+        g.Name = ColoredName(item);
+        g.Level = item.Data.LevelLimit;
+        (g.Count, g.Each) = (e.Remain, e.Product.UnitPrice);
+        g.Price = Grp(e.Product.PriceFor(e.Remain));
+        if (item.Data.SlotMax > 1) g.UnitPrice = ClientFormat.Format(Common(0x91b), Grp(e.Product.UnitPrice));
+        // of what others sell, a listing with nothing left is as good as one that was just bought up
+        g.State = !manage && e.Remain <= 0 ? 4 : e.GetState(manage, ServerTime());
+        if (manage)
+        {
+            g.ListedTime = e.Product.ListedTime;
+            if (g.State == 2)
+            {
+                var t = LocalTime(e.Product.ExpireTime);
+                g.Period = ClientFormat.Format(Common(0x91d), t.Year, t.Month, t.Day, t.Hour, t.Minute, t.Second);
+            }
+        }
+        else g.Mine = e.Product.SellerAccountId == OwnAccountId();
+        return g;
+    }
+
+    /// <summary>The row as the movie's object; false for no entry or item.</summary>
     bool Row(Dictionary<string, object> obj, BlackMarketEntry e, bool manage)
     {
-        if (e?.Item == null) return false;
+        if (GoodsOf(e, manage) is not { } g) return false;
         if (!Model.HasLocalPlayer) return true;
-        var item = e.Item;
-        var slot = new List<(string, object)>();
-        ItemSlot.Build(slot, item, true, 0x4415, Model, Model.ItemSlotSources);
-        obj["slotData"] = slot.ToDictionary(p => p.Item1, p => p.Item2);
-        obj["marketSN"] = ((ulong)e.Id).ToString(CultureInfo.InvariantCulture);
-        obj["name"] = ColoredName(item);
-        obj["level"] = item.Data.LevelLimit;
-        obj["price"] = Grp(e.Product.PriceFor(e.Remain));
-        if (item.Data.SlotMax > 1) obj["price_1"] = ClientFormat.Format(Common(0x91b), Grp(e.Product.UnitPrice));
-        int st = e.GetState(manage, ServerTime());
-        obj["saleState"] = StateName(st);
+        obj["slotData"] = g.Slot.ToDictionary(p => p.Name, p => p.Value);
+        obj["marketSN"] = ((ulong)g.Id).ToString(CultureInfo.InvariantCulture);
+        obj["name"] = g.Name;
+        obj["level"] = g.Level;
+        obj["price"] = g.Price;
+        if (g.UnitPrice.Length > 0) obj["price_1"] = g.UnitPrice;
+        obj["saleState"] = StateName(g.State);
         if (manage)
         {
             obj["manage"] = true;
-            obj["createtime"] = e.Product.ListedTime.ToString(CultureInfo.InvariantCulture);
-            if (st == 2)
-            {
-                var t = LocalTime(e.Product.ExpireTime);
-                obj["period"] = ClientFormat.Format(Common(0x91d), t.Year, t.Month, t.Day, t.Hour, t.Minute, t.Second);
-            }
+            obj["createtime"] = g.ListedTime.ToString(CultureInfo.InvariantCulture);
+            if (g.State == 2) obj["period"] = g.Period;
         }
-        else if (e.Product.SellerAccountId == OwnAccountId()) obj["myItem"] = true;
+        else if (g.Mine) obj["myItem"] = true;
         return true;
     }
 
@@ -596,14 +651,12 @@ public sealed class BlackMarketDialogController : UiController, IBlackMarketDial
     {
         public int Action, Count;
         public long Key;
-        public string Keyword = "";
         public void SetProduct(int action, long key, int count) { Action = action; Key = key; Count = count; }
-        public void SetKeyword(int action, string keyword) { Action = action; Keyword = keyword; }
-        public void Reset() { Action = 0; Key = 0; Count = 0; Keyword = ""; }
-        /// <summary>Done(action): the pending action answered → reset, true.</summary>
+        public void Reset() { Action = 0; Key = 0; Count = 0; }
+        /// <summary>Done(action): the pending action answered → reset, true. Without a request no answer is one to it.</summary>
         public bool Done(int action)
         {
-            if (Action != action) return false;
+            if (Action == 0 || Action != action) return false;
             Reset();
             return true;
         }
@@ -620,7 +673,8 @@ public sealed class BlackMarketDialogController : UiController, IBlackMarketDial
     }
 
     void SetPageText(object page, string name, string text) => Host.Set(PageChild(page, name), "text", text);
-    void SetPageHtml(object page, string name, string text) => Host.Set(PageChild(page, name), "htmlText", text);
+    void SetPageText(object page, string name, MarketText which, string text) { if (Native != null) Native.SetText(which, text); else SetPageText(page, name, text); }
+    void SetPageHtml(object page, string name, MarketText which, string text) { if (Native != null) Native.SetText(which, text); else Host.Set(PageChild(page, name), "htmlText", text); }
 
     /// <summary>GetNumberText (@0x1412757d0, unit_141274d10_uihelpers.cpp:447): the meso amount with its unit word in the active language's digit grouping.</summary>
     string NumberWord(long n) => NumberText.GetNumberText(n, CommonKey, Lang);
@@ -668,28 +722,37 @@ public sealed class BlackMarketDialogController : UiController, IBlackMarketDial
     IReadOnlyList<long> Units => Tables?.MesoMarketProductUnit ?? Array.Empty<long>();
     long BasePrice => Tables?.MesoMarketBasePrice ?? 10000000;
     int BuyPayType => Tables?.MesoMarketBuyPayType ?? 3;
+    int ProfitCurrency => (Tables?.MesoMarketIconType ?? 0) switch { 1 => 10, 2 => 9, _ => 3 };
 
     /// <summary>FillCommonRow (@0x140d6db30): marketSN, sellMeso, buyMerat with the pay icon, and without feature 0xf4 the
     /// sellMesoText and buyMeratPerUnit; then FillOwnRow's (@0x140d6d940) or FillMarketRow's (@0x140d6dab0) sub text and
     /// button text (the own row's end time as s_mesoMarket_endSellTime of the local Y M D h m s, FUN_141b70f90).</summary>
-    AsObject MesoRow(MesoMarketRow r)
+    MarketMesos MesosOf(MesoMarketRow r)
     {
         var p = r.Product;
-        var row = Host.Obj(("marketSN", ((ulong)p.Id).ToString(CultureInfo.InvariantCulture)), ("sellMeso", Grp(p.Meso)),
-            ("buyMerat", KeyFormat("s_mesoMarket_listItem_buyMerat", Grp(p.Price), IconHtml(BuyPayType))));
+        string words = null, perUnit = null, sub = r.SubText;
         if (!FeatureEnabled(0xf4))
         {
-            Host.Set(row, "sellMesoText", KeyFormat("s_mesoMarket_listItem_sellMesoText", NumberWord(p.Meso)));
-            Host.Set(row, "buyMeratPerUnit", KeyFormat("s_mesoMarket_listItem_unitPrice", NumberWord(BasePrice), Grp(r.UnitPrice)));
+            words = KeyFormat("s_mesoMarket_listItem_sellMesoText", NumberWord(p.Meso));
+            perUnit = KeyFormat("s_mesoMarket_listItem_unitPrice", NumberWord(BasePrice), Grp(r.UnitPrice));
         }
-        string sub = r.SubText;
         if (sub == null && r.EndTime is { } end)
         {
             var t = LocalTime(end);
             sub = ClientFormat.Format(CommonKey("s_mesoMarket_endSellTime"), t.Year, t.Month, t.Day, t.Hour, t.Minute, t.Second);
         }
-        Host.Set(row, "subText", sub ?? "");
-        Host.Set(row, "buttonText", r.ButtonText);
+        return new(p.Id, Grp(p.Meso), words, KeyFormat("s_mesoMarket_listItem_buyMerat", Grp(p.Price), IconHtml(BuyPayType)), perUnit, sub ?? "", r.ButtonText);
+    }
+
+    /// <summary>The row as the movie's object.</summary>
+    AsObject MesoRow(MesoMarketRow r)
+    {
+        var m = MesosOf(r);
+        var row = Host.Obj(("marketSN", ((ulong)m.Id).ToString(CultureInfo.InvariantCulture)), ("sellMeso", m.Mesos), ("buyMerat", m.Price));
+        if (m.Words != null) Host.Set(row, "sellMesoText", m.Words);
+        if (m.PerUnit != null) Host.Set(row, "buyMeratPerUnit", m.PerUnit);
+        Host.Set(row, "subText", m.Note);
+        Host.Set(row, "buttonText", m.Button);
         return row;
     }
 
@@ -768,7 +831,7 @@ public sealed class BlackMarketDialogController : UiController, IBlackMarketDial
     /// BlackMarketPageMesoSearch (uiblackmarketpagemeso.cpp), pages 2 ("m_mesoSearchPage") and 4
     /// ("m_mesoSearchPageSingleRange", the one-unit page of feature 0xf4).
     /// </summary>
-    sealed class MesoSearchPage
+    sealed partial class MesoSearchPage
     {
         readonly BlackMarketDialogController d;
         readonly string name;
@@ -796,6 +859,7 @@ public sealed class BlackMarketDialogController : UiController, IBlackMarketDial
         public void OnInit()
         {
             searched = false;
+            if (d.Native != null) { if (B != null) B.Changed += changed ??= OnMesoPacket; return; }
             page = Host.Child(name);
             paging.Page = page;
             paging.List = page != null ? Host.Child("m_itemList", page) : null;
@@ -842,7 +906,7 @@ public sealed class BlackMarketDialogController : UiController, IBlackMarketDial
         /// <summary>vfunc_3 (@0x140f19550): the single range page searches its one unit at once; then RefreshPage.</summary>
         public void Show()
         {
-            if (single && d.Units.Count > 0) Search(d.Units[0], d.Units[0]);
+            if (single && d.Units.Count > 0) SearchBetween(d.Units[0], d.Units[0]);
             RefreshPage();
         }
 
@@ -863,10 +927,10 @@ public sealed class BlackMarketDialogController : UiController, IBlackMarketDial
             if (d.FeatureEnabled(0x111) && d.AccountState() != 7) { d.ShowText(d.Common(0xd56)); return true; }
             string msg = d.KeyFormat("s_mesoMarket_ask_buy_text", Grp(p.Meso), Grp(p.Price));
             // uiblackmarketpagemeso.cpp:186: ShowYesNoMessageBox (@0x140d74230, box type 1, Yes/No preset)
-            d.ShowBox(new MessageBoxData(1)
+            d.Ask(new MessageBoxData(1)
             {
                 Msg = msg,
-                Callback = (result, _) => { if (result == 0) B.SendBuy(id); return true; },
+                Callback = (result, _) => { if (result == 0 && !d.Down && !d.Locked && B.SendBuy(id)) d.WaitForMesos(); return true; },
             });
             return true;
         }
@@ -874,7 +938,8 @@ public sealed class BlackMarketDialogController : UiController, IBlackMarketDial
         /// <summary>OnMesoPacket (@0x140f19ae0): 7 the list; 8 the explain texts, the list and the buy count; 2 the buy count.</summary>
         void OnMesoPacket(MesoMarketMessage m)
         {
-            if (page == null) return;
+            if (page == null && d.Native == null) return;
+            d.MesosAnswered(m);
             switch (m)
             {
                 case MesoMarketMessage.MarketList: UpdateMarketList(); break;
@@ -899,17 +964,17 @@ public sealed class BlackMarketDialogController : UiController, IBlackMarketDial
         {
             if (single)
             {
-                if (d.Units.Count > 0) Search(d.Units[0], d.Units[0]);
+                if (d.Units.Count > 0) SearchBetween(d.Units[0], d.Units[0]);
                 return;
             }
             if (begin == null || end == null) return;
             long b = d.SelectedUnit(begin), e = d.SelectedUnit(end);
             if (b == 0 || b > e) return;
-            Search(b, e);
+            SearchBetween(b, e);
         }
 
         /// <summary>SendMesoMarketMode7 (@0x140f1ad40): the search sent, m_bSearched.</summary>
-        void Search(long b, long e)
+        void SearchBetween(long b, long e)
         {
             B?.SendSearch(b, e);
             searched = true;
@@ -924,7 +989,7 @@ public sealed class BlackMarketDialogController : UiController, IBlackMarketDial
             UpdateMyToken();
             Explain();
             UpdateBuyCount();
-            if (single && d.PageChild(page, "m_myToken") is { } token)
+            if (d.Native == null && single && d.PageChild(page, "m_myToken") is { } token)
                 Host.Invoke(token, "setIconHtmlStr", IconHtml(d.BuyPayType));
         }
 
@@ -932,8 +997,15 @@ public sealed class BlackMarketDialogController : UiController, IBlackMarketDial
         /// page), page 0.</summary>
         void UpdateMarketList()
         {
-            if (paging.List == null) return;
+            if (paging.List == null && d.Native == null) return;
             var rows = B?.MarketRows() ?? new List<MesoMarketRow>();
+            if (d.Native is { } w)
+            {
+                if (!Current) return;
+                w.SetMesos(false, d.MesosOf(rows));
+                w.SetNotice(Index, rows.Count > 0 ? MarketNotice.None : searched ? MarketNotice.Empty : MarketNotice.Start);
+                return;
+            }
             Host.Set(paging.List, "dataProvider", d.MesoProvider(rows));
             Host.Invoke(paging.List, "invalidate");
             paging.Count = rows.Count;
@@ -946,34 +1018,35 @@ public sealed class BlackMarketDialogController : UiController, IBlackMarketDial
         /// $s_mesoMarket_myMerat and the merats).</summary>
         public void UpdateMerat()
         {
-            if (page == null || single) return;
-            Host.Invoke("UpdateMerat", (object)ClientFormat.Format("{0}  {1}", d.Localize("$s_mesoMarket_myMerat"), Grp(d.Model?.Player.Merats ?? 0)));
+            if (page == null && d.Native == null || single) return;
+            string merats = ClientFormat.Format("{0}  {1}", d.Localize("$s_mesoMarket_myMerat"), Grp(d.Model?.Player.Merats ?? 0));
+            if (d.Native != null) d.Native.SetText(MarketText.Merats, merats); else Host.Invoke("UpdateMerat", (object)merats);
         }
 
         /// <summary>UpdateMyToken (@0x140f1a5a0), only the single page: m_myToken's html of the meso market tokens.</summary>
         public void UpdateMyToken()
         {
-            if (page == null || !single) return;
+            if (page == null && d.Native == null || !single) return;
             long tokens = d.Model?.Player.Tokens.GetValueOrDefault(MesoTokenId) ?? 0;
-            d.SetPageHtml(page, "m_myToken", Grp(tokens));
+            d.SetPageHtml(page, "m_myToken", MarketText.Tokens, Grp(tokens));
         }
 
         /// <summary>FUN_140f1a690: m_explainText s_mesoMarket_search_explain(monthly limit, page size), m_marketPrice
         /// s_mesoMarket_market_price(GetNumberText(base), market price).</summary>
         void Explain()
         {
-            if (page == null) return;
+            if (page == null && d.Native == null) return;
             var l = B?.Limits;
             if (l == null) return;
-            d.SetPageHtml(page, "m_explainText", d.KeyFormat("s_mesoMarket_search_explain", l.MonthlyBuyLimit, l.PageSize));
-            d.SetPageHtml(page, "m_marketPrice", d.KeyFormat("s_mesoMarket_market_price", d.NumberWord(d.BasePrice), l.MarketPrice));
+            d.SetPageHtml(page, "m_explainText", MarketText.MesoExplain, d.KeyFormat("s_mesoMarket_search_explain", l.MonthlyBuyLimit, l.PageSize));
+            d.SetPageHtml(page, "m_marketPrice", MarketText.MesoAverage, d.KeyFormat("s_mesoMarket_market_price", d.NumberWord(d.BasePrice), l.MarketPrice));
         }
 
         /// <summary>UpdateBuyCount (@0x140f1a8f0): m_buyCount s_mesoMarket_buy_count(bought, monthly limit).</summary>
         void UpdateBuyCount()
         {
-            if (page == null || B == null) return;
-            d.SetPageHtml(page, "m_buyCount", d.KeyFormat("s_mesoMarket_buy_count", B.Bought, B.Limits.MonthlyBuyLimit));
+            if (page == null && d.Native == null || B == null) return;
+            d.SetPageHtml(page, "m_buyCount", MarketText.MesoBought, d.KeyFormat("s_mesoMarket_buy_count", B.Bought, B.Limits.MonthlyBuyLimit));
         }
     }
 
@@ -982,7 +1055,7 @@ public sealed class BlackMarketDialogController : UiController, IBlackMarketDial
     const int MesoTokenId = 0x10;
 
     /// <summary>BlackMarketPageMesoRegister (uiblackmarketpagemeso.cpp), page 3 "m_mesoRegisterPage".</summary>
-    sealed class MesoRegisterPage
+    sealed partial class MesoRegisterPage
     {
         readonly BlackMarketDialogController d;
         readonly MesoPaging paging;
@@ -1005,6 +1078,12 @@ public sealed class BlackMarketDialogController : UiController, IBlackMarketDial
         /// s_mesoMarket_sale_per_price(GetNumberText(base)), then FUN_140f1cc00.</summary>
         public void OnInit()
         {
+            if (d.Native is { } w)
+            {
+                if (B != null) B.Changed += changed ??= OnMesoPacket;
+                w.SetText(MarketText.MesoPriceTitle, d.KeyFormat("s_mesoMarket_sale_per_price", d.NumberWord(d.BasePrice)));
+                return;
+            }
             page = Host.Child("m_mesoRegisterPage");
             paging.Page = page;
             paging.List = page != null ? Host.Child("m_itemList", page) : null;
@@ -1028,7 +1107,7 @@ public sealed class BlackMarketDialogController : UiController, IBlackMarketDial
                 Host.Invoke(dropdown, "invalidate");
             }
             if (B != null) B.Changed += changed ??= OnMesoPacket;
-            d.SetPageHtml(page, "m_unitPriceTitle", d.KeyFormat("s_mesoMarket_sale_per_price", d.NumberWord(d.BasePrice)));
+            d.SetPageHtml(page, "m_unitPriceTitle", MarketText.MesoPriceTitle, d.KeyFormat("s_mesoMarket_sale_per_price", d.NumberWord(d.BasePrice)));
             SingleUnitLayout();
         }
 
@@ -1063,10 +1142,10 @@ public sealed class BlackMarketDialogController : UiController, IBlackMarketDial
             if (B.FindOwnProduct(id) is not { } p) return true;
             string key = p.IsExpired(d.ServerTime()) ? "s_mesoMarket_ask_stopsale_expire" : "s_mesoMarket_ask_stopsale";
             // uiblackmarketpagemeso.cpp:511: ShowYesNoMessageBox (@0x140d74230, box type 1, Yes/No preset)
-            d.ShowBox(new MessageBoxData(1)
+            d.Ask(new MessageBoxData(1)
             {
                 Msg = d.KeyFormat(key, Grp(p.Meso)),
-                Callback = (result, _) => { if (result == 0) B.SendCancel(id); return true; },
+                Callback = (result, _) => { if (result == 0 && !d.Down && !d.Locked && B.SendCancel(id)) d.WaitForMesos(); return true; },
             });
             return true;
         }
@@ -1074,7 +1153,8 @@ public sealed class BlackMarketDialogController : UiController, IBlackMarketDial
         /// <summary>OnMesoPacket (@0x140f1c300): 5 the inputs reset, the list and the count; 4 and 6 the list; 2 the count.</summary>
         void OnMesoPacket(MesoMarketMessage m)
         {
-            if (page == null) return;
+            if (page == null && d.Native == null) return;
+            d.MesosAnswered(m);
             switch (m)
             {
                 case MesoMarketMessage.Registered: ResetInputs(); UpdateOwnList(); UpdateRegisterCount(); break;
@@ -1092,8 +1172,8 @@ public sealed class BlackMarketDialogController : UiController, IBlackMarketDial
         /// </summary>
         public void OnRegisterButtonClick()
         {
-            if (dropdown == null || B == null) return;
-            long meso = d.SelectedUnit(dropdown);
+            if (dropdown == null && d.Native == null || B == null) return;
+            long meso = Unit();
             if (meso == 0) { d.ShowText(d.CommonKey("s_mesoMarket_error_invalidSaleMoney")); return; }
             if (B.ActionBlocked(0x25)) { d.BlockNotice(0x25); return; }
             long price = BuyMeratValue();
@@ -1103,23 +1183,26 @@ public sealed class BlackMarketDialogController : UiController, IBlackMarketDial
             string text = d.KeyFormat("s_mesoMarket_register_terms_content", d.SellEndDay(),
                 BlackMarketBook.RegisterDepositPercent, BlackMarketBook.RegisterDepositMax, FormatPercent(d.Book.CostRatePermyriad()),
                 d.Tables?.MailExpiryDays ?? 30, l.SaleDays, l.TaxPercent, l.RangePercent, l.DailyRegisterLimit, l.MonthlyBuyLimit);
-            d.ShowTerms(7, title, text, (result, _) =>
+            d.question = d.ShowTerms(7, title, text, (result, _) =>
             {
                 if (result == 0)
                 {
                     d.AgreeTerms(7);
-                    B.SendRegister(meso, price);
+                    if (!d.Down && !d.Locked && B.SendRegister(meso, price)) d.WaitForMesos();
                 }
                 return true;
             });
         }
 
         /// <summary>OnBuyMeratChanged (@0x140f1c930): a price above the highest is set to the highest; UpdateTotalPrice.</summary>
-        void OnBuyMeratChanged()
+        public void OnBuyMeratChanged()
         {
-            if (buyMerat == null) return;
+            if (buyMerat == null && d.Native == null) return;
             long max = B?.Limits.MaxPrice ?? 0;
-            if (BuyMeratValue() > max) Host.Set(buyMerat, "text", max.ToString(CultureInfo.InvariantCulture));
+            if (BuyMeratValue() > max)
+            {
+                if (d.Native != null) d.Native.SetMesoPrice(max); else Host.Set(buyMerat, "text", max.ToString(CultureInfo.InvariantCulture));
+            }
             UpdateTotalPrice();
         }
 
@@ -1145,6 +1228,7 @@ public sealed class BlackMarketDialogController : UiController, IBlackMarketDial
         /// <summary>ResetInputs (@0x140f1cf70): the first unit, the price "0".</summary>
         void ResetInputs()
         {
+            if (d.Native != null) { d.Native.ClearMesoSale(); UpdateTotalPrice(); return; }
             if (dropdown != null) Host.Set(dropdown, "selectedIndex", 0);
             if (buyMerat != null) Host.Set(buyMerat, "text", "0");
         }
@@ -1159,16 +1243,22 @@ public sealed class BlackMarketDialogController : UiController, IBlackMarketDial
             Notices();
             UpdateRegisterCount();
             if (buyMerat != null) Host.Invoke(buyMerat, "setIconHtmlStr", IconHtml(d.BuyPayType));
-            int currency = (d.Tables?.MesoMarketIconType ?? 0) switch { 1 => 10, 2 => 9, _ => 3 };
-            if (afterTax != null) Host.Invoke(afterTax, "setIconHtmlStr", IconHtml(currency));
+            if (afterTax != null) Host.Invoke(afterTax, "setIconHtmlStr", IconHtml(d.ProfitCurrency));
         }
 
         /// <summary>UpdateOwnList (@0x140f1d1c0): the rows (FillOwnRows), m_listCount s_mesoMarket_register_count(rows, own
         /// limit), the root's updateNoticeSymbol(count, false, page), page 0.</summary>
         void UpdateOwnList()
         {
-            if (page == null || paging.List == null) return;
+            if (d.Native == null && (page == null || paging.List == null)) return;
             var rows = B?.OwnRows() ?? new List<MesoMarketRow>();
+            if (d.Native is { } w)
+            {
+                w.SetMesos(true, d.MesosOf(rows));
+                w.SetText(MarketText.MesoListCount, d.KeyFormat("s_mesoMarket_register_count", (uint)rows.Count, B?.Limits.OwnLimit ?? 0));
+                w.SetNotice(3, rows.Count > 0 ? MarketNotice.None : MarketNotice.Own);
+                return;
+            }
             Host.Set(paging.List, "dataProvider", d.MesoProvider(rows));
             Host.Invoke(paging.List, "invalidate");
             paging.Count = rows.Count;
@@ -1181,50 +1271,59 @@ public sealed class BlackMarketDialogController : UiController, IBlackMarketDial
         /// <summary>UpdateCurrentMeso (@0x140f1d4e0): m_currentMeso the held mesos.</summary>
         public void UpdateCurrentMeso()
         {
-            if (page == null) return;
-            d.SetPageText(page, "m_currentMeso", Grp(d.Model?.Player.Mesos ?? 0));
+            if (page == null && d.Native == null) return;
+            d.SetPageText(page, "m_currentMeso", MarketText.HeldMesos, Grp(d.Model?.Player.Mesos ?? 0));
         }
 
         /// <summary>UpdateTotalPrice (@0x140f1d5b0): m_totalPrice the total; m_afterTaxMerat total - (long)((float)total ×
         /// tax rate).</summary>
         void UpdateTotalPrice()
         {
-            if (page == null) return;
+            if (page == null && d.Native == null) return;
             long total = TotalPrice();
-            d.SetPageText(page, "m_totalPrice", Grp(total));
+            d.SetPageText(page, "m_totalPrice", MarketText.MesoTotal, Grp(total));
             long fee = (long)((float)total * (B?.Limits.TaxRate ?? 0f));
-            if (afterTax != null) Host.Set(afterTax, "text", Grp(total - fee));
+            if (d.Native != null) d.Native.SetText(MarketText.MesoProfit, Grp(total - fee));
+            else if (afterTax != null) Host.Set(afterTax, "text", Grp(total - fee));
         }
 
         /// <summary>FUN_140f1d730: m_saleRangeRate s_mesoMarket_sale_range_rate(range %), m_marketPrice as the search page,
         /// m_noticeFee s_mesoMarket_register_notice(sale days, tax %, daily limit).</summary>
         void Notices()
         {
-            if (page == null || B == null) return;
+            if (page == null && d.Native == null || B == null) return;
             var l = B.Limits;
-            d.SetPageHtml(page, "m_saleRangeRate", d.KeyFormat("s_mesoMarket_sale_range_rate", l.RangePercent));
-            d.SetPageHtml(page, "m_marketPrice", d.KeyFormat("s_mesoMarket_market_price", d.NumberWord(d.BasePrice), l.MarketPrice));
-            d.SetPageHtml(page, "m_noticeFee", d.KeyFormat("s_mesoMarket_register_notice", l.SaleDays, l.TaxPercent, l.DailyRegisterLimit));
+            d.SetPageHtml(page, "m_saleRangeRate", MarketText.MesoRange, d.KeyFormat("s_mesoMarket_sale_range_rate", l.RangePercent));
+            d.SetPageHtml(page, "m_marketPrice", MarketText.MesoAverage, d.KeyFormat("s_mesoMarket_market_price", d.NumberWord(d.BasePrice), l.MarketPrice));
+            d.SetPageHtml(page, "m_noticeFee", MarketText.MesoFee, d.KeyFormat("s_mesoMarket_register_notice", l.SaleDays, l.TaxPercent, l.DailyRegisterLimit));
         }
 
         /// <summary>UpdateRegisterCount (@0x140f1dab0): m_registerCount s_mesoMarket_register_count_per_day(registered, daily
         /// limit).</summary>
         void UpdateRegisterCount()
         {
-            if (page == null || B == null) return;
-            d.SetPageHtml(page, "m_registerCount", d.KeyFormat("s_mesoMarket_register_count_per_day", B.Registered, B.Limits.DailyRegisterLimit));
+            if (page == null && d.Native == null || B == null) return;
+            d.SetPageHtml(page, "m_registerCount", MarketText.MesoListedToday, d.KeyFormat("s_mesoMarket_register_count_per_day", B.Registered, B.Limits.DailyRegisterLimit));
         }
 
         /// <summary>GetBuyMeratValue (@0x140f1de00): the price field's number (FUN_14083cf10, the separators out).</summary>
-        long BuyMeratValue() => buyMerat == null ? 0 : NumberText.ParseInt64W(NumberText.NumericText(Rt.ToString(Host.Get(buyMerat, "text"))));
+        long BuyMeratValue() => d.Native != null ? d.Native.MesoPrice : buyMerat == null ? 0 : NumberText.ParseInt64W(NumberText.NumericText(Rt.ToString(Host.Get(buyMerat, "text"))));
 
         /// <summary>GetTotalPrice (@0x140f1dec0): the price × (the unit's mesos / base).</summary>
-        long TotalPrice() => B?.TotalPrice(d.SelectedUnit(dropdown), BuyMeratValue()) ?? 0;
+        long TotalPrice() => B?.TotalPrice(Unit(), BuyMeratValue()) ?? 0;
+
+        /// <summary>The mesos laid out to be sold.</summary>
+        long Unit()
+        {
+            if (d.Native is not { } w) return d.SelectedUnit(dropdown);
+            var units = d.Units;
+            return (uint)w.MesoUnit < (uint)units.Count ? units[w.MesoUnit] : 0;
+        }
     }
 
     // ---- the search page (BlackMarketPageItemSearch) ----------------------------------------------------------------
 
-    sealed class SearchPage
+    sealed partial class SearchPage
     {
         readonly BlackMarketDialogController d;
         readonly Request request = new();
@@ -1243,6 +1342,7 @@ public sealed class BlackMarketDialogController : UiController, IBlackMarketDial
         /// <summary>OnInit: m_searchPage, its m_itemList and m_inputName; the page's initData (maxLevel, enableSocketSystem 0x2e).</summary>
         public void OnInit()
         {
+            if (d.Native != null) return;
             page = Host.Child("m_searchPage");
             itemList = page != null ? Host.Child("m_itemList", page) : null;
             inputName = page != null ? Host.Child("m_inputName", page) : null;
@@ -1253,8 +1353,10 @@ public sealed class BlackMarketDialogController : UiController, IBlackMarketDial
         public void Shutdown()
         {
             page = itemList = inputName = null;
-            request.Reset();
+            if (!d.AnswerAwaited) request.Reset();
+            KeepFor(d.KeepsSearch);
             cond = null; pending = 0; sendPending = false; optionId = -1; optionsBuilt = false; autoCompleteName = false; namesAwaited = false;
+            shownPage = 0; wantedPage = -1; ended = false; held = null;
             tabs.Clear();
         }
 
@@ -1264,6 +1366,7 @@ public sealed class BlackMarketDialogController : UiController, IBlackMarketDial
             if (optionsBuilt) return;
             optionsBuilt = true;
             BuildSearchOptionList();
+            ShowKept();
         }
 
         /// <summary>
@@ -1273,6 +1376,7 @@ public sealed class BlackMarketDialogController : UiController, IBlackMarketDial
         /// </summary>
         public void UpdateNameCandidates()
         {
+            if (d.Native != null) { OfferAwaitedNames(); return; }
             namesAwaited = false;
             if (!autoCompleteName) return;
             if (inputName == null || Rt.ToNumber(Host.Get(inputName, "focused")) <= 0) return;
@@ -1301,9 +1405,11 @@ public sealed class BlackMarketDialogController : UiController, IBlackMarketDial
             if (namesAwaited && !d.Searchable.Pending) UpdateNameCandidates();
             if (!sendPending || pending <= 0 || cond == null) return;
             if (!CanSearchNow) return;
-            Host.Invoke("updateNoticeSymbolFrom", (object)"loading", page);
+            if (d.Native == null) Host.Invoke("updateNoticeSymbolFrom", (object)"loading", page);
             d.Book.SendSearch(cond);
             tick = (uint)d.Milliseconds();
+            asked = d.Milliseconds();
+            askedOrder = ++d.order;
             sendPending = false;
         }
 
@@ -1337,8 +1443,7 @@ public sealed class BlackMarketDialogController : UiController, IBlackMarketDial
                     if (pending == 0 && CanSearchNow && cond != null)
                     {
                         cond.Page = Rt.ToInt32(Arg(a, 0));
-                        pending = cond.MajorCategory;
-                        sendPending = true;
+                        Ask();
                         r = true;
                     }
                     Host.Set(Arg(a, 1), "result", r);
@@ -1354,48 +1459,50 @@ public sealed class BlackMarketDialogController : UiController, IBlackMarketDial
                     {
                         cond.Page = 1;
                         cond.Sort = SortCode(Str(a, 0), Rt.ToBoolean(Arg(a, 1)));
-                        pending = cond.MajorCategory;
-                        sendPending = true;
+                        Ask();
                         r = true;
                     }
                     Host.Set(Arg(a, 2), "result", r);
                     return true;
                 }
                 case "onclickbuy":
-                    if (d.PreviewHudOn()) return true;
-                    if (d.Book.ActionBlocked(0x26)) { d.BlockNotice(0x26); return true; }
-                    OnClickBuy(ParseInt64(Str(a, 0)), Str(a, 1));
+                    ClickBuy(ParseInt64(Str(a, 0)), Str(a, 1));
                     return true;
             }
             return false;
         }
 
-        /// <summary>AppendTabs (@0x140f0e7b0, uiblackmarketpage.cpp:700): each tab as {label, id, priority} into the list and
-        /// by its id into m_tabs, with its children when it shows them.</summary>
-        void AppendTabs(List<object> list, IEnumerable<BlackMarketTable.Tab> from)
+        /// <summary>AppendTabs (@0x140f0e7b0, uiblackmarketpage.cpp:700): each tab into the list and by its id into m_tabs,
+        /// with its children when it shows them.</summary>
+        void AppendTabs(List<BlackMarketTable.Tab> list, IEnumerable<BlackMarketTable.Tab> from)
         {
             foreach (var t in from)
             {
-                list.Add(new Dictionary<string, object> { ["label"] = t.Name, ["id"] = t.Id, ["priority"] = t.Priority });
+                list.Add(t);
                 tabs[t.Id] = t;
                 if (t.ShowIncludeLowTab) AppendTabs(list, t.Children);
             }
         }
 
+        /// <summary>The tabs as the movie's rows {label, id, priority}.</summary>
+        static List<object> TabRows(List<BlackMarketTable.Tab> list) =>
+            list.ConvertAll(static t => (object)new Dictionary<string, object> { ["label"] = t.Name, ["id"] = t.Id, ["priority"] = t.Priority });
+
         /// <summary>BuildSearchOptionList: the categories, the jobs (all + the offered ones), level 99 and the ranks (all + 2..6).</summary>
         void BuildSearchOptionList()
         {
-            var cats = new List<object>();
+            var cats = new List<BlackMarketTable.Tab>();
             AppendTabs(cats, d.Table.Tabs);
-            var jobs = new List<object> { new Dictionary<string, object> { ["label"] = "$s_blackmarket_dropdown_joball", ["code"] = 200 } };
+            var jobs = new List<MarketChoice> { new("$s_blackmarket_dropdown_joball", MarketQuery.AllJobs) };
             foreach (int code in JobCodes)
-                if (d.JobOffered(code)) jobs.Add(new Dictionary<string, object> { ["label"] = d.JobName(code), ["code"] = code });
-            var ranks = new List<object> { new Dictionary<string, object> { ["label"] = "$s_blackmarket_dropdown_rankall", ["rank"] = 0 } };
-            for (int r = 2; r <= 6; r++)
-                ranks.Add(new Dictionary<string, object> { ["label"] = ClientFormat.Format(d.Common(0x91c), d.RankName(r)), ["rank"] = r });
+                if (d.JobOffered(code)) jobs.Add(new(d.JobName(code), code));
+            var ranks = new List<MarketChoice> { new("$s_blackmarket_dropdown_rankall", 0) };
+            for (int r = 2; r <= 6; r++) ranks.Add(new(ClientFormat.Format(d.Common(0x91c), d.RankName(r)), r));
+            if (d.Native != null) { d.Native.SetChoices(Choices(cats), jobs, ranks); return; }
+            List<object> Rows(List<MarketChoice> list, string id) => list.ConvertAll(c => (object)new Dictionary<string, object> { ["label"] = c.Label, [id] = c.Id });
             Host.Invoke("buildSearchOptionList", new Dictionary<string, object>
             {
-                ["categoryArray"] = cats, ["jobArray"] = jobs, ["maxLevel"] = 99, ["itemRankArray"] = ranks,
+                ["categoryArray"] = TabRows(cats), ["jobArray"] = Rows(jobs, "code"), ["maxLevel"] = 99, ["itemRankArray"] = Rows(ranks, "rank"),
             });
         }
 
@@ -1409,37 +1516,57 @@ public sealed class BlackMarketDialogController : UiController, IBlackMarketDial
         /// </summary>
         void FillSubTabArray(object ret, int id)
         {
-            var list = new List<object>();
-            if (FindTab(id) is { ShowIncludeLowTab: false } t) AppendTabs(list, t.Children);
-            Host.Set(ret, "array", list);
+            Host.Set(ret, "array", TabRows(SubTabs(id)));
         }
 
-        /// <summary>BuildOptionLists (@0x140f0e940, uiblackmarketpage.cpp:719): the tab's option stat lists when its option is new, then autoCompleteName, optionId, result.</summary>
-        void BuildOptionLists(object ret, int id)
+        List<BlackMarketTable.Tab> SubTabs(int id)
+        {
+            var list = new List<BlackMarketTable.Tab>();
+            if (FindTab(id) is { ShowIncludeLowTab: false } t) AppendTabs(list, t.Children);
+            return list;
+        }
+
+        /// <summary>BuildOptionLists (@0x140f0e940, uiblackmarketpage.cpp:719): the tab's option stat lists when its option is new,
+        /// then autoCompleteName and optionId; null without the tab.</summary>
+        public MarketOptions OptionsOf(int id)
         {
             var t = FindTab(id);
-            if (t == null) return;
+            if (t == null) return null;
             int opt = t.OptionId;
+            List<(int, uint, IReadOnlyList<MarketOption>)> lists = null;
             if (opt >= 0 && optionId != opt && d.Table.OptionStats((uint)opt) is { Length: > 0 } stats)
             {
                 for (int i = 0; i < stats.Length; i++)
                 {
                     if (d.Table.StatTable(stats[i]) is not { } st) continue;
-                    var list = new List<object> { new Dictionary<string, object> { ["label"] = "$s_blackmarket_dropdown_notselect", ["idx"] = -1 } };
-                    foreach (var s in st)
-                        list.Add(new Dictionary<string, object>
-                        {
-                            ["label"] = s.Percent ? s.Name + " (%)" : s.Name, ["idx"] = s.Id, ["group"] = s.Kind,
-                            ["percent"] = s.Percent ? 1 : 0, ["defaultValue"] = s.Default,
-                        });
+                    var list = new List<MarketOption> { new("$s_blackmarket_dropdown_notselect", -1, 0, false, 0) };
+                    foreach (var s in st) list.Add(new(s.Percent ? s.Name + " (%)" : s.Name, s.Id, s.Kind, s.Percent, s.Default));
                     optionId = opt;
-                    Host.Set(ret, "option" + i, list);
-                    Host.Set(ret, "option" + i + "_id", stats[i]);
+                    (lists ??= new()).Add((i, stats[i], list));
                 }
             }
             autoCompleteName = t.AutoCompleteName;
-            Host.Set(ret, "autoCompleteName", t.AutoCompleteName);
-            Host.Set(ret, "optionId", opt);
+            return new(opt, t.AutoCompleteName, lists);
+        }
+
+        /// <summary>The tab's options as the movie's object, with result.</summary>
+        void BuildOptionLists(object ret, int id)
+        {
+            if (OptionsOf(id) is not { } o) return;
+            if (o.Lists != null)
+                foreach (var (place, table, rows) in o.Lists)
+                {
+                    var list = new List<object>();
+                    foreach (var s in rows)
+                        list.Add(s.Index < 0 ? new Dictionary<string, object> { ["label"] = s.Label, ["idx"] = s.Index } : new Dictionary<string, object>
+                        {
+                            ["label"] = s.Label, ["idx"] = s.Index, ["group"] = s.Group, ["percent"] = s.Percent ? 1 : 0, ["defaultValue"] = s.Default,
+                        });
+                    Host.Set(ret, "option" + place, list);
+                    Host.Set(ret, "option" + place + "_id", table);
+                }
+            Host.Set(ret, "autoCompleteName", o.NamesOffered);
+            Host.Set(ret, "optionId", o.Id);
             Host.Set(ret, "result", true);
         }
 
@@ -1454,47 +1581,51 @@ public sealed class BlackMarketDialogController : UiController, IBlackMarketDial
         bool ReadSearchCondition(object data)
         {
             if (pending > 0) return false;
-            cond ??= new BlackMarketSearch();
-            int cat = GetInt(data, "categoryId");
-            if (FindTab(cat) == null) return false;
             var nameV = Host.Get(data, "itemName");
-            string name = Rt.IsNullish(nameV) ? "" : Rt.ToString(nameV);
-            int min = AToI(data, "minLevel"), max = AToI(data, "maxLevel");
-            if (max == 0) max = 99;
-            (min, max) = (Math.Min(min, max), Math.Max(min, max));
-            int job = GetInt(data, "jobCode"), rank = GetInt(data, "rank"), pageNo = GetInt(data, "pageNumber");
             var sortV = Host.Get(data, "sortDataName");
-            string sort = Rt.IsNullish(sortV) ? "" : Rt.ToString(sortV);
-            bool up = Rt.ToBoolean(Host.Get(data, "isSortUp"));
-            bool optionSearch = Rt.ToBoolean(Host.Get(data, "isOptionSearch"));
-            int enMin = GetInt(data, "enchantMinLevel"), enMax = GetInt(data, "enchantMaxLevel");
-            if (enMax == -1) enMax = 15;
-            int soMin = GetInt(data, "socketMinCount"), soMax = GetInt(data, "socketMaxCount");
-            if (soMax == -1) soMax = 3;
+            var q = new MarketQuery
+            {
+                Category = GetInt(data, "categoryId"), Name = Rt.IsNullish(nameV) ? "" : Rt.ToString(nameV),
+                MinLevel = AToI(data, "minLevel"), MaxLevel = AToI(data, "maxLevel"),
+                Job = GetInt(data, "jobCode"), Rank = GetInt(data, "rank"), Page = GetInt(data, "pageNumber"),
+                Sort = SortCode(Rt.IsNullish(sortV) ? "" : Rt.ToString(sortV), Rt.ToBoolean(Host.Get(data, "isSortUp"))),
+                Details = Rt.ToBoolean(Host.Get(data, "isOptionSearch")),
+                EnchantMin = GetInt(data, "enchantMinLevel"), EnchantMax = GetInt(data, "enchantMaxLevel"),
+                SocketMin = GetInt(data, "socketMinCount"), SocketMax = GetInt(data, "socketMaxCount"),
+            };
+            if (q.Details)
+                for (int i = 0; i < 3; i++)
+                    if (Host.Get(data, "option" + i) is { } o && !Rt.IsNullish(o))
+                        q.Wishes[i] = new(GetInt(o, "idx"), GetInt(o, "group"), GetInt(o, "percent") == 1, Rt.ToNumber(Host.Get(o, "minValue")));
+            return Search(q);
+        }
 
+        /// <summary>The condition of a search, and the search asked for: it goes out with the next <see cref="Tick"/> that may send.</summary>
+        public bool Search(MarketQuery q)
+        {
+            if (pending > 0) return false;
+            cond ??= new BlackMarketSearch();
+            if (FindTab(q.Category) == null) return false;
+            int max = q.MaxLevel == 0 ? 99 : q.MaxLevel;
             var c = cond;
-            c.MajorCategory = cat;
-            c.MinorCategory = MinorCategory(cat);
-            c.MinLevel = min; c.MaxLevel = max;
-            c.JobGroup = JobMask(job, job == 200);
-            c.Rank = rank;
-            c.Name = name;
-            c.Page = pageNo;
-            c.Sort = SortCode(sort, up);
-            c.OptionSearch = (byte)(optionSearch ? 1 : 0);
+            c.MajorCategory = q.Category;
+            c.MinorCategory = MinorCategory(q.Category);
+            c.MinLevel = Math.Min(q.MinLevel, max); c.MaxLevel = Math.Max(q.MinLevel, max);
+            c.JobGroup = JobMask(q.Job, q.Job == MarketQuery.AllJobs);
+            c.Rank = q.Rank;
+            c.Name = q.Name;
+            c.Page = q.Page;
+            c.Sort = q.Sort;
+            c.OptionSearch = (byte)(q.Details ? 1 : 0);
             c.Limit = 1;
-            c.EnchantMin = enMin; c.EnchantMax = enMax;
-            c.SocketMin = (byte)soMin; c.SocketMax = (byte)soMax;
-            if (optionSearch)
+            c.EnchantMin = q.EnchantMin; c.EnchantMax = q.EnchantMax == -1 ? 15 : q.EnchantMax;
+            c.SocketMin = (byte)q.SocketMin; c.SocketMax = (byte)(q.SocketMax == -1 ? 3 : q.SocketMax);
+            if (q.Details)
                 for (int i = 0; i < 3; i++)
                 {
-                    var o = Host.Get(data, "option" + i);
-                    if (o == null || Rt.IsNullish(o)) { c.StatMin[i] = c.StatMax[i] = 0; continue; }
-                    int idx = GetInt(o, "idx"), group = GetInt(o, "group");
-                    bool percent = GetInt(o, "percent") == 1;
-                    c.StatMin[i] = OptionKey(group, percent, idx);
-                    double mv = Rt.ToNumber(Host.Get(o, "minValue"));
-                    c.StatMax[i] = percent ? OptionPercentValue(mv) : (int)mv;
+                    if (q.Wishes[i] is not { } o) { c.StatMin[i] = c.StatMax[i] = 0; continue; }
+                    c.StatMin[i] = OptionKey(o.Group, o.Percent, o.Index);
+                    c.StatMax[i] = o.Percent ? OptionPercentValue(o.Least) : (int)o.Least;
                 }
             if (c.OptionSearch == 1)
             {
@@ -1506,9 +1637,15 @@ public sealed class BlackMarketDialogController : UiController, IBlackMarketDial
                     return false;
                 }
             }
-            pending = cat;
-            sendPending = true;
+            Ask();
             return true;
+        }
+
+        void Ask()
+        {
+            pending = cond.MajorCategory;
+            sendPending = true;
+            if (d.Native != null) { asked = d.Milliseconds(); ShowNotice(); }
         }
 
         /// <summary>FUN_140f15350: up to 7 rows from <paramref name="first"/> (end clamped to first + 6), walking from
@@ -1543,6 +1680,9 @@ public sealed class BlackMarketDialogController : UiController, IBlackMarketDial
         {
             if (Host?.Entity == null || cond == null || cond.MajorCategory != pending) return;
             pending = 0;
+            held = cond.Copy();
+            ended = d.Book.LastAnswer < Batch;
+            if (d.Native != null) { ShowAnswer(first); return; }
             int total = d.Book.SearchProducts.Count;
             bool added = first < total;
             var rows = added ? Rows(first, end, tail + 1) : new List<object>();
@@ -1554,6 +1694,7 @@ public sealed class BlackMarketDialogController : UiController, IBlackMarketDial
         public void UpdateItem(BlackMarketEntry e, int st)
         {
             if (Host?.Entity == null || e?.Item == null) return;
+            if (d.Native != null) { ShowRows(); return; }
             Host.Invoke("updateItem", new Dictionary<string, object>
             {
                 ["marketSN"] = ((ulong)e.Id).ToString(CultureInfo.InvariantCulture), ["saleState"] = StateName(st),
@@ -1566,7 +1707,8 @@ public sealed class BlackMarketDialogController : UiController, IBlackMarketDial
         /// (0x1b); type 4 drops the pending search (errorSearchFromDelay).</summary>
         public void SearchNotice(int type, int result, long value)
         {
-            if (result == 0x24 && Host.Child("m_inputName", page) is { } input) Host.Set(input, "text", "");
+            if (result == 0x24 && d.Native != null) d.Native.ClearName();
+            else if (result == 0x24 && Host.Child("m_inputName", page) is { } input) Host.Set(input, "text", "");
             if (type == 5)
             {
                 if (d.Book.FindSearchProduct(value) is not { } e) return;
@@ -1575,13 +1717,22 @@ public sealed class BlackMarketDialogController : UiController, IBlackMarketDial
             }
             else if (type == 4)
             {
+                if (d.Native != null) { Refused(); return; }
                 pending = 0;
                 sendPending = false;
                 Host.Invoke("errorSearchFromDelay");
             }
         }
 
-        public void OnReplyReceived(int action) { if (request.Done(action)) d.Lock(true); }
+        public void OnReplyReceived(int action) { if (request.Done(action)) d.Answered(); }
+        public void DropRequest() => request.Reset();
+
+        public void ClickBuy(long id, string state)
+        {
+            if (d.PreviewHudOn()) return;
+            if (d.Book.ActionBlocked(0x26)) { d.BlockNotice(0x26); return; }
+            OnClickBuy(id, state);
+        }
 
         /// <summary>OnClickBuy: the state re-read (a stale row updated), sold out 0x87, expired, an own product, the mesos of
         /// one unit (0x34); else the count box.</summary>
@@ -1590,7 +1741,8 @@ public sealed class BlackMarketDialogController : UiController, IBlackMarketDial
             if (d.Book.FindSearchProduct(id) is not { Item: not null } e) return;
             int st = e.GetState(false, d.ServerTime());
             if (!string.Equals(state, StateName(st), StringComparison.OrdinalIgnoreCase)) UpdateItem(e, st);
-            if (st == 4) { d.Notice(d.Common(0x87)); return; }
+            // the drawn window shows a listing with nothing left as sold out, so a press says the same
+            if (st == 4 || d.Native != null && e.Remain <= 0) { d.Notice(d.Common(0x87)); return; }
             if (st == 3) { d.Notice(d.CommonKey("s_blackmarket_error_buy_expired")); return; }
             if (e.Product.SellerAccountId == d.OwnAccountId())
             {
@@ -1609,10 +1761,10 @@ public sealed class BlackMarketDialogController : UiController, IBlackMarketDial
             uint roll = unit > 0 ? (uint)Math.Min(d.Book.Mesos() / unit, e.Remain) : 1;
             var box = new MessageBoxData(0x12) { Msg = d.Common(0x295), Title = d.Common(0x45f), EnterAllowed = false };
             box.SetButtonLabelIds(0x47d, 0x476, 0);
-            box.SetItemEntry(e.Item, d.ColoredName(e.Item), 0, 1, (int)roll, (int)e.Product.PriceFor(1), 1, d.Model.Tables.Items.TextColor);
+            box.SetItemEntry(e.Item, d.ColoredName(e.Item), 0, 1, (int)roll, e.Product.PriceFor(1), 1, d.Model.Tables.Items.TextColor);
             box.Callback = CountAnswer;
             box.Append(e.Id);
-            d.ShowBox(box);
+            d.Ask(box);
         }
 
         /// <summary>FUN_140f113e0: yes → the count from the click tag ("id,count") → the confirm.</summary>
@@ -1624,7 +1776,10 @@ public sealed class BlackMarketDialogController : UiController, IBlackMarketDial
             if (parts.Length < 2) return true;
             long id = box.ArgLong(0, 0);
             int n = MessageBoxData.WToI(parts[1]);
-            if (d.Book.FindSearchProduct(id) is { Item: not null } e) Confirm(e, n);
+            if (d.Book.FindSearchProduct(id) is not { Item: not null } e) return true;
+            // others may have bought of it while the count was asked for
+            if (n < 1 || n > e.Remain) d.ShowText(d.CommonKey("s_blackmarket_error_purchase_count"));
+            else Confirm(e, n);
             return true;
         }
 
@@ -1648,21 +1803,26 @@ public sealed class BlackMarketDialogController : UiController, IBlackMarketDial
             box.Callback = BuyAnswer;
             box.Append(e.Id);
             box.Append(n);
-            d.ShowBox(box);
+            box.Append(price);
+            d.Ask(box);
         }
 
         /// <summary>OnBuyCountMsgBox (@0x140f115b0): yes → BuyProduct.</summary>
         bool BuyAnswer(int result, MessageBoxData box)
         {
-            if (result == 0) BuyProduct(box.ArgLong(0, 0), box.ArgInt(1, 0));
+            if (result == 0 && !d.Down) BuyProduct(box.ArgLong(0, 0), box.ArgInt(1, 0), box.ArgLong(2, 0));
             return true;
         }
 
         /// <summary>BuyProduct (@0x140f107a0): the product and its item, the mesos of the count (0x34); then the root
         /// locked (FUN_1412761e0(root, 0)), the request kept as action 5 and SendBlackMarketMode5.</summary>
-        void BuyProduct(long id, int n)
+        void BuyProduct(long id, int n, long agreed)
         {
             if (d.Book.FindSearchProduct(id) is not { Item: not null } e) return;
+            // the listing changed while the question stood: the player agreed to another price, or to pieces that are gone
+            if (n > e.Remain) { d.ShowText(d.CommonKey("s_blackmarket_error_purchase_count")); return; }
+            if (e.Product.PriceFor(n) != agreed) { Confirm(e, n); return; }
+            if (d.Locked) return;
             if (d.Book.Mesos() < e.Product.PriceFor(n)) { d.Notice(d.Common(0x34)); return; }
             d.Lock(false);
             request.SetProduct(5, 0, 0);
@@ -1672,7 +1832,7 @@ public sealed class BlackMarketDialogController : UiController, IBlackMarketDial
 
     // ---- the register page (BlackMarketPageItemRegister) ------------------------------------------------------------
 
-    sealed class RegisterPage
+    sealed partial class RegisterPage
     {
         readonly BlackMarketDialogController d;
         readonly Request request = new();
@@ -1698,7 +1858,7 @@ public sealed class BlackMarketDialogController : UiController, IBlackMarketDial
 
         /// <summary>FUN_140f14900 (uiblackmarketpage.cpp:1643-1654): the fee text 0x92a (sale days, the cost rate through
         /// FormatPercent, the deposit percent, the deposit max: with feature 0xc5 its GetNumberText words, else grouped).</summary>
-        string FeeText()
+        public string FeeText()
         {
             long max = BlackMarketBook.RegisterDepositMax;
             return ClientFormat.Format(d.Common(0x92a), d.SellEndDay(), FormatPercent(d.Book.CostRatePermyriad()),
@@ -1711,6 +1871,7 @@ public sealed class BlackMarketDialogController : UiController, IBlackMarketDial
         /// m_textMaxPrice take its y; then the page's changeTotalPrice runs <see cref="UpdateTotalPriceNumber"/>.</summary>
         public void OnInit()
         {
+            if (d.Native != null) { d.Native.SetText(MarketText.PriceWords, d.MesoNumber(0)); d.Native.SetText(MarketText.Fee, FeeText()); return; }
             page = Host.Child("m_registerPage");
             Host.Invoke(page, "initData", Host.Obj(
                 ("minPrice", d.Book.SellMinPrice()), ("maxPrice", d.Book.SellMaxPrice()),
@@ -1758,8 +1919,10 @@ public sealed class BlackMarketDialogController : UiController, IBlackMarketDial
             totalHandler = null;
             page = counter = totalPrice = totalPriceNumber = null;
             filled = shown = built = false;
+            LaidOut = null;
+            shownOwn.Clear();
             ResetItem();
-            request.Reset();
+            if (!d.AnswerAwaited) request.Reset();
         }
 
         /// <summary>vfunc_3: the own list once.</summary>
@@ -1775,9 +1938,9 @@ public sealed class BlackMarketDialogController : UiController, IBlackMarketDial
         /// <summary>vfunc_5: the counter text (s_blackmarket_register_counter of the own count and the limit).</summary>
         public void Tick()
         {
-            if (!filled || counter == null) return;
-            Host.Set(counter, "htmlText", ClientFormat.Format(d.CommonKey("s_blackmarket_register_counter"),
-                d.Book.OwnProducts.Count, BlackMarketBook.OwnProductLimit));
+            if (!filled || counter == null && d.Native == null) return;
+            string count = ClientFormat.Format(d.CommonKey("s_blackmarket_register_counter"), d.Book.OwnProducts.Count, BlackMarketBook.OwnProductLimit);
+            if (d.Native != null) d.Native.SetText(MarketText.OwnCount, count); else Host.Set(counter, "htmlText", count);
             filled = false;
         }
 
@@ -1789,7 +1952,7 @@ public sealed class BlackMarketDialogController : UiController, IBlackMarketDial
                 {
                     long uid = d.SlotItemUid(Str(a, 0));
                     var ret = Arg(a, 1);
-                    if (uid == 0 || d.Book.FindItem(uid) is not { } item || !d.CanRegister(item)) return true;
+                    if (Registrable(uid) is not { } item) return true;
                     if (RegisterObj(ret, item)) { Host.Set(ret, "success", true); SelectItem(item); }
                     return true;
                 }
@@ -1805,6 +1968,9 @@ public sealed class BlackMarketDialogController : UiController, IBlackMarketDial
             }
             return false;
         }
+
+        /// <summary>The bag's item of a uid when it can be sold here, or null.</summary>
+        Item Registrable(long uid) => uid != 0 && d.Book.FindItem(uid) is { } item && d.CanRegister(item) ? item : null;
 
         List<object> OwnRows(IReadOnlyList<BlackMarketEntry> own)
         {
@@ -1822,6 +1988,17 @@ public sealed class BlackMarketDialogController : UiController, IBlackMarketDial
         public void BuildOwnerItemList(IReadOnlyList<BlackMarketEntry> own)
         {
             if (Host?.Entity == null) return;
+            // The engine-drawn window counts again here: a sale brings a new list only (mode 7, then mode 1), and the
+            // original, which sets the flag for one row added or removed, keeps the old count over it.
+            if (d.Native != null)
+            {
+                // the newest on top, where a new listing comes in too
+                shownOwn.Clear();
+                shownOwn.AddRange(own.OrderByDescending(static e => e.Product.ListedTime).ThenByDescending(static e => e.Id));
+                ShowOwn();
+                filled = true;
+                return;
+            }
             Host.Invoke("buildOwnerItemList", OwnRows(own));
         }
 
@@ -1832,7 +2009,8 @@ public sealed class BlackMarketDialogController : UiController, IBlackMarketDial
         {
             if (Host?.Entity == null || e == null || !shown) return;
             var obj = new Dictionary<string, object>();
-            if (d.Row(obj, e, true)) e.Row = Rt.ToInt32(Host.Invoke("registItemComplete", obj));
+            if (d.Native != null) { shownOwn.Insert(0, e); ShowOwn(); ClearSale(); }
+            else if (d.Row(obj, e, true)) e.Row = Rt.ToInt32(Host.Invoke("registItemComplete", obj));
             if (e.Item != null) d.ItemMessage(e.Item, ClientFormat.Format(d.Common(0x943), d.SellEndDay()));
             d.Sound("BlackMarket_Ready");
             filled = true;
@@ -1842,7 +2020,8 @@ public sealed class BlackMarketDialogController : UiController, IBlackMarketDial
         public void OwnRemoved(BlackMarketEntry e, int reason)
         {
             if (Host?.Entity == null || e == null || !shown) return;
-            Host.Invoke("removeItemComplete", (object)((ulong)e.Id).ToString(CultureInfo.InvariantCulture));
+            if (d.Native != null) { shownOwn.RemoveAll(o => o.Id == e.Id); ShowOwn(); }
+            else Host.Invoke("removeItemComplete", (object)((ulong)e.Id).ToString(CultureInfo.InvariantCulture));
             filled = true;
             string msg = reason == 0 ? d.Common(0x944) : d.CommonKey("s_msg_blackmarket_complete_remove_already");
             if (e.Item != null) d.ItemMessage(e.Item, msg);
@@ -1853,10 +2032,12 @@ public sealed class BlackMarketDialogController : UiController, IBlackMarketDial
         {
             if (Host?.Entity == null || !IsSame(itemId, rarity)) return;
             regPrice = price;
-            Host.Invoke("setRefPrice", (object)(price == 0 ? "$s_blackmarket_price_in_shop_unknown" : Grp(price)));
+            string text = price == 0 ? "$s_blackmarket_price_in_shop_unknown" : Grp(price);
+            if (d.Native != null) d.Native.SetReferencePrice(text); else Host.Invoke("setRefPrice", (object)text);
         }
 
-        public void OnReplyReceived(int action) { if (request.Done(action)) d.Lock(true); }
+        public void OnReplyReceived(int action) { if (request.Done(action)) d.Answered(); }
+        public void DropRequest() => request.Reset();
 
         /// <summary>FUN_140f13420 (@0x140f13420): setRegisterItem(the slot, FUN_140f14650's data), then SelectItem. The movie's
         /// setRegisterItem only forwards slot.data to selectRegisterItem (IDragSlot is a typed parameter), and the bag slot's data
@@ -1890,10 +2071,9 @@ public sealed class BlackMarketDialogController : UiController, IBlackMarketDial
         /// <summary>OnClickCancelSell (uiblackmarketpage.cpp:1318-1342): the stop-sale confirm (0x11) of the own product, its
         /// text by state (5 hidden, 3 expired, else on sale) each formatted with the remaining price grouped; the request
         /// kept as action 3.</summary>
-        void OnClickCancelSell(long id)
+        public void OnClickCancelSell(long id)
         {
             if (d.Book.FindOwnProduct(id) is not { Item: not null } e) return;
-            request.SetProduct(3, id, e.Remain);
             long price = e.Product.PriceFor(e.Remain);
             string msg = e.GetState(true, d.ServerTime()) switch
             {
@@ -1904,20 +2084,22 @@ public sealed class BlackMarketDialogController : UiController, IBlackMarketDial
             var box = new MessageBoxData(0x11) { Msg = msg };
             box.SetItemEntry(e.Item, d.ColoredName(e.Item), 1, 0, -1, -1, 1, d.Model.Tables.Items.TextColor);
             box.SetButtonLabelIds(0x477, 0x478, 0);
-            box.Callback = CancelAnswer;
-            d.ShowBox(box);
+            box.Callback = (result, _) => { if (result == 0) TakeBack(id); return true; };
+            d.Ask(box);
         }
 
-        /// <summary>FUN_140f13950: yes → the root locked and SendBlackMarketMode3 of the kept id; no → the request reset.</summary>
-        bool CancelAnswer(int result, MessageBoxData box)
+        /// <summary>FUN_140f13950's yes: the request kept as action 3, the root locked and SendBlackMarketMode3. The original keeps the
+        /// request from the question on; here the question has its own listing, which another view of the window leaves alone.</summary>
+        void TakeBack(long id)
         {
-            if (result == 0) { d.Lock(false); d.Book.SendCancel(request.Key); }
-            else request.Reset();
-            return true;
+            if (d.Down || d.Locked) return;
+            request.SetProduct(3, id, 0);
+            d.Lock(false);
+            d.Book.SendCancel(id);
         }
 
         /// <summary>OnClickRegister (@0x140f13e70): the book's checks in order with their boxes; the terms box last.</summary>
-        void OnClickRegister(long uid, long price, int count)
+        public void OnClickRegister(long uid, long price, int count)
         {
             switch (d.Book.CheckRegister(uid, price, count, out long deposit))
             {
@@ -1935,8 +2117,7 @@ public sealed class BlackMarketDialogController : UiController, IBlackMarketDial
                     d.ShowText(ClientFormat.Format(d.Common(0x933), BlackMarketBook.OwnProductLimit));
                     return;
                 case BlackMarketBook.RegisterCheck.Terms:
-                    request.SetKeyword(2, $"{uid},{price},{count}");
-                    d.ShowTerms(6, ClientFormat.Format(d.Common(0x9d8), Grp(deposit)), TermsText(), TermsAnswer);
+                    d.question = d.ShowTerms(6, ClientFormat.Format(d.Common(0x9d8), Grp(deposit)), TermsText(), (result, _) => TermsAnswer(result, uid, price, count));
                     return;
             }
         }
@@ -1957,9 +2138,9 @@ public sealed class BlackMarketDialogController : UiController, IBlackMarketDial
 
         /// <summary>FUN_140f13a10: yes → terms bit 6 agreed; with a fee discount the notice 0x949 first, whose close sends;
         /// else SendRegisterRequest at once.</summary>
-        bool TermsAnswer(int result, MessageBoxData box)
+        bool TermsAnswer(int result, long uid, long price, int count)
         {
-            if (result != 0) return true;
+            if (result != 0 || d.Down) return true;
             d.AgreeTerms(6);
             if (d.Book.FeeDiscountRate() >= 0)
             {
@@ -1967,21 +2148,25 @@ public sealed class BlackMarketDialogController : UiController, IBlackMarketDial
                 {
                     Msg = ClientFormat.Format(d.Common(0x949), d.FeeDate(d.Book.FeeDiscountBegin()), d.FeeDate(d.Book.FeeDiscountEnd()),
                         d.FormatPercentLocalized(d.Book.FeeDiscountRate())),
-                    Callback = (_, _) => { SendRegisterRequest(); return true; },
+                    Callback = (_, _) => { SendRegisterRequest(uid, price, count); return true; },
                 };
-                d.ShowBox(n);
+                d.Ask(n);
                 return true;
             }
-            SendRegisterRequest();
+            SendRegisterRequest(uid, price, count);
             return true;
         }
 
-        /// <summary>SendRegisterRequest (@0x140f13d80): the kept "uid,price,count" → SendBlackMarketMode2 (no lock here).</summary>
-        void SendRegisterRequest()
+        /// <summary>SendRegisterRequest (@0x140f13d80): SendBlackMarketMode2 of what the terms were asked for (no lock in the original).</summary>
+        void SendRegisterRequest(long uid, long price, int count)
         {
-            var parts = request.Keyword.Split(',');
-            if (parts.Length < 3) return;
-            d.Book.SendRegister(ParseInt64(parts[0]), ParseInt64(parts[1]), MessageBoxData.WToI(parts[2]));
+            if (d.Down || d.Locked) return;
+            if (d.Native != null)
+            {
+                request.SetProduct(2, uid, count);
+                d.Lock(false);      // the drawn window waits for the answer: a second press lists nothing twice
+            }
+            d.Book.SendRegister(uid, price, count);
         }
     }
 }

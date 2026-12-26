@@ -103,31 +103,32 @@ public class HoMaterialTests
 
         // jumpup's _HO meshes: an alpha controller key above 1 swaps the block, and it then draws no technique
         var j = NifFile.Load(spec, packs.Read(Archive, "additional/etc/eff_additional_jumpup_01_keep.nif"));
-        var keyed = EffectScene.Load(j).Meshes.FirstOrDefault(m => m.Ho != null && Keys(j, m.Mesh.Block) is { Length: > 0 });
+        var keyed = EffectScene.Load(j).Meshes.FirstOrDefault(m => m.Ho != null && KeyData(j, m.Mesh.Block)?.Structs("Keys") is { Length: > 0 });
         Assert.That(keyed, Is.Not.Null, "an _HO mesh with alpha keys");
-        var keys = Keys(j, keyed.Mesh.Block);
+        var data = KeyData(j, keyed.Mesh.Block);
+        var (asRead, keys) = (data["Keys"], data.Structs("Keys"));   // the file's keys are made anew at each reading: the changed ones take their place
         Assert.That(keys.All(k => k.Float("Value") <= 1f));
-        var old = keys[^1].Float("Value");
         keys[^1]["Value"] = 1.5f;
+        data["Keys"] = keys;
         var boosted = EffectScene.Load(j).Meshes.Single(m => m.Mesh.Block == keyed.Mesh.Block);
         Assert.That(boosted.AlphaBoost && boosted.Ho == null && boosted.DetailOpacity);
-        keys[^1]["Value"] = old;
+        data["Keys"] = asRead;
         Assert.That(EffectScene.Load(j).Meshes.Single(m => m.Mesh.Block == keyed.Mesh.Block).Ho, Is.Not.Null);
     }
 
     static NifStruct MaterialProperty(NifFile n, int block) =>
         n.Blocks[block].Ints("Properties").Where(p => p >= 0).Select(p => n.Blocks[(int)p]).First(p => p.Type == "NiMaterialProperty");
 
-    /// <summary>The keys of the block's NiMaterialProperty's first controller when it is an NiAlphaController over float
-    /// data, else null.</summary>
-    static NifStruct[] Keys(NifFile n, int block)
+    /// <summary>What holds the keys of the block's NiMaterialProperty's first controller when it is an NiAlphaController over
+    /// float data, else null.</summary>
+    static NifStruct KeyData(NifFile n, int block)
     {
         var B = n.Blocks;
         var prop = B[block].Ints("Properties").Where(p => p >= 0).Select(p => B[(int)p]).FirstOrDefault(p => p.Type == "NiMaterialProperty");
         if (prop == null || prop.IntOr("Controller", -1) is var c && (c < 0 || B[(int)c].Type != "NiAlphaController")) return null;
         long ip = B[(int)c].IntOr("Interpolator", -1);
         if (ip < 0 || B[(int)ip].Type != "NiFloatInterpolator" || B[(int)ip].IntOr("Data", -1) is var d && d < 0) return null;
-        return B[(int)d].Struct("Data").Structs("Keys");
+        return B[(int)d].Struct("Data");
     }
 
     /// <summary>Every effect nif: a block draws the _HO technique it names unless it is boosted, a boosted block takes the
@@ -223,6 +224,6 @@ public class HoMaterialTests
     {
         var prop = n.Blocks[block].Ints("Properties").Where(p => p >= 0).Select(p => n.Blocks[(int)p]).FirstOrDefault(p => p.Type == "NiMaterialProperty");
         if (prop == null) return false;
-        return prop.Float("Alpha") > 1f || Keys(n, block)?.Any(k => k.Float("Value") > 1f) == true;
+        return prop.Float("Alpha") > 1f || KeyData(n, block)?.Structs("Keys")?.Any(k => k.Float("Value") > 1f) == true;
     }
 }

@@ -67,7 +67,7 @@ public class PlayerWordsTests
         Assert.That(unknown, Is.Empty, "tables with a player word and no known reader");
     }
 
-    [Test, GameData]
+    [Test, GameData("kms", "gms2")]
     public void EveryTitleShowsItsOwnersForm()
     {
         using var packs = new PackSet(DataSets.Dir());

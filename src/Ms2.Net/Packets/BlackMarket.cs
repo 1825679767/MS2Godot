@@ -14,8 +14,8 @@ namespace Ms2.Net.Packets;
 /// i64 m_qw28 (STILL-OPEN), i64 the end of the sale (m_nExpire), i32 count, i32 bought, i64 the unit price, u8 m_nStateB
 /// (GetState(true) gives 5 while it is set; STILL-OPEN what sets it), i64 the item uid, i32 the item id, u8 the rarity, i64
 /// the seller's account id (m_qw68: the search page refuses to buy when it equals the own account id, :983), then the item
-/// body. The client reads the body only when FUN_140523c40 knows the item id (<see cref="ItemReader.Known"/>); for an
-/// unknown id <see cref="Item"/> stays null and nothing more is read, as there.
+/// body. The client reads the body only when FUN_140523c40 knows the item id; ours reads it for every id
+/// (<see cref="ItemReader.Known"/>).
 /// </summary>
 public sealed class BlackMarketProduct {
     public long Id, ListedTime, Value28, ExpireTime;
@@ -41,10 +41,8 @@ public sealed class BlackMarketProduct {
             Count = r.ReadInt(), Bought = r.ReadInt(), UnitPrice = r.ReadLong(), StateB = r.ReadByte(),
             ItemUid = r.ReadLong(), ItemId = r.ReadInt(), Rarity = r.ReadByte(), SellerAccountId = r.ReadLong(),
         };
-        if (ItemReader.Known == null || ItemReader.Known(p.ItemId)) {
-            p.Item = ItemReader.ReadItem(r, p.ItemId, p.Rarity, profile);
-            p.Item.Uid = p.ItemUid;                 // SetItemUid
-        }
+        p.Item = ItemReader.ReadItem(r, p.ItemId, p.Rarity, profile);
+        p.Item.Uid = p.ItemUid;                 // SetItemUid
         return p;
     }
 
@@ -74,6 +72,17 @@ public sealed class BlackMarketSearch {
     public int Value50, Value4c;
     public byte OptionSearch, Limit = 1;
     public readonly int[] StatMin = new int[3], StatMax = new int[3];
+
+    public BlackMarketSearch Copy() {
+        var c = new BlackMarketSearch {
+            MajorCategory = MajorCategory, MinorCategory = MinorCategory, MinLevel = MinLevel, MaxLevel = MaxLevel, JobGroup = JobGroup, Rank = Rank,
+            EnchantMin = EnchantMin, EnchantMax = EnchantMax, SocketMin = SocketMin, SocketMax = SocketMax, Name = Name, Page = Page, Sort = Sort,
+            Value58 = Value58, Value50 = Value50, Value4c = Value4c, OptionSearch = OptionSearch, Limit = Limit,
+        };
+        StatMin.CopyTo(c.StatMin, 0);
+        StatMax.CopyTo(c.StatMax, 0);
+        return c;
+    }
 
     public void Write(ByteWriter w) {
         w.WriteInt(MajorCategory); w.WriteInt(MinorCategory); w.WriteInt(MinLevel); w.WriteInt(MaxLevel);

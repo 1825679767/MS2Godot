@@ -30,12 +30,10 @@ public partial class HudScene
     /// <summary>Stage units: the help stands under the boss bar's place, or in it.</summary>
     const float TouchHelpTop = 145f;
 
-    static readonly string[] TouchHelpLines =
-    {
-        "Flick along the skills to turn the page.",
-        "Hold the potion button for the second item.",
-        "Tap the menu icon for everything else.",
-    };
+    /// <summary>The lines of the help, in the language of the HUD; one array, so that they are measured once.</summary>
+    string[] TouchHelpLines => touchHelpLines ??=
+        [assets.Str("$s_ms2godot_touch_help_page"), assets.Str("$s_ms2godot_touch_help_potion"), assets.Str("$s_ms2godot_touch_help_menu")];
+    string[] touchHelpLines;
 
     TouchOpen touchOpen;
     readonly CompactSpot[] touchSpots = new CompactSpot[TouchFingers];
@@ -120,6 +118,10 @@ public partial class HudScene
         FoldTouchMovie(upperHud, menu);
         FoldTouchMovie(notice, menu || TouchAway(TouchHudPart.Notice));
         if (eventWidgets != null) foreach (var m in eventWidgets) FoldTouchMovie(m, menu);
+        // at home: the owner's words, the house's tools and its points stand where a PC has room; here that is over the quests and the chat
+        FoldTouchMovie(homeInfoMovie, menu);
+        FoldTouchMovie(homeMenuMovie, menu);
+        FoldTouchMovie(housingPointMovie, menu);
         // the large map has their room
         bool popupAway = map || phoneChatOpen || windowOver || compact && touchOpen == TouchOpen.Menu;    // it stands over the open chat's tabs
         FoldTouchMovie(sidePopupMovie, popupAway);
@@ -188,6 +190,16 @@ public partial class HudScene
         if (folded) touchFolded.Add(m);
     }
 
+    /// <summary>The windows the controls put away: they stay open, so that their coming back with the menu is no new window, which would
+    /// close the menu again. 0 B.</summary>
+    int FoldedWindows()
+    {
+        int n = 0;
+        foreach (var m in touchFolded)
+            if (MovieDialog.IsShownOrFolded(m) && m.Folded && TouchRoute.IsWindow(m.TouchLayer)) n++;
+        return n;
+    }
+
     /// <summary>The small map, with its bar while the menu is open, or the large one. It stands in its stage's corner; the table of
     /// places moves it from there.</summary>
     void SyncTouchMap()
@@ -244,8 +256,9 @@ public partial class HudScene
         bool danger = touchFade.Hit(hudModel.Player.HpCur) | damageEffect is { Low: true };
         touchView.Strength = touchFade.Tick(delta, compact && Settings.TouchFade, fight || danger || touchReader.OnSkills || touchAssigning);
         if (touchCorner == null) return;
-        // an open window is drawn over the help and gets its taps; the open chat has the place to itself
-        touchHelpBox = compact && !fight && !phoneChatOpen && touchOpen == TouchOpen.None && touchPlaced && !Settings.TouchHelpRead
+        // an open window is drawn over the help and gets its taps; the open chat has the place to itself, and a notice, the
+        // field's name or the guide's line crosses it: the help comes when that is over
+        touchHelpBox = compact && !phoneNotices.Showing && GuideEvent is not { LineUp: true } && !fight && !phoneChatOpen && touchOpen == TouchOpen.None && touchPlaced && !Settings.TouchHelpRead
             ? TouchHelpPlace(touchCorner.HelpSize(touchLayout.PxPerMm, TouchHelpLines)) : default;
         if (touchHelpBox.Size.X <= 0f) touchCorner.HideHelp();
         else touchCorner.ShowHelp(touchHelpBox.Position);

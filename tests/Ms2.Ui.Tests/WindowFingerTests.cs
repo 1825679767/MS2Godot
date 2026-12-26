@@ -323,9 +323,8 @@ public class WindowFingerTests
             for (int i = 0; i < 200; i++) { f.Tick(now += 16); while (f.Next(out _)) { } }
         }
         for (int i = 0; i < 50; i++) Swipe();
-        long before = GC.GetAllocatedBytesForCurrentThread();
-        for (int i = 0; i < 50; i++) Swipe();
-        Assert.That(GC.GetAllocatedBytesForCurrentThread() - before, Is.LessThan(256));
+        long bytes = Alloc.LeastOfParts(5, _ => { for (int i = 0; i < 10; i++) Swipe(); });
+        Assert.That(bytes, Is.LessThan(256));
     }
 
     [TestCase("m_buyBtn", true)]

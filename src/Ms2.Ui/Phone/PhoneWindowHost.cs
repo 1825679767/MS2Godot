@@ -74,6 +74,17 @@ public abstract class PhoneWindowHost : NativeWindowHost
     /// <summary>The empty edge of a text field around its text.</summary>
     protected const double FieldMargin = 2;
 
+    /// <summary>A line to write in that is seen while it has the focus; the window draws its text otherwise.</summary>
+    protected PhoneTextLine WrittenLine(AsMovieClip e, string name, int size, int maxChars)
+    {
+        var line = new PhoneTextLine(Player, TextInput(e, name, size, maxChars));
+        line.Field.visible = false;
+        Listen(line.Field, "change", _ => line.Typed());
+        Listen(line.Field, "focusIn", _ => line.Focusing(true));
+        Listen(line.Field, "focusOut", _ => line.Focusing(false));
+        return line;
+    }
+
     /// <summary>Where a field stands so that its first letter's room begins at <paramref name="x"/> and its first line is as high as the page
     /// draws a text in the middle of a line <paramref name="high"/> pixels high.</summary>
     protected (double X, double Y) TextAt(AsTextField f, double x, double y, double high, int size)

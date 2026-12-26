@@ -82,7 +82,7 @@ public partial class HudTests
     }
 
     [Test]
-    [GameData]
+    [GameData("kms", "gms2")]
     public void TablesReadNextExpAndJobNames()
     {
         var m = Model();
@@ -140,7 +140,7 @@ public partial class HudTests
     }
 
     [Test]
-    [GameData]
+    [GameData("kms", "gms2")]
     public void ExpBarShowsPercentAndAnswersGetExp()
     {
         var m = Model();
@@ -182,7 +182,8 @@ public partial class HudTests
         double y = Rt.ToNumber(h.Get(h.Entity, "y"));
         Assert.That(y, Is.EqualTo(1080 - 19 - 21).Within(1));
         var ud = c.GetUserData("getExp", Array.Empty<object>());
-        Assert.That((string)ud["text"], Does.Contain($"{m.Player.AdventureExp:N0} / {m.Tables.AdventureLevelLvUpExp:N0}"));
+        // the Chinese text has no blanks round the stroke
+        Assert.That(((string)ud["text"]).Replace(" ", ""), Does.Contain($"{m.Player.AdventureExp:N0}/{m.Tables.AdventureLevelLvUpExp:N0}"));
     }
 
     [Test]
@@ -254,6 +255,17 @@ public partial class HudTests
         Assert.That(kt.FindKeyByActionAndPriority(500001, 0), Is.EqualTo(0));
         kt.RestoreKeysFromBackup();
         Assert.That(kt.FindKeyByActionAndPriority(500001, 0), Is.EqualTo(30));
+
+        // the pad's default keys go to the server at once: dropped again, the server gets the old table too
+        sentAll.Clear();
+        kt.BackupKeys();
+        kt.LoadDefaultPadKeys(1);
+        Assert.That(sentAll, Has.Count.EqualTo(1));
+        kt.RestoreKeysFromBackup();
+        Assert.That(sentAll, Has.Count.EqualTo(2));
+        Assert.That(sentAll[1], Is.EqualTo(kt.SnapshotBindings()));
+        kt.RestoreKeysFromBackup();
+        Assert.That(sentAll, Has.Count.EqualTo(2), "nothing was sent since");
     }
 
     /// <summary>The client's player-info object holds curHP/maxHP as 64-bit values (ASObj AddInt64, uimainplayerinfo.cpp:809-810): a long member
@@ -2074,7 +2086,7 @@ public partial class HudTests
     }
 
     [Test]
-    [GameData]
+    [GameData("kms", "gms2")]
     public void MainPlayerInfoInitAndStatusEvents()
     {
         var m = Model();
@@ -3234,7 +3246,7 @@ public partial class HudTests
     }
 
     [Test]
-    [GameData]
+    [GameData("kms", "gms2")]
     public void MinimapFieldNameTooltip()
     {
         var m = Model();
@@ -4145,7 +4157,7 @@ public partial class HudTests
     }
 
     [Test]
-    [GameData]
+    [GameData("kms", "gms2")]
     public void ChatSpaceKeyActsOnTheSlashCommandTypedSoFar()
     {
         // vfunc_13 (:834) key 0x39 with a text field focused: FUN_141a14600 (:1922) on GetInputChatType (:1969). A target type
@@ -4279,7 +4291,7 @@ public partial class HudTests
     }
 
     [Test]
-    [GameData]
+    [GameData("kms", "gms2")]
     public void MessengerWhisperCommand()
     {
         var (c, h, m, sent, notices) = ChatWindow();
@@ -4374,7 +4386,7 @@ public partial class HudTests
     }
 
     [Test]
-    [GameData]
+    [GameData("kms", "gms2")]
     public void ChatCommandTable()
     {
         var m = Model();
@@ -4512,7 +4524,7 @@ public partial class HudTests
     }
 
     [Test]
-    [GameData]
+    [GameData("kms", "gms2")]
     public void MessengerShowsTheSystemAndItemLinesOfItsTab()
     {
         var m = Model();
@@ -5229,7 +5241,7 @@ public partial class HudTests
     /// the frame hides it while the action is busy (gathering in StateInteraction 0x19), without a target it sits at the
     /// stage centre plus OffsetActionTooltipX/Y, with one at the projected point kept inside the stage less its size.
     /// </summary>
-    [Test]
+    [Test, NonParallelizable]   // sets the process-wide "a finger plays"
     [GameData]
     public void ActionTooltipShowsTheCaptionHidesWhileBusyAndPlacesItself()
     {
@@ -5280,6 +5292,28 @@ public partial class HudTests
         c.Refresh();
         Assert.That(c.Place, Is.EqualTo((300f, 200f)));
 
+        // ours: under a finger the caption stands alone, and the first key pressed brings the key's name back
+        (AsDisplayObject Key, AsDisplayObject KeyName, AsDisplayObject Name) parts = (h.FindNamed("keyButton"), h.FindNamed("keyName"), h.FindNamed("actionName"));
+        double left = parts.Name.x;
+        Assert.That(parts.Key.visible && parts.KeyName.visible, Is.True, "a PC: the key");
+        try
+        {
+            Ms2.Formats.World.TouchWords.On = true;
+            Assert.That(c.NeedsRefresh(), Is.True, "the last input is a finger's");
+            c.Refresh();
+            for (int i = 0; i < 25; i++) h.Player.Tick();
+            Assert.That(parts.Key.visible || parts.KeyName.visible, Is.False, "no key to press");
+            Assert.That(parts.Name.x, Is.LessThan(left).And.GreaterThan(0), "the caption takes its place");
+            Assert.That(Text(h, "actionName"), Is.EqualTo(caption));
+            Assert.That(c.NeedsRefresh(), Is.False);
+        }
+        finally { Ms2.Formats.World.TouchWords.On = false; }
+        Assert.That(c.NeedsRefresh(), Is.True, "a key was pressed");
+        c.Refresh();
+        for (int i = 0; i < 25; i++) h.Player.Tick();
+        Assert.That(parts.Key.visible && parts.KeyName.visible, Is.True, "the key is back");
+        Assert.That(parts.Name.x, Is.EqualTo(left).Within(0.01));
+
         caption = "";
         c.Refresh();
         Assert.That(c.ShownAction, Is.EqualTo(-1), "an empty caption hides it");
@@ -5319,7 +5353,7 @@ public partial class HudTests
     /// <summary>TalkAction::vfunc_6: the npc's actionName (string table 0xe, keyed in 8 digits) or common 0x62d, then common 0x649
     /// with the npc's name; "" without an npc. Table 0xf (mapNamePortalTooltip) finds a 7-digit map id by its padded key.</summary>
     [Test]
-    [GameData]
+    [GameData("kms", "gms2")]
     public void TalkCaptionIsTheActionNameOrTheTalkTextWithTheNpcName()
     {
         var m = Model();
@@ -5337,7 +5371,7 @@ public partial class HudTests
     /// entered, common 0x632 for a target missing from the field table. LiftCubeAction::vfunc_6: GetActionCaption(0x63a, the
     /// lift item's name).</summary>
     [Test]
-    [GameData]
+    [GameData("kms", "gms2")]
     public void PortalAndLiftCaptionsFollowTheirVfunc6()
     {
         var t = Model().Tables;

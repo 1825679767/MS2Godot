@@ -96,6 +96,15 @@ public sealed partial class UiStage
         if (slot != null) ForwardCrossMovieDragEnd(owner, slot, fromBind);
     }
 
+    /// <summary>An item goes from one slot to another without a mouse: the callbacks of a drag that began on <paramref name="from"/>
+    /// and was let go on <paramref name="to"/>, by their names.</summary>
+    public void MoveNative(string from, string to)
+    {
+        if (string.IsNullOrEmpty(from) || string.IsNullOrEmpty(to) || !string.IsNullOrEmpty(dragBindId)) return;
+        NotifyDragSlot.SlotDragStart(DragSlots, new object[] { from });
+        NotifyDragSlot.SlotDragEnd(DragSlots, new object[] { from, to });
+    }
+
     /// <summary>Such a drag ends without a drop: the source slot hears that it is over (vfunc_21), and nothing else happens.</summary>
     public void CancelNativeDrag(Player player)
     {

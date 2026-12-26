@@ -9,7 +9,7 @@ Each release holds one archive per platform and `SHA256SUMS.txt`:
 - `MS2Godot-<commit>-linux-x86_64.tar.xz`
 - `MS2Godot-<commit>-windows-x86_64.zip`
 
-The archives hold no game files. You need your own KMS2 or GMS2 client: on the first run the setup screen asks for
+The archives hold no game files. You need your own KMS2, GMS2 or CMS2 (Chinese) client: on the first run the setup screen asks for
 its `Data` folder and saves it in `settings.cfg` in the game's user folder
 (`~/.local/share/godot/app_userdata/MS2Godot` on Linux, `%APPDATA%\Godot\app_userdata\MS2Godot` on Windows). niftools
 `nif.xml` is bundled in the `nifxml/` folder beside the executable. The environment variables `MS2_DATA` and
@@ -70,6 +70,12 @@ filtered. Of a log of over 5 MB, the first and the last part are kept.
 A run that the system ends while it still draws did not crash: on Linux the end of the session, a closed terminal or
 Ctrl+C removes the run's mark. A run that hung for 5 seconds before that is reported. On Windows the game is not told
 about the end of the session, so a game left open at the shutdown is reported at the next start.
+
+On Android a run in the background is not reported: Android may end it at any time. A run that Android ended while the game
+was still loading (closed from the list of apps, stopped in the settings, updated, or its window made anew for a new theme)
+can leave its mark, so the next start asks the system how that run ended and reports only what was not planned. The log
+has the answer: `crash report: Android ended run <process id> for reason <n>, status <n>` (the reasons of Android's
+`ApplicationExitInfo`). Before Android 11 the system does not tell, and such a run is reported.
 
 ## The What's new window
 

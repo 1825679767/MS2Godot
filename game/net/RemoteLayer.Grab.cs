@@ -92,7 +92,7 @@ public sealed partial class RemoteLayer
         ulong key = sk.GetInstanceId();
         if (!grabBones.TryGetValue(key, out var bones)) grabBones[key] = bones = GrabBonesOf(sk);
         if (bones.Length == 0) return null;
-        World.OffscreenAnimation.SettleSkeleton(sk);   // a baked npc grabber's bones: the bake's pose at the clock
+        World.OffscreenAnimation.SettleSkeleton(sk);   // the bones of a grabber the engine poses: its pose at the clock
         var world = ToClient * sk.GlobalTransform;
         BakedPlayer.Pose(sk);   // a baked body's skeleton holds the bake's pose only once posed
         var p = new Vector3(pos.X, pos.Y, pos.Z);

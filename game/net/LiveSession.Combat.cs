@@ -84,6 +84,7 @@ public partial class LiveSession
         await frames(2);
     }
 
+#if MS2_LIVEDRIVE   // not in an Android export (docs/stack-frames.md)
     public static async Task CombatRun(GameFlow flow, Func<int, Task> frames, Func<Func<bool>, int, Task> until, string stepsOverride = null)
     {
         try { await CombatRunSteps(flow, frames, until, stepsOverride); }
@@ -3026,10 +3027,39 @@ public partial class LiveSession
                     live.CubeCraft.InCubeMode && tip.ShownAction == 0xc && wantDown.Length > 0 && tip.ShownText == wantDown);
                 Shot("tooltip_putdown.png");
                 if (!live.CubeCraft.InCubeMode) continue;
+                var guideAt = live.CubeCraft.Current?.Cell;
                 await PressActionKey(frames);
                 await until(() => !live.CubeCraft.InCubeMode, 60 * 5);
                 await frames(30);
                 Check($"{step}: the put-down ended the carry and the put-down tooltip is gone", !live.CubeCraft.InCubeMode && tip.ShownAction != 0xc);
+                // the cube it stands as is the lift again (CubeLifts)
+                // it may stand a cell lower than the first, in reach from one side only
+                for (int side = 0; side < 4 && guideAt is { } ga && live.Liftables.Find(live.Liftables.Polled)?.CubeKey == null; side++)
+                {
+                    var off = new Vector3(side == 0 ? 100 : side == 1 ? -100 : 0, 10, side == 2 ? 100 : side == 3 ? -100 : 0);
+                    live.player.GlobalPosition = FieldBuilder.ToGodotPoint(new Ms2.Formats.Model.Vec3(ga.X, ga.Y, ga.Z)) + off;
+                    live.player.Velocity = Vector3.Zero;
+                    live.player.Face(new Vector3(-off.X, 0, -off.Z));
+                    await frames(40);
+                    GD.Print($"live: combat {step}: beside the cube at {ga}, side {side}: pc {live.OwnPoint}, lift '{live.Liftables.Polled}'");
+                }
+                await until(() => live.Liftables.Find(live.Liftables.Polled)?.CubeKey != null && live.ActionKeyCode(tfc.CurrentAction) == 0x15, 60 * 5);
+                await frames(20);
+                var down = live.Liftables.Find(live.Liftables.Polled);
+                GD.Print($"live: combat {step}: put down: lift '{live.Liftables.Polled}' item {down?.ItemId} cube {down?.CubeKey}, action {tfc.CurrentAction}");
+                Shot("lift_down.png");
+                Check($"{step}: the thing put down is the current lift, a cube's", down?.CubeKey != null && live.ActionKeyCode(tfc.CurrentAction) == 0x15);
+                if (down?.CubeKey is not { } cube) continue;
+                await PressActionKey(frames);
+                await until(() => live.CubeCraft.InCubeMode, 60 * 5);
+                await frames(60);
+                var cubes = triggerFieldOf(live)?.PlacedCubes;
+                GD.Print($"live: combat {step}: lifted again: cube mode {live.CubeCraft.InCubeMode}, state {down.State}, shown {cubes?.LiftShown(cube)}");
+                Shot("lift_again.png");
+                Check($"{step}: it is lifted again and gone from its cell", live.CubeCraft.InCubeMode && cubes?.LiftShown(cube) != true);
+                if (!live.CubeCraft.InCubeMode) continue;
+                await PressActionKey(frames);
+                await until(() => !live.CubeCraft.InCubeMode, 60 * 5);
                 continue;
             }
             if (step == "tooltip:taxi" || step == "tooltip:portal")      // tooltip:taxi|portal: the own pc put at the nearest taxi station (TaxiStationAction 8) or in the nearest shown portal with a box and a target (PortalAction 0x13; not a kind 1 portal, which moves at once) until that is the current action; the action tooltip shows its vfunc_6 caption (the portal's at its point lifted 75), a shot
@@ -5469,6 +5499,35 @@ public partial class LiveSession
                 GD.Print($"live: combat {step}: {(cast ? "cast" : "refused")} at frame {castFrame}, right pressed at frame {rightFrame}, cast at {at}, end {end}");
                 continue;
             }
+            // state:<body entry>: the body's state as the server's user state packet sets it (Dash, Hit: no key starts the dash)
+            if (step.StartsWith("state:"))
+            {
+                live.player.EnterServerState(System.Enum.Parse<Ms2.Ui.BodyEntry>(step[6..]));
+                GD.Print($"live: combat {step}: at {FieldPortals.ToMs2(live.player.GlobalPosition)}, {live.player.State}");
+                continue;
+            }
+            // ladder:<ms>: put (/coord) in front of the nearest usable ladder and driven at it that long
+            if (step.StartsWith("ladder:"))
+            {
+                Movement.Climbables.Climb near = null;
+                foreach (var c in live.player.Climbs.All)
+                    if (!c.IsRope && c.Usable && (near == null || c.Base.DistanceSquaredTo(live.player.GlobalPosition) < near.Base.DistanceSquaredTo(live.player.GlobalPosition))) near = c;
+                if (near == null) { GD.Print($"live: combat {step}: none on this field"); continue; }
+                var front = Movement.Climbables.Direction(near.YawDeg);
+                bool put = await live.PlaceAt(near.Base + front * 60f + new Vector3(0, 30, 0), hud, until);
+                await live.Settle(until);
+                GD.Print($"live: combat {step}: {near.Name} at {FieldPortals.ToMs2(near.Base)}, placed {put}");
+                step = System.FormattableString.Invariant($"axis:{-front.X:0.###}:{front.Z:0.###}:{step[7..]}");
+            }
+            // axis:<x>:<y>:<ms>[:<jump ms>]: drive along a direction of the map's axes whatever way the camera looks
+            if (step.StartsWith("axis:"))
+            {
+                var gp = step[5..].Split(':');
+                float gx = float.Parse(gp[0], System.Globalization.CultureInfo.InvariantCulture), gz = -float.Parse(gp[1], System.Globalization.CultureInfo.InvariantCulture);
+                float sin = Mathf.Sin(live.player.CameraYaw), cos = Mathf.Cos(live.player.CameraYaw);
+                GD.Print($"live: combat {step}: from {FieldPortals.ToMs2(live.player.GlobalPosition)}, {live.player.State}");
+                step = System.FormattableString.Invariant($"drive:{gx * cos - gz * sin:0.###}:{-gx * sin - gz * cos:0.###}:{string.Join(':', gp[2..])}");
+            }
             if (step.StartsWith("drive:"))      // drive:<x>:<y>:<ms>[:<jump ms>]: the move input held that long (wall clock), the jump pressed each <jump ms>; the next step follows at once, so a list of them is one route without stops (0:0 stands)
             {
                 var dp = step[6..].Split(':');
@@ -5919,7 +5978,7 @@ public partial class LiveSession
                 {
                     hud.SubmitChatLine($"/coord {at.X + dx:0} {at.Y + dy:0} {at.Z + 50:0} -f");
                     await frames(60);
-                    // an account without the GM command runs there along the field's navmesh route (straight when it has none)
+                    // an account without the GM command runs there along the field's navmesh route (started with --nav, which builds the mesh; else straight)
                     var to = new Vector3(at.X + dx, at.Z, -(at.Y + dy));
                     var me = FieldPortals.ToMs2(live.OwnPlayer.GlobalPosition);
                     var route = (triggerFieldOf(live)?.GetNodeOrNull<NavDebug>(NavDebugPath)?.Navigation)?.FindPath(me.X, me.Y, me.Z, at.X + dx, at.Y + dy, at.Z);
@@ -8199,20 +8258,23 @@ public partial class LiveSession
                         hud.CloseMyInfoScripted(); await frames(30);
                         break;
                     }
-                    case "enhlapen":      // enhlapen:<shard>: the open quest and level set, the shard given, the bag cell right clicked on the equip page
+                    case "enhlapen":      // enhlapen:<shard|red>: the open quest and level set, the shard given, the bag cell right clicked on the equip page; red: the data's first with a skill above level 1, whose skill must then be at that level
                     {
-                        int shard = int.Parse(a[1]);
+                        var red = a[1] == "red" ? hud.RedLapenshardScripted() : default;
+                        int shard = a[1] == "red" ? red.Id : int.Parse(a[1]);
                         hud.SubmitChatLine("/player level 60"); await frames(60);
                         foreach (var q in new[] { 20002390, 20002391 })      // the command starts a quest the player lacks, a second call completes it
                             for (int k = 0; k < 2; k++) { hud.SubmitChatLine($"/quest {q} --state Completed"); await frames(60); }
                         long u = await Give(shard, "");
                         Check("lapenshard: the window opened", hud.OpenLapenshardScripted());
                         await frames(90);
+                        int bare = red.Id != 0 ? hud.OwnSkillLevelScripted(red.Skill) : 0;
                         GD.Print($"live: combat lapenshard equip {u}: {(hud.EquipLapenshardScripted(u) ? "right clicked" : "not in the bag list")}");
                         int Worn() { for (int s = 1; s <= Ms2.Ui.Hud.LapenshardEquipTabPage.Slots; s++) if (hud.WornLapenshardScripted(s) == shard) return s; return 0; }
                         await until(() => Worn() != 0, 60 * 5); await frames(60);
                         GD.Print($"live: combat lapenshard result: worn in slot {Worn()}, bag has it {live.Items.Get(u) != null}");
                         Check($"lapenshard: {shard} worn (slot {Worn()})", Worn() != 0);
+                        if (red.Id != 0) Check($"lapenshard: skill {red.Skill} level {bare} -> {hud.OwnSkillLevelScripted(red.Skill)}, the item's {red.Level}", hud.OwnSkillLevelScripted(red.Skill) == red.Level && bare != red.Level);
                         Shot("enh_lapen_on.png");
                         break;
                     }
@@ -10201,6 +10263,7 @@ public partial class LiveSession
             live.MesoChanged -= onMesoChanged;
         }
     }
+#endif
 
     /// <summary>The survskin step's category order: the tail, the glide on foot, then the mount (a glide pick while riding
     /// shows nothing new).</summary>

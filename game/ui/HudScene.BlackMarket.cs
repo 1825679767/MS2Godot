@@ -17,6 +17,9 @@ public partial class HudScene
     MovieDialog blackMarketMovie;
     bool blackMarketWatched, blackMarketTyped;
 
+    /// <summary>The market without a session, for the window checks: its lists, and no server behind them.</summary>
+    static (BlackMarketBook Items, MesoMarketBook Mesos)? offlineMarket;
+
     bool BlackMarketOpen => blackMarket != null && !blackMarket.IsClosed;
 
     /// <summary>
@@ -28,18 +31,7 @@ public partial class HudScene
         if (blackMarketWatched || Ms2Godot.Net.LiveSession.Instance is not { } live) return;
         blackMarketWatched = true;
         var book = live.BlackMarket;
-        var t = hudModel.Tables;
-        book.Common = t.Common;
-        book.CommonKey = t.Common;
-        book.ItemName = t.ItemName;
-        book.PropertyProtectionTime = () => t.PropertyProtectionTime;
-        book.ItemData = t.Items;
-        book.Locale = t.Locale;
-        book.SellMinPrice = () => t.BlackMarketSellMinPrice;
-        book.SellMaxPrice = () => t.BlackMarketSellMaxPrice;
-        book.FindItem = uid => live.Inventory?.FindByUid(uid) is { } e ? InventoryController.ToItem(e, t.Items) : null;
-        book.Mesos = () => hudModel.HasLocalPlayer ? hudModel.Player.Mesos : 0;
-        book.Dialog = () => BlackMarketOpen ? blackMarket : null;
+        ConnectMarket(book, live.MesoMarket, uid => live.Inventory?.FindByUid(uid), () => live.ServerTime);
         void Notice(string text, int type, bool log)
         {
             if (string.IsNullOrEmpty(text) || SystemText == null) return;
@@ -58,14 +50,13 @@ public partial class HudScene
         // a black market npc's talk without a script opens the dialog (CNpc::OpenTalkUi @0x141094200), ResetTalk closes it (CloseTalkUi)
         void TalkOpen(int id) { if (id == BlackMarketDialogController.UiId) OpenBlackMarket(); }
         void TalkClose(int id) { if (id == BlackMarketDialogController.UiId && BlackMarketOpen) blackMarket.Close(); }
+        void BagChanged(long uid) => blackMarket?.BagChanged(uid);
+        void LocksChanged() => blackMarket?.BagChanged(0);
+        live.Items.Changed += BagChanged;
+        live.LockBook.BagChanged += LocksChanged;
         live.TalkUiOpen += TalkOpen;
         live.TalkUiClose += TalkClose;
         var meso = live.MesoMarket;
-        meso.Common = t.Common;
-        meso.CommonKey = t.Common;
-        meso.Mesos = book.Mesos;
-        meso.BasePrice = () => t.MesoMarketBasePrice;
-        meso.ServerTime = () => live.ServerTime;
         void LackMerat() => SmartPushNotices.ShowLackMeratAsk();
         void LackToken() => SmartPushNotices.ShowLackMesoMarketTokenAsk();
         meso.Notice += Notice;
@@ -75,6 +66,8 @@ public partial class HudScene
         unwatchBlackMarket = () =>
         {
             book.Notice -= Notice; book.ChatLine -= Chat; book.Box -= Box; book.Sound -= Sound; book.OpenDialog -= Open;
+            live.Items.Changed -= BagChanged;
+            live.LockBook.BagChanged -= LocksChanged;
             live.TalkUiOpen -= TalkOpen; live.TalkUiClose -= TalkClose;
             book.Dialog = () => null;
             meso.Notice -= Notice; meso.Box -= Box; meso.LackMeratAsk -= LackMerat; meso.LackTokenAsk -= LackToken;
@@ -83,6 +76,36 @@ public partial class HudScene
     }
 
     Action unwatchBlackMarket;
+
+    /// <summary>What the two lists look up: texts, items, prices, the bag, the mesos and the open dialog.</summary>
+    void ConnectMarket(BlackMarketBook book, MesoMarketBook meso, Func<long, Ms2.Net.Packets.EquipItem> find, Func<long> now)
+    {
+        var t = hudModel.Tables;
+        book.Common = t.Common;
+        book.CommonKey = t.Common;
+        book.ItemName = t.ItemName;
+        book.PropertyProtectionTime = () => t.PropertyProtectionTime;
+        book.ItemData = t.Items;
+        book.Locale = t.ServerLocale;
+        book.SellMinPrice = () => t.BlackMarketSellMinPrice;
+        book.SellMaxPrice = () => t.BlackMarketSellMaxPrice;
+        book.FindItem = uid => find(uid) is { } e ? InventoryController.ToItem(e, t.Items) : null;
+        book.Mesos = () => hudModel.HasLocalPlayer ? hudModel.Player.Mesos : 0;
+        book.Dialog = () => BlackMarketOpen ? blackMarket : null;
+        meso.Common = t.Common;
+        meso.CommonKey = t.Common;
+        meso.Mesos = book.Mesos;
+        meso.BasePrice = () => t.MesoMarketBasePrice;
+        meso.ServerTime = now;
+    }
+
+    /// <summary>The window checks' market: these lists over the offline bag, until <paramref name="book"/> is null.</summary>
+    void UseOfflineMarket(BlackMarketBook book, MesoMarketBook meso)
+    {
+        offlineMarket = book != null ? (book, meso) : null;
+        blackMarket = null;
+        if (book != null) ConnectMarket(book, meso, uid => OfflineInventory().FindByUid(uid), () => DateTimeOffset.UtcNow.ToUnixTimeSeconds());
+    }
 
     /// <summary>UIBlackMarketDialog::vfunc_15 each frame (the pages' ticks); after a typed key, the name candidates (vfunc_74).</summary>
     void BlackMarketTick()
@@ -105,6 +128,7 @@ public partial class HudScene
         if (!DialogGates.IsTop(MovieDialog.Live, blackMarket)) return false;
         if (k.Keycode == Key.Enter) { blackMarket.Key(true); return true; }
         if (k.Keycode == Key.Tab) { blackMarket.Key(false); return true; }
+        if (k.Keycode is Key.Up or Key.Down && k.Pressed) return blackMarket.StepName(k.Keycode == Key.Up ? -1 : 1);
         return false;
     }
 
@@ -121,51 +145,50 @@ public partial class HudScene
     /// </summary>
     void OpenBlackMarket()
     {
-        if (BlackMarketOpen || Ms2Godot.Net.LiveSession.Instance is not { } live) return;
-        if (blackMarketMovie != null) { blackMarketMovie.Host.Unload(); blackMarketMovie.QueueFree(); blackMarketMovie = null; }
+        var live = Ms2Godot.Net.LiveSession.Instance;
+        if (BlackMarketOpen || live == null && offlineMarket == null) return;
+        DropMarketView();
         var t = hudModel.Tables;
         if (blackMarket == null)
         {
-            var c = new BlackMarketDialogController(live.BlackMarket)
+            var c = new BlackMarketDialogController(live?.BlackMarket ?? offlineMarket.Value.Items)
             {
-                MesoBook = live.MesoMarket,
+                MesoBook = live?.MesoMarket ?? offlineMarket.Value.Mesos,
                 Table = t.BlackMarket,
-                ContentShutdown = () => live.ContentShutdown.IsShutdown(7),   // uiblackmarketdialog.cpp:154
+                ContentShutdown = () => live?.ContentShutdown.IsShutdown(7) ?? false,   // uiblackmarketdialog.cpp:154
                 IsDead = () => Ms2Godot.Net.LiveSession.Instance?.Me is { Dead: true },   // PCBase::IsDead (:160, :176); the window outlives a session
-                LevelCap = () => live.Factors.LevelCap,                       // the search page's maxLevel (CFeatureManager::GetLevelCap)
-                BlockNotice = a => live.Blocks.Blocked(a),                    // ShowBlockNotice(block, a, 0)
-                ServerTime = () => live.GameSession?.ServerTime ?? DateTimeOffset.UtcNow.ToUnixTimeSeconds(),
+                LevelCap = () => live?.Factors.LevelCap ?? 99,                       // the search page's maxLevel (CFeatureManager::GetLevelCap)
+                BlockNotice = a => live?.Blocks.Blocked(a),                    // ShowBlockNotice(block, a, 0)
+                ServerTime = () => live?.GameSession?.ServerTime ?? DateTimeOffset.UtcNow.ToUnixTimeSeconds(),
                 OwnAccountId = () => Ms2Godot.Flow.Session.Chosen?.User?.AccountId ?? 0,
-                AccountState = () => live.AccountState,
+                AccountState = () => live?.AccountState ?? 7,
                 Language = ClientLanguageIndex,
                 FeatureEnabled = hudModel.IsFeatureEnabled,
                 Notice = SystemNoticeText,
-                JobName = code => t.JobName(code),
+                JobName = t.JobGroupName,                                                 // string table 0x4d: "Knight", ... by the code of the group
                 RankName = r => t.Common($"s_word_rank_{r:00}"),
                 SellEndDay = () => t.BlackMarketSellEndDay,
                 SlotItemUid = key => inventory?.FindSlotItem(key)?.Uid ?? 0,      // the drag path's FindBinding(slot)->GetInvenSlot()->GetItemUid()
                 CanRegister = item => inventory?.CanRegisterToBlackMarket(item) ?? false,   // InvenSlot::CanRegisterToBlackMarket
+                StaysRegistrable = item => inventory?.BlackMarketTakes(item) ?? true,
                 Sound = key => FieldAudio.Instance?.PlayUi(key),
                 ItemMessage = (item, text) => SystemNoticeText(text),
                 LinkItem = ChatLog.LinkItem,              // a row's Shift+click links its item into the chat input
                 LinkItemRef = ChatLog.LinkItemRef,
                 OpenUrl = WebBrowser.OpenExternal,        // the meso detail button's MesoMarketTokenDetailUrl
-                SendNpcTalkEnd = live.EndTalkMode0,       // vfunc_67's SendNpcTalkMode0 (uiblackmarketdialog.cpp:147): nothing without a talk
-                Wearer = () => live.Me?.ToPcInfo(live.GameSession?.ServerTime ?? DateTimeOffset.UtcNow.ToUnixTimeSeconds()),
+                SendNpcTalkEnd = () => live?.EndTalkMode0(),       // vfunc_67's SendNpcTalkMode0 (uiblackmarketdialog.cpp:147): nothing without a talk
+                Wearer = () => live?.Me?.ToPcInfo(live.GameSession?.ServerTime ?? DateTimeOffset.UtcNow.ToUnixTimeSeconds()),
                 ShiftHeld = () => Input.IsKeyPressed(Key.Shift),
                 PreviewHudOn = () => itemPreviewHudOn,    // ItemPreviewMgr::IsHudOn of OnClickBuy and OnRightClick
                 OpenPreview = item => OpenItemPreview(item, 0),
             };
-            c.Unloaded += () => { blackMarketMovie?.Host.Unload(); blackMarketMovie?.QueueFree(); blackMarketMovie = null; };
+            c.Unloaded += DropMarketView;
             blackMarket = c;
         }
         blackMarket.Searchable = t.BlackMarketSearchable;   // a collection that failed starts again here
         if (!blackMarket.CanOpen() || GuideRefusesOpen(blackMarket.TypeName)) return;   // vfunc_73 ends in UIDialog::vfunc_73 (uiblackmarketdialog.cpp:166)
-        var sw = System.Diagnostics.Stopwatch.StartNew();
-        blackMarketMovie = new MovieDialog(assets, blackMarket, hudModel, ScreenMode.PixelSize(GetWindow()));
-        GD.Print($"black market: load={blackMarketMovie.Loaded} in {sw.ElapsedMilliseconds} ms");
-        uiRoot.AddChild(blackMarketMovie);
-        if (blackMarketMovie.Loaded) blackMarket.Opened();
+        marketFilled = null;
+        ShowMarketView();
     }
 
     /// <summary>Scripted runs: the dialog opened as the server's open answer (mode 0x16) does.</summary>

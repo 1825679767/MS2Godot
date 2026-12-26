@@ -136,9 +136,7 @@ public sealed partial class ShopController : UiController, Hud.IMessageBoxListen
 
     /// <summary>The local player's UGC map info as FUN_1418ffba0 reads it (uicommon.cpp:1183-1209): the plot id (m_nField1c),
     /// the indoor size type of that plot (FUN_1408a0d30, null when the plot has none) and MyPC::HasNoHome. Null result =
-    /// the client's GetUGCMapInfo is null. STILL-OPEN: the live session does not carry the home state, so the live wiring
-    /// leaves this unset and <see cref="NeedsUgcAgreement"/> asks for the agreement box (the client would buy at once only
-    /// when the package fits the player's home).</summary>
+    /// the client's GetUGCMapInfo is null.</summary>
     public Func<UgcHomeState> UgcHome;
     /// <summary>The indoor size type of a UGCMapPackage item (GetUGCMapPackageData(function arg 0)->m_strIndoorSizeType,
     /// uicommon.cpp:1198-1200); null when unknown.</summary>
@@ -2505,6 +2503,18 @@ public sealed partial class ShopController : UiController, Hud.IMessageBoxListen
             }
         }
     }
+
+    /// <summary>What buying a product asks where the original does not ask: a cheap single one (<see cref="ShowPurchaseBill"/>) and one bought
+    /// back are sent with the click. Null for a product that has its own question, or that is only previewed.</summary>
+    public string BuyQuestion(ShopRow row)
+    {
+        if (row is not { Kind: not 1 } || info.ShopType != 4 && IsPreviewHudOn() || FindCurrentProduct(row.Serial) is not { Item: not null } p) return null;
+        if (group != 1 && (MaxBuyCount(p) > 1 || AsksToBuy(p, 1))) return null;
+        return $"{ItemName(p.Item)}  {Number(p.Record.Price)}\n{Common(0x28d)}";
+    }
+
+    /// <summary>What new products cost now, as the button tells it.</summary>
+    public string ResetPriceText => Number(resetPrice);
 
     /// <summary>A purchase is asked for once more when it costs anything but mesos, or many of them (uishopdialog.cpp:3136).</summary>
     bool AsksToBuy(Product p, int count) => p.Record.Currency != 0 || p.Record.Price * count >= Model.Tables.ShopBuyConfirmPrice;

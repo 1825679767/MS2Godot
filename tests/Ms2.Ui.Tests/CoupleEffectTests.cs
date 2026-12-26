@@ -98,7 +98,7 @@ public class CoupleEffectTests
         Assert.That(wearerFiles.OrderBy(i => i).ToArray(), Is.EqualTo(new[] { 70800001, 70800002, 70800003, 70800004, 70800006 }));
         // the wedding wreath row carries feature="Wedding": on in the KMS DataSets.Var, off in the GMS2 DataSets.Var (told apart by the DataSets.Var's
         // own Korean string folder, not by the variable that named it)
-        bool kms = packs.Exists("Xml", "string/kr/stringcommon.xml");
+        bool kms = DataSets.HoldsKmsData;
         Assert.That(gems.Find(70800015) != null, Is.EqualTo(kms), "70800015 (feature Wedding)");
         Assert.That(gems.Find(0), Is.Null);
     }

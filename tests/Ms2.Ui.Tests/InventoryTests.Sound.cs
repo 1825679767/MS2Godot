@@ -69,7 +69,7 @@ public partial class InventoryTests
             for (int col = 0; col < 3; col++)
                 for (int r = 0; r < BagWindow.ButtonRows; r++)
                     Click($"button {col} {r}", new[] { 40, 220, 410 }[col], BagWindow.ButtonY + r * BagWindow.ButtonStep + 14);
-            letter = "abcdefghijklmnopqrstuvwxyz".Select(l => l.ToString()).MaxBy(l => c.FindMatchingItemNames(Ms2.Formats.Text.JamoSearchText.Of(l)).Count());
+            letter = (DataSets.Name == "cms2" ? c.FindMatchingItemNames("").SelectMany(n => n).Where(char.IsLetter).Distinct() : "abcdefghijklmnopqrstuvwxyz").Select(l => l.ToString()).MaxBy(l => c.FindMatchingItemNames(Ms2.Formats.Text.JamoSearchText.Of(l)).Count());
             Click("search field", BagWindow.SearchX + 40, BagWindow.SearchY + 15);
             p.TypeText(letter);
             lines.Add("typed: " + Take());

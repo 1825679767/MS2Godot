@@ -142,8 +142,9 @@ public partial class GameMenuTests
         Assert.That(h.RT.Errors, Is.Empty);
     }
 
+    // the entries are named in English or Korean
     [Test]
-    [GameData]
+    [GameData("kms", "gms2")]
     public void TheCharacterGroupLabelsAreTheIssuesEntries()
     {
         var (h, c) = Load();

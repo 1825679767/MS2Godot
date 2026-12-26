@@ -13,12 +13,16 @@ static class FxParam
         Frames = "frames", Alpha = "alpha", BaseR0 = "base_r0", BaseR1 = "base_r1", GlowR0 = "glow_r0", GlowR1 = "glow_r1",
         BaseUv2 = "base_uv2", GlowUv2 = "glow_uv2", BaseClamp = "base_clamp", GlowClamp = "glow_clamp", BaseFilter = "base_filter", GlowFilter = "glow_filter", DetailFilter = "detail_filter",
         HasDetail = "has_detail", DetailOpacity = "detail_opacity", DetailTex = "detail_tex", DetailR0 = "detail_r0", DetailR1 = "detail_r1", DetailUv2 = "detail_uv2", DetailClamp = "detail_clamp",
-        Ambient = "mat_ambient", MatDiffuse = "mat_diffuse", LightForm = "light_form", LitNormals = "lit_normals", CycleLit = "cycle_lit", VcEmi = "vc_emi", VcDif = "vc_dif", VcAmb = "vc_amb", VcOpacity = "vc_opacity", MorphW = "morph_w",
+        Ambient = "mat_ambient", MatDiffuse = "mat_diffuse", LightForm = "light_form", LitNormals = "lit_normals", FresnelBoost = "fresnel_boost", FresnelExponent = "fresnel_exponent", ColorBoost = "color_boost", SkinBand = "skin_band", CycleLit = "cycle_lit", VcEmi = "vc_emi", VcDif = "vc_dif", VcAmb = "vc_amb", VcOpacity = "vc_opacity", MorphW = "morph_w",
         AlphaBoost = "alpha_boost", NormalTex = "normal_tex", NormalR0 = "normal_r0", NormalR1 = "normal_r1", GlossTex = "gloss_tex",
         HoEmi = "ho_emi", HoSpec = "ho_spec", HoPower = "ho_power", AlphaTest = "alpha_test", AlphaRef = "alpha_ref",
         HasDark = "has_dark", DarkTex = "dark_tex", DarkR0 = "dark_r0", DarkR1 = "dark_r1", DarkUv2 = "dark_uv2", DarkClamp = "dark_clamp", DarkFilter = "dark_filter",
         HasDecal = "has_decal", DecalTex = "decal_tex", DecalR0 = "decal_r0", DecalR1 = "decal_r1", DecalUv2 = "decal_uv2", DecalClamp = "decal_clamp", DecalFilter = "decal_filter",
-        CbDanger = "cb_danger", OpacityGroup = "fx_opacity_group";
+        CbDanger = "cb_danger", OpacityGroup = "fx_opacity_group",
+        PixelLit = "pixel_lit", SpecularOn = "specular_on", MatSpecular = "mat_specular", SpecPower = "spec_power", HasNormal = "has_normal", NormalClamp = "normal_clamp", NormalFilter = "normal_filter",
+        HasGloss = "has_gloss", GlossR0 = "gloss_r0", GlossR1 = "gloss_r1", GlossClamp = "gloss_clamp", GlossFilter = "gloss_filter", HasHair = "has_hair", HairTex = "hair_tex",
+        HasEnv = "has_env", EnvTex = "env_tex", EnvU = "env_u", EnvV = "env_v", HasCtrl = "has_ctrl", CtrlTex = "ctrl_tex", Glass = "glass", SoftDepth = "soft_depth";
+    public static readonly StringName[] DyeColor = { "color0", "color1", "color2" };
 }
 
 /// <summary>
@@ -40,9 +44,10 @@ public sealed partial class EffectInstance : Node3D
         public bool AlphaCast, CastHeld;                         // a blended mesh's twin casts by the material's alpha now (CastByAlpha), and it is held back
         public FlipState[] Flips; public Texture2D Base; public bool Add;   // the flipbooks on drawn maps (SetupFlips), or null
         public bool NotFinite;                                   // hidden for a non-finite world transform (Place)
-        public bool Shown;                                       // Node.Visible as last set (Show)
-        public string BaseKey; public TexMap BaseMap, GlowMap, DetailMap, NormalMap, DarkMap, DecalMap;   // the base map's ModelMesh.Maps key ("base" or "shader0") and the drawn maps
-        public TexTransform BaseT, GlowT, DetailT, NormalT, DarkT, DecalT;   // working transforms the uv controllers write each frame
+        public bool Shown;                                       // the effect shows it (Show)
+        public bool ClearAtZero, Drawn;                          // it shows nothing at alpha 0 (ClearsAtZero); Node.Visible as last set (Draw)
+        public string BaseKey; public TexMap BaseMap, GlowMap, DetailMap, NormalMap, DarkMap, DecalMap, GlossMap;   // the base map's ModelMesh.Maps key ("base" or "shader0") and the drawn maps
+        public TexTransform BaseT, GlowT, DetailT, NormalT, DarkT, DecalT, GlossT;   // working transforms the uv controllers write each frame
         public readonly float[] Rows = new float[6];             // their matrix rows, reused every frame (no per-frame allocation)
         public HoTechnique Ho;                                    // drawn through that _HO technique (EffectMesh.Ho: HoCode), else the standard shader
         public readonly double[] Lit = new double[3], Dif = new double[3], Amb = new double[3];   // EffectMesh.Shade's output (Lit the emissive), reused every frame
@@ -61,10 +66,11 @@ public sealed partial class EffectInstance : Node3D
         // placement its bound sphere and that sort point in this effect's space; the SortingOffset last written
         public bool Keyed, Bones; public Vector3 BoxMid, KeyC, SortAt; public float KeyR, Offset = float.NaN;
         // the last value set on each per-frame shader parameter: a parameter is set again only when its value changes
-        public Vector4 LastTint = Vector4.One; public Vector3 LastAmb, LastDif; public float LastAlpha;
-        // base r0 r1, glow r0 r1, detail r0 r1, normal r0 r1, dark r0 r1, decal r0 r1 (the shader defaults)
+        public Vector4 LastTint = Vector4.One; public Vector3 LastAmb, LastDif, LastSpec; public float LastAlpha;
+        public double[] Spec;                                     // a lit surface's specular colour (Specular), or null for none
+        // base r0 r1, glow r0 r1, detail r0 r1, normal r0 r1, dark r0 r1, decal r0 r1, gloss r0 r1 (the shader defaults)
         public readonly Vector3[] LastRows = { new(1, 0, 0), new(0, 1, 0), new(1, 0, 0), new(0, 1, 0), new(1, 0, 0), new(0, 1, 0), new(1, 0, 0), new(0, 1, 0),
-            new(1, 0, 0), new(0, 1, 0), new(1, 0, 0), new(0, 1, 0) };
+            new(1, 0, 0), new(0, 1, 0), new(1, 0, 0), new(0, 1, 0), new(1, 0, 0), new(0, 1, 0) };
     }
 
     /// <summary>One flipbook controller on one drawn map: its frames (shared by a master's clones), the shader parameter of
@@ -512,7 +518,22 @@ uniform bool alpha_boost = false;
 FOGDECL
 LIGHTDECL
 MORPHDECL
-void vertex() { MORPHVERT FOGVERT vec3 la, ld; light_vert(lit_normals ? normalize(mat3(MODEL_MATRIX) * NORMAL) : vec3(0.0), CAMERA_VISIBLE_LAYERS, la, ld); light_amb = la; light_dif = ld; }
+#ifdef FX_SURFACE
+varying vec3 surf_normal;
+varying vec3 surf_tangent;
+varying vec3 surf_binormal;
+varying vec3 light_spec;
+void vertex() {
+    MORPHVERT FOGVERT
+    surf_normal = lit_normals ? mat3(MODEL_MATRIX) * NORMAL : vec3(0.0);
+    surf_tangent = mat3(MODEL_MATRIX) * TANGENT; surf_binormal = mat3(MODEL_MATRIX) * BINORMAL;
+    vec3 la = vec3(0.0), ld = vec3(0.0), ls = vec3(0.0);
+    if (!pixel_lit) light_vert(fog_world, lit_normals ? normalize(surf_normal) : vec3(0.0), INV_VIEW_MATRIX[3].xyz, CAMERA_VISIBLE_LAYERS, la, ld, ls);
+    light_amb = la; light_dif = ld; light_spec = ls;
+}
+#else
+void vertex() { MORPHVERT FOGVERT vec3 la, ld, ls; light_vert(fog_world, lit_normals ? normalize(mat3(MODEL_MATRIX) * NORMAL) : vec3(0.0), INV_VIEW_MATRIX[3].xyz, CAMERA_VISIBLE_LAYERS, la, ld, ls); light_amb = la; light_dif = ld; }
+#endif
 MAPDECL
 void fragment() {
     vec4 t = has_tex ? map_tex(tex, map_uv(base_uv2 ? UV2 : UV, base_r0, base_r1), base_clamp, base_filter) : vec4(1.0);
@@ -536,23 +557,72 @@ void fragment() {
         t.rgb = mix(t.rgb, dc.rgb, dc.a);
     }
     // the texture colour times the diffuse coefficient: emissive (tint) + ambient * the ambient accumulator + diffuse * the
-    // diffuse accumulator, the lights' per vertex (LightDecl; EffectMesh.Shade, LightForm)
+    // diffuse accumulator, the lights' per vertex, or per pixel under a character material or with a normal map (pixel_lit,
+    // EffectMesh.PixelLit) (LightDecl; EffectMesh.Shade, LightForm)
     // The coefficient is not saturated (EffectMesh.Shade), and the shader passes the colour on as it is
     // (HandleMS2FinalPixelOutputs @0x14274fd00, ms2standardmaterial.cpp:758-792; CompositeFinalRGBColor and CompositeFinalRGBAColor,
     // NiStandardMaterialNodeLibrary.cpp:3057-3106); the target saturates it (SceneTargetOut below).
     // The vertex colour takes the place of the terms EffectMesh.VertexColors names (Shade leaves those out of tint and
     // mat_ambient), and its alpha that of the material alpha (NiStandardMaterial::HandleInitialSpecAmbDiffEmissiveColor, NiStandardMaterial.cpp:4377-4450).
-    vec3 coef = tint.rgb + mat_ambient * light_amb + mat_diffuse * light_dif;
+#ifdef FX_SURFACE
+    // The rest of the surface as character_lit.gdshader draws it for a model (the client's shader is the same one): the dye
+    // of the colour control map (HandleCustomMaps, ms2standardmaterial.cpp:667-676, types 1-3), the normal map in the mesh's
+    // tangent frame, the specular times the gloss map (NiStandardMaterial.cpp:3779-3788), the hair's tangent map, and the
+    // spherical environment map (HandleMS2PostLightTextureApplication, ms2standardmaterial.cpp:1502-1540).
+    if (has_ctrl) {
+        vec4 c = texture(ctrl_tex, UV);
+        t.rgb = mix(t.rgb, color0 * c.r + color1 * c.g + color2 * (1.0 - c.r), c.a);
+    }
+    vec3 eye = INV_VIEW_MATRIX[3].xyz, n = lit_normals ? normalize(surf_normal) : vec3(0.0), ht = vec3(0.0);
+    vec3 l_amb = light_amb, l_dif = light_dif, spec = light_spec;
+    if (has_normal || has_hair) {
+        vec3 tg = normalize(surf_tangent), bn = normalize(surf_binormal);
+        if (has_normal) {
+            vec3 m = map_tex(normal_tex, map_uv(UV, normal_r0, normal_r1), normal_clamp, normal_filter).rgb * 2.0 - 1.0;
+            n = normalize(tg * m.x + bn * m.y + n * m.z);
+        }
+        if (has_hair) {
+            vec2 d = texture(hair_tex, UV).rg * 2.0 - 1.0;
+            ht = normalize(tg * d.x + bn * d.y);
+        }
+    }
+    if (pixel_lit) {
+        if (light_form == 3) light_char(fog_world, n, eye, -INV_VIEW_MATRIX[2].xyz, ht, CAMERA_VISIBLE_LAYERS, l_amb, l_dif, spec);
+        else light_vert(fog_world, n, eye, CAMERA_VISIBLE_LAYERS, l_amb, l_dif, spec);
+    }
+    vec3 gloss = has_gloss ? clamp(map_tex(gloss_tex, map_uv(UV, gloss_r0, gloss_r1), gloss_clamp, gloss_filter).rgb, 0.0, 1.0) : vec3(1.0);
+    spec *= mat_specular * gloss;
+    if (has_env) {
+        vec3 r = normalize(reflect(-normalize(eye - fog_world), n));
+        vec2 euv = vec2(0.5 * dot(normalize(mat3(MODEL_MATRIX) * env_u), r) + 0.5, -0.5 * dot(normalize(mat3(MODEL_MATRIX) * env_v), r) + 0.5);
+        spec += clamp(texture(env_tex, euv).rgb, 0.0, 1.0) * gloss * env_tint(CAMERA_VISIBLE_LAYERS);
+    }
+#else
+    vec3 l_amb = light_amb, l_dif = light_dif;
+#endif
+    vec3 coef = tint.rgb + mat_ambient * l_amb + mat_diffuse * l_dif;
     if (vc_emi) coef += COLOR.rgb;
-    if (vc_dif) coef += COLOR.rgb * light_dif;
-    if (vc_amb) coef += COLOR.rgb * light_amb;
+    if (vc_dif) coef += COLOR.rgb * l_dif;
+    if (vc_amb) coef += COLOR.rgb * l_amb;
+#ifdef FX_SURFACE
+    // ColorBoost scales the whole composite before the texture (HandleColorBoost, ms2standardmaterial.cpp:652; as character_lit)
+    coef *= color_boost;
+#endif
     vec3 col = t.rgb * coef;
     // a glow map adds its colour whatever the material colour is, times its weight (glow_scale: EffectMesh.GlowScale)
     if (has_glow) col += map_tex(glow_tex, map_uv(glow_uv2 ? UV2 : UV, glow_r0, glow_r1), glow_clamp, glow_filter).rgb * glow_scale;
+#ifdef FX_SURFACE
+    col += spec;
+#endif
     if (cb_danger && ms2_cb_mode != 0) col = ms2_cb_remap(col, ms2_cb_mode);
     // The opacity: an opacity above 1 (the 02020120 crystals' material alpha 1.2, their ring's controller peak 1.5) only
     // counts through MS2AlphaBoostMaterial; the target saturates the opacity the blend takes
     float a = max(t.a * tint.a * (vc_opacity ? COLOR.a : alpha), 0.0);
+#ifdef FX_SURFACE
+    // MS2GlassMaterial's highlights raise its opacity before the alpha test (CalculateDiffuseOnlyAlpha @0x14275c3e0,
+    // ms2materialnodelibrary.cpp:1457-1524; ms2glassmaterial.cpp:48-82)
+    if (glass) a = clamp(a + (spec.r + spec.g + spec.b) / 3.0, 0.0, 1.0);
+#endif
     // MS2AlphaBoostMaterial (alpha_boost: EffectMesh.AlphaBoost) multiplies the fogged colour by an opacity above 1
     // (ms2standardmaterial.cpp:774-790; the node, ms2materialnodelibrary.cpp:839-846): the depth fog's colour as well
     float k = alpha_boost && a > 1.0 ? a : 1.0;
@@ -617,7 +687,31 @@ FOGDECL
 LIGHTDECL
 // the quad's normal is its x axis cross its y axis (AlignedQuad.Quad: the aligned normal; a facing quad's camera right
 // cross up, the facing generator's normal, NiPSFacingQuadGenerator.cpp:340-341)
-void vertex() { cell = INSTANCE_CUSTOM.xy; FOGVERT vec3 la, ld; light_vert(normalize(cross(MODEL_MATRIX[0].xyz, MODEL_MATRIX[1].xyz)), CAMERA_VISIBLE_LAYERS, la, ld); light_amb = la; light_dif = ld; }
+// FX_PIXEL: a character material's light per pixel, as the mesh shader's. FX_SOFT: SoftParticlesMaterial's fade in front of
+// the scene behind the quad, 1 - its share where the scene is nearer than soft_depth behind (SoftParticlesMaterial,
+// ms2materialnodelibrary's GetParticleOpacity: saturate((scene view depth - the particle's) / ParticleDepth), times the
+// opacity, softparticlesmaterial.cpp:241-275); nothing drawn behind (the far plane) leaves the quad whole.
+#ifdef FX_PIXEL
+varying flat vec3 quad_normal;
+void vertex() { cell = INSTANCE_CUSTOM.xy; FOGVERT quad_normal = normalize(cross(MODEL_MATRIX[0].xyz, MODEL_MATRIX[1].xyz)); }
+#else
+void vertex() {
+    cell = INSTANCE_CUSTOM.xy; FOGVERT
+    vec3 la, ld, ls;
+    light_vert(fog_world, normalize(cross(MODEL_MATRIX[0].xyz, MODEL_MATRIX[1].xyz)), INV_VIEW_MATRIX[3].xyz, CAMERA_VISIBLE_LAYERS, la, ld, ls);
+    light_amb = la; light_dif = ld;
+}
+#endif
+#ifdef FX_SOFT
+uniform sampler2D scene_depth : hint_depth_texture, filter_nearest, repeat_disable;
+uniform float soft_depth = 400.0;
+float soft_share(vec2 screen, float view_z, mat4 inv_proj) {
+    float d = texture(scene_depth, screen).r;
+    if (d <= 0.0) return 1.0;
+    vec4 v = inv_proj * vec4(screen * 2.0 - 1.0, d, 1.0);
+    return clamp((view_z - v.z / v.w) / soft_depth, 0.0, 1.0);
+}
+#endif
 MAPDECL
 void fragment() {
     // the quad's texture coordinate (the flipbook cell's), then each map's own transform, clamp and filter modes as
@@ -642,18 +736,28 @@ void fragment() {
     // (ParticleSystemDef.Material), so the material gives the terms the vertex colour mode leaves (AMB_DIFF: the emissive).
     // The quads have normals (NiPSAlignedQuadGenerator.cpp:181-195, NiPSFacingQuadGenerator.cpp:152-164), so the
     // directional light reaches them (LightDecl)
-    vec3 coef = tint.rgb + mat_ambient * light_amb + mat_diffuse * light_dif;
+#ifdef FX_PIXEL
+    vec3 l_amb, l_dif, l_spec;
+    light_char(fog_world, normalize(quad_normal), INV_VIEW_MATRIX[3].xyz, -INV_VIEW_MATRIX[2].xyz, vec3(0.0), CAMERA_VISIBLE_LAYERS, l_amb, l_dif, l_spec);
+#else
+    vec3 l_amb = light_amb, l_dif = light_dif;
+#endif
+    vec3 coef = tint.rgb + mat_ambient * l_amb + mat_diffuse * l_dif;
     if (vc_emi) coef += COLOR.rgb;
-    if (vc_dif) coef += COLOR.rgb * light_dif;
-    if (vc_amb) coef += COLOR.rgb * light_amb;
+    if (vc_dif) coef += COLOR.rgb * l_dif;
+    if (vc_amb) coef += COLOR.rgb * l_amb;
     // the quads draw through a standard material (ParticleSystemDef.DetailOpacity), whose colour and opacity go out as they
     // are (CompositeFinalRGBAColor, NiStandardMaterialNodeLibrary.cpp:3057-3106) and the target saturates (SceneTargetOut)
+    coef *= color_boost;     // 1 but for a character material: HandleColorBoost, as the mesh shader's
     vec3 col = t.rgb * coef;
     // the glow map adds its colour after the lighting (NiStandardMaterial::HandlePostLightTextureApplication,
     // NiStandardMaterial.cpp:5617-5700, HandleGlowMap :4816-4824), as the mesh shader's
     if (has_glow) col += map_tex(glow_tex, map_uv(uv, glow_r0, glow_r1), glow_clamp, glow_filter).rgb * glow_scale;
     if (cb_danger && ms2_cb_mode != 0) col = ms2_cb_remap(col, ms2_cb_mode);
     float a = max(t.a * tint.a * (vc_opacity ? COLOR.a : alpha), 0.0);
+#ifdef FX_SOFT
+    a *= soft_share(SCREEN_UV, VERTEX.z, INV_PROJECTION_MATRIX);
+#endif
     float k = alpha_boost && a > 1.0 ? a : 1.0;     // MS2AlphaBoostMaterial, as the mesh shader's
     // the 8-bit target saturates the fogged colour and the opacity (SceneTargetOut, in the mesh shader)
     FOG = vec4(0.0);
@@ -857,48 +961,189 @@ vec3 ms2_fog_apply(vec3 c, uint layers) {
 }";
     const string FogVert = "fog_world = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz; fog_share = no_fog ? 0.0 : ms2_fog_share(VIEW_MATRIX, fog_world, CAMERA_VISIBLE_LAYERS);";
 
-    // The field's lights on an effect block, per vertex (EffectMesh.LightForm): the ambient and diffuse accumulators the
-    // material's ambient and diffuse terms (or the vertex colour in their place) multiply. ms2_ambient is the ambient
-    // light (SCM_DEF_AMBIENTLIGHT); the directional light adds sun * N.L to the diffuse and its ambient colour to the
-    // ambient (form 1, Gamebryo's Light) or sun * N.L + its ambient colour * (1 - N.L) to the diffuse (form 2, MS2Light).
-    // Without normals (lit_normals false) the directional light is dropped; form 0 (LightingE) takes no light.
+    // The field's lights on an effect block (EffectMesh.LightForm): the ambient and diffuse accumulators the material's
+    // ambient and diffuse terms (or the vertex colour in their place) multiply. ms2_ambient is the ambient light
+    // (SCM_DEF_AMBIENTLIGHT); the directional light adds sun * N.L to the diffuse and its ambient colour to the ambient
+    // (form 1, Gamebryo's Light) or sun * N.L + its ambient colour * (1 - N.L) to the diffuse (form 2, MS2Light), both per
+    // vertex (light_vert: neither material asks for the pixel shader without a normal map; with one it runs per pixel). Form 3, the
+    // character materials (light_char, per pixel), is MS2CharacterLight as character_lit has it: the half-Lambert of the
+    // camera's light direction plus the rim, and the skin type's band.
+    // The field's point and spot lights (ms2_lights.gdshaderinc) go through the same fragments: AttachEntityLight
+    // (effectservice.cpp:1780-1810) attaches every light entity of the field to an effect root, whatever its range. Form 1
+    // attenuates the light's ambient colour too, forms 2 and 3 do not.
+    // Without normals (lit_normals false) all but the ambient light is dropped; form 0 (LightingE) takes no light.
     // While the day and night cycle runs (ms2_fx_own 1, Field.DayNight) the effects take the field's own light colours
-    // (ms2_fx_*), not the hour's, so skill effects, markers and drop beams read the same at night; the effects placed in
-    // the field and the weather (cycle_lit, EffectInstance's cycleLit) take the hour's as the scene around them.
-    // Through a window's camera (WINDOW_LAYER, Ui.AvatarView.WindowLayer) neither reaches them: UIModelView::vfunc_12
-    // (uimodelview.cpp:195-230) takes the lights off the view's nodes and attaches its own pair, so what hangs on the model
-    // is lit as the model is (vfunc_14, :292-316; Ui.PortraitView.OwnLights has the same values). The user portrait's pair
-    // (PORTRAIT_LAYER, Ui.PortraitView.PortraitLayer) differs in its direction only (UIPortrait::vfunc_14, uiportrait.cpp:129-142).
-    const string LightDecl = @"global uniform vec3 ms2_sun_color;
+    // (ms2_fx_*), not the hour's, the field's own lamps without the hour's boost (ms2_fx_lamp) and none of the cycle's own lamps
+    // (flag 4), so skill effects, markers and drop beams read the same at night; the effects placed in the field and the weather (cycle_lit, EffectInstance's cycleLit) take the
+    // hour's as the scene around them.
+    // Through a window's camera (WINDOW_LAYER, Ui.AvatarView.WindowLayer) none of the field's lights reach them:
+    // UIModelView::vfunc_12 (uimodelview.cpp:195-230) takes the lights off the view's nodes and attaches its own pair, so what
+    // hangs on the model is lit as the model is (vfunc_14, :292-316; Ui.PortraitView.OwnLights has the same values). The user
+    // portrait's pair (PORTRAIT_LAYER, Ui.PortraitView.PortraitLayer) differs in its direction only (UIPortrait::vfunc_14, uiportrait.cpp:129-142).
+    // The specular (FX_SURFACE, EffectMesh.Surface) is each fragment's own, as character_lit's: Blinn-Phong with the view vector
+    // under Light (cut at N.L 0) and MS2CharacterLight (cut at the half-Lambert's 0; the hair averages it with its tangent
+    // map's), and N.L to the power under MS2Light, whose view vector nothing binds.
+    const string LightHead = @"#include ""res://shaders/ms2_lights.gdshaderinc""
+global uniform vec3 ms2_sun_color;
 global uniform vec3 ms2_sun_ambient;
 global uniform vec3 ms2_sun_dir;
 global uniform float ms2_fx_own;
 global uniform vec3 ms2_fx_ambient;
 global uniform vec3 ms2_fx_sun_color;
 global uniform vec3 ms2_fx_sun_ambient;
+global uniform float ms2_fx_lamp;
+#ifdef FX_SURFACE
+global uniform vec3 ms2_sun_specular;
+global uniform vec3 ms2_fx_sun_specular;
+global uniform vec3 ms2_env_tone;
+uniform bool pixel_lit = false;
+uniform bool specular_on = false;
+uniform vec3 mat_specular = vec3(0.0);
+uniform float spec_power = 1.0;
+uniform sampler2D normal_tex : hint_normal, repeat_enable, filter_linear_mipmap;
+uniform bool has_normal = false;
+uniform vec3 normal_r0 = vec3(1.0, 0.0, 0.0);
+uniform vec3 normal_r1 = vec3(0.0, 1.0, 0.0);
+uniform int normal_clamp = 0;
+uniform int normal_filter = 1;
+uniform sampler2D gloss_tex : repeat_enable, filter_linear_mipmap;
+uniform bool has_gloss = false;
+uniform vec3 gloss_r0 = vec3(1.0, 0.0, 0.0);
+uniform vec3 gloss_r1 = vec3(0.0, 1.0, 0.0);
+uniform int gloss_clamp = 0;
+uniform int gloss_filter = 1;
+uniform sampler2D hair_tex : repeat_enable, filter_linear_mipmap;
+uniform bool has_hair = false;
+uniform sampler2D env_tex : repeat_disable, filter_linear_mipmap;
+uniform bool has_env = false;
+uniform vec3 env_u = vec3(1.0, 0.0, 0.0);
+uniform vec3 env_v = vec3(0.0, 1.0, 0.0);
+uniform sampler2D ctrl_tex : repeat_enable, filter_linear_mipmap;
+uniform bool has_ctrl = false;
+uniform vec3 color0 = vec3(1.0, 0.0, 0.0);
+uniform vec3 color1 = vec3(0.0, 1.0, 0.0);
+uniform vec3 color2 = vec3(0.0, 0.0, 1.0);
+uniform bool glass = false;
+#endif
 uniform vec3 mat_diffuse = vec3(1.0);
 uniform int light_form = 1;
 uniform bool lit_normals = true;
 uniform bool cycle_lit = false;
+uniform float fresnel_boost = 5.0;
+uniform float fresnel_exponent = 4.0;
+uniform float color_boost = 1.0;
+uniform bool skin_band = false;
 const uint WINDOW_LAYER = 4194304u;    // 1 << 22, AvatarView.WindowLayer
 const uint PORTRAIT_LAYER = 8388608u;  // 1 << 23, PortraitView.PortraitLayer
 varying vec3 light_amb;
 varying vec3 light_dif;
-void light_vert(vec3 n, uint layers, out vec3 amb, out vec3 dif) {
-    amb = vec3(0.0); dif = vec3(0.0);
-    if (light_form == 0) return;
-    bool own = ms2_fx_own > 0.5 && !cycle_lit;
-    vec3 sun = own ? ms2_fx_sun_color : ms2_sun_color, sun_amb = own ? ms2_fx_sun_ambient : ms2_sun_ambient, dir = ms2_sun_dir;
+bool light_own() { return ms2_fx_own > 0.5 && !cycle_lit; }
+void light_sun(uint layers, out vec3 amb, out vec3 sun, out vec3 sun_amb, out vec3 dir) {
+    bool own = light_own();
+    sun = own ? ms2_fx_sun_color : ms2_sun_color; sun_amb = own ? ms2_fx_sun_ambient : ms2_sun_ambient; dir = ms2_sun_dir;
     amb = own ? ms2_fx_ambient : ms2_ambient;
     if ((layers & WINDOW_LAYER) != 0u) {
         amb = sun = vec3(0.9); sun_amb = vec3(0.0);
         dir = (layers & PORTRAIT_LAYER) != 0u ? vec3(1.0, 0.0, 0.0) : vec3(-0.3600, -0.9142, 0.1860);
     }
+}
+int light_lamps(uint layers) { return (layers & WINDOW_LAYER) != 0u ? 0 : int(ms2_light_count); }
+#ifdef FX_SURFACE
+vec3 light_sun_spec(uint layers) { return (layers & WINDOW_LAYER) != 0u ? vec3(0.9) : light_own() ? ms2_fx_sun_specular : ms2_sun_specular; }
+// the environment map's factor: the first directional light's specular where the pixel shader has the lights
+// (ms2standardmaterial.cpp:1534-1538: a character material, or MS2Light with a normal map), else the cycle's tone
+vec3 env_tint(uint layers) {
+    if (pixel_lit && light_form >= 2) return light_sun_spec(layers);
+    return (layers & WINDOW_LAYER) != 0u || light_own() ? vec3(1.0) : ms2_env_tone;
+}
+float spec_vert(vec3 l, vec3 n, vec3 v) {
+    float ndl = dot(n, l);
+    return ndl > 0.0 ? pow(max(1e-5, light_form == 1 ? dot(n, normalize(l + v)) : ndl), spec_power) : 0.0;
+}
+float spec_char(vec3 l, vec3 n, vec3 v, vec3 ht) {
+    if (dot(n, l) <= -1.0) return 0.0;
+    vec3 h = normalize(l + v);
+    float s = pow(max(1e-5, dot(n, h)), spec_power);
+    if (has_hair) { float th = dot(ht, h); s = 0.5 * (s + pow(max(1e-5, 1.0 - th * th), spec_power)); }
+    return s;
+}
+#endif
+void lamp_vert(vec3 p, vec3 n, vec3 v, bool own, vec4 r0, vec4 r1, vec4 r2, vec4 r3, vec4 r4, vec4 r5, inout vec3 amb, inout vec3 dif, inout vec3 spec) {
+    if (own && (int(r0.w) & 4) != 0) return;
+    float k = own && (int(r0.w) & 8) != 0 ? ms2_fx_lamp : 1.0;
+#ifdef FX_SURFACE
+    if (specular_on) {
+        vec3 sl;
+        float sa = ms2_light_at(p, r0, r1, r2, r3, r4, r5, sl);
+        spec += r3.rgb * (spec_vert(sl, n, v) * sa * k);
+    }
+#endif
+    if (light_form != 1) { dif += ms2_point_light(p, n, r0, r1, r2, r3, r4, r5) * k; return; }
+    vec3 l;
+    float att = ms2_light_at(p, r0, r1, r2, r3, r4, r5, l) * k;
+    dif += r1.rgb * (max(dot(l, n), 0.0) * att);
+    amb += r2.rgb * att;
+}
+void lamp_char(vec3 p, vec3 n, vec3 v, vec3 ht, float rim, bool own, vec4 r0, vec4 r1, vec4 r2, vec4 r3, vec4 r4, vec4 r5, inout vec3 dif, inout vec3 spec) {
+    if (own && (int(r0.w) & 4) != 0) return;
+    vec3 l;
+    float k = own && (int(r0.w) & 8) != 0 ? ms2_fx_lamp : 1.0;
+    float att = ms2_light_at(p, r0, r1, r2, r3, r4, r5, l) * k, ndl = dot(l, n), hl = 0.5 * ndl + 0.5, i = hl * hl + rim;
+    dif += r1.rgb * (i * att) + r2.rgb * ((1.0 - i) * k);
+    if (skin_band) dif += r1.rgb * SKIN_COLOR * (max(0.0, smoothstep(-1.0, 1.0, ndl) - smoothstep(0.0, 1.0, ndl)) * att);
+#ifdef FX_SURFACE
+    if (specular_on) spec += r3.rgb * (spec_char(l, n, v, ht) * att);
+#endif
+}
+void light_vert(vec3 p, vec3 n, vec3 eye, uint layers, out vec3 amb, out vec3 dif, out vec3 spec) {
+    amb = vec3(0.0); dif = vec3(0.0); spec = vec3(0.0);
+    if (light_form == 0) return;
+    vec3 sun, sun_amb, dir;
+    light_sun(layers, amb, sun, sun_amb, dir);
     if (!lit_normals) return;
     float ndl = max(dot(n, -dir), 0.0);
     if (light_form == 1) { amb += sun_amb; dif = sun * ndl; }
     else dif = sun * ndl + sun_amb * (1.0 - ndl);
+    vec3 v = normalize(eye - p);
+#ifdef FX_SURFACE
+    if (specular_on) spec = light_sun_spec(layers) * spec_vert(-dir, n, v);
+#endif
+    int count = light_lamps(layers);
+    bool own = light_own();
+LAMPSVERT
+}
+void light_char(vec3 p, vec3 n, vec3 eye, vec3 fwd, vec3 ht, uint layers, out vec3 amb, out vec3 dif, out vec3 spec) {
+    dif = vec3(0.0); spec = vec3(0.0);
+    vec3 sun, sun_amb, dir;
+    light_sun(layers, amb, sun, sun_amb, dir);
+    if (light_form == 0) { amb = vec3(0.0); return; }
+    if (!lit_normals) return;
+    // SetSunDirection @0x14107b050 (unit_14107ac30_tcreatecharinfo.cpp:262-281) in closed form, as character_lit's: the
+    // camera's flat direction and its direction, both turned 30 degrees down
+    float h = length(fwd.xz), ct = 0.8660254, st = 0.5;
+    vec3 flat_dir = normalize(vec3(fwd.x, 0.0, fwd.z) + vec3(1e-5, 0.0, 0.0));
+    vec3 l = vec3(0.0, st * h, 0.0) - flat_dir * ct;
+    vec3 rim_dir = fwd * ct + (flat_dir * (h * fwd.y) - vec3(0.0, h * h, 0.0)) * st;
+    vec3 v = normalize(eye - p);
+    float rim = max(0.0, -dot(rim_dir, n)) * fresnel_boost * pow(1.0 - min(abs(dot(n, v)), 1.0), fresnel_exponent);
+    float ndl = dot(l, n), hl = 0.5 * ndl + 0.5, i = hl * hl + rim;
+    dif = sun * i + sun_amb * (1.0 - i);
+    if (skin_band) dif += sun * SKIN_COLOR * max(0.0, smoothstep(-1.0, 1.0, ndl) - smoothstep(0.0, 1.0, ndl));
+#ifdef FX_SURFACE
+    if (specular_on) spec = light_sun_spec(layers) * spec_char(l, n, v, ht);
+#endif
+    int count = light_lamps(layers);
+    bool own = light_own();
+LAMPSCHAR
 }";
+
+    // the loops over the field's lights, written out (Godot has no array global uniforms; ms2_lights.gdshaderinc), each
+    // stopping at the first light the field does not have
+    static string Lamps(string call, string tail) => string.Join("\n", Enumerable.Range(0, FieldLights.MaxLights).Select(i =>
+        $"    if (count < {i + 1}) return;\n    {call}, own, {string.Join(", ", Enumerable.Range(0, 6).Select(r => $"ms2_l{i}_{r}"))}, {tail});"));
+
+    static readonly string LightDecl = LightHead.Replace("SKIN_COLOR", "vec3(1.0, 0.2, 0.2)")
+        .Replace("LAMPSVERT", Lamps("lamp_vert(p, n, v", "amb, dif, spec")).Replace("LAMPSCHAR", Lamps("lamp_char(p, n, v, ht, rim", "dif, spec"));
 
     // A map's sample (MAPDECL): its texture transform's rows (map_uv), then the clamp and filter modes (TexMap.Clamp /
     // Filter) through ms2_map_tex's map_tex, the sampler states the client sets from them, shared with the model shaders.
@@ -923,16 +1168,28 @@ void light_vert(vec3 n, uint layers, out vec3 amb, out vec3 dif) {
         if (d.Material.Ho is { } ho) return HoShader(ho, cull + ", depth_draw_never", true, BlendOn(d.AlphaFlags), d.Additive, Unweighted(d.AlphaFlags));
         bool shimmer = d.Material.Mesh.Shimmer;
         bool one = Unweighted(d.AlphaFlags);
-        string key = cull + (one ? " one" : d.Additive ? " add" : " mix") + (shimmer ? " shimmer" : "");
+        var form = !shimmer && d.Material.CharacterMaterial ? QuadForm.Pixel : !shimmer && SoftParticles && d.Material.SoftParticles ? QuadForm.Soft : QuadForm.Plain;
+        string key = cull + (one ? " one" : d.Additive ? " add" : " mix") + (shimmer ? " shimmer" : "") + (form == QuadForm.Plain ? "" : " " + form);
         if (!partShaders.TryGetValue(key, out var sh))
-            partShaders[key] = sh = new Shader { Code = PartFormCode(cull, shimmer, d.Additive, one) };
+            partShaders[key] = sh = new Shader { Code = PartFormCode(cull, shimmer, d.Additive, one, form) };
         return sh;
     }
 
+    /// <summary>The standard quad shader's forms: plain, the character materials' (their light per pixel) and
+    /// SoftParticlesMaterial's (<see cref="SoftParticles"/>).</summary>
+    enum QuadForm { Plain, Pixel, Soft }
+
+    /// <summary>The graphic option advancedEffect (GameOption.xml only, off by default), which also turns the depth of field on:
+    /// SoftParticlesManager is enabled by it (gameoptionstruct.cpp:1987; SetEnabled @0x141773940) and every effect nif registers
+    /// with it as it loads (CNifEffect, nifeffectparam.cpp:797), so the systems naming SoftParticlesMaterial (three) fade in
+    /// front of the scene. With it off the client leaves those systems out altogether (RegisterModel culls them,
+    /// softparticlesmanager.cpp:147, and the click that shows them is off); here they draw without the fade. Set by the field.</summary>
+    internal static bool SoftParticles;
+
     /// <summary>The code of a particle system's standard quad shader form (<see cref="PartShader"/>).</summary>
-    static string PartFormCode(string cull, bool shimmer, bool add, bool one) => shimmer
+    static string PartFormCode(string cull, bool shimmer, bool add, bool one, QuadForm form = QuadForm.Plain) => shimmer
         ? WithShimmer(WithFog(PartCode), true).Replace("PARTCULL", cull + ", fog_disabled").Replace("BLEND", "blend_mix")
-        : WithBlend(WithFog(PartCode).Replace("PARTCULL", cull), add, one);
+        : WithBlend(WithFog(WithDefine(PartCode, form switch { QuadForm.Pixel => "FX_PIXEL", QuadForm.Soft => "FX_SOFT", _ => null })).Replace("PARTCULL", cull), add, one);
 
     /// <summary>The render mode of a face cull (every FaceCull has its own arm: a new one throws here and in
     /// <see cref="Culls"/> until it is mapped, not draw as back-face culled).</summary>
@@ -987,34 +1244,39 @@ void light_vert(vec3 n, uint layers, out vec3 amb, out vec3 dif) {
 
     /// <param name="morphTargets">The offset targets of the mesh's morph (EffectMorph), 0 for none: the vertex adds each
     /// one (CUSTOM0-3) times its weight (morph_w), before the fog reads the vertex.</param>
-    static Shader MeshShader(ModelMesh m, bool add, bool mirrored = false, int morphTargets = 0)
+    static Shader MeshShader(ModelMesh m, bool add, bool mirrored = false, int morphTargets = 0, bool surface = false)
     {
         if (m.Shimmer)
         {
             // the haze writes no depth (ms2_shimmer.gdshaderinc leaves it out behind the scene in fastshimmer mode 0)
             string sstate = CullMode(m.Cull.UnderWorld(mirrored)) + ", depth_draw_never, fog_disabled";
-            string skey = sstate + " shimmer" + (morphTargets > 0 ? " morph" + morphTargets : "");
+            string skey = sstate + " shimmer" + (surface ? " surface" : "") + (morphTargets > 0 ? " morph" + morphTargets : "");
             if (!meshShaders.TryGetValue(skey, out var ssh))
-                meshShaders[skey] = ssh = new Shader { Code = MeshShimmerFormCode(sstate, morphTargets) };
+                meshShaders[skey] = ssh = new Shader { Code = MeshShimmerFormCode(sstate, morphTargets, surface) };
             return ssh;
         }
         bool one = Unweighted(m.AlphaFlags);
-        string state = RenderModes(m, mirrored), key = state + (one ? " one" : add ? " add" : " mix") + (morphTargets > 0 ? " morph" + morphTargets : "");
+        string state = RenderModes(m, mirrored), key = state + (one ? " one" : add ? " add" : " mix") + (surface ? " surface" : "") + (morphTargets > 0 ? " morph" + morphTargets : "");
         if (!meshShaders.TryGetValue(key, out var sh))
         {
-            meshShaders[key] = sh = new Shader { Code = MeshFormCode(state, add, one, morphTargets) };
+            meshShaders[key] = sh = new Shader { Code = MeshFormCode(state, add, one, morphTargets, surface) };
         }
         return sh;
     }
 
+    /// <summary>The shader with a form's define (null: none). FX_SURFACE is the mesh shader of the blocks with a lit surface
+    /// (<see cref="EffectMesh.Surface"/>: the character materials, a normal map, a specular, an environment map), its own form so
+    /// the other meshes do not carry it.</summary>
+    static string WithDefine(string code, string define) => define == null ? code : code.Replace("shader_type spatial;", "shader_type spatial;\n#define " + define);
+
     /// <summary>The code of an effect mesh's shimmer form (<see cref="MeshShader"/>).</summary>
-    static string MeshShimmerFormCode(string state, int morphTargets) =>
-        WithShimmer(WithMorph(WithFog(MeshCode), morphTargets), false).Replace("MESHSTATE", state).Replace("BLEND", "blend_mix");
+    static string MeshShimmerFormCode(string state, int morphTargets, bool surface) =>
+        WithShimmer(WithMorph(WithFog(WithDefine(MeshCode, surface ? "FX_SURFACE" : null)), morphTargets), false).Replace("MESHSTATE", state).Replace("BLEND", "blend_mix");
 
     /// <summary>The code of an effect mesh's standard shader form (<see cref="MeshShader"/>).</summary>
-    static string MeshFormCode(string state, bool add, bool one, int morphTargets)
+    static string MeshFormCode(string state, bool add, bool one, int morphTargets, bool surface)
     {
-        string code = WithMorph(WithFog(MeshCode), morphTargets).Replace("MESHSTATE", state);
+        string code = WithMorph(WithFog(WithDefine(MeshCode, surface ? "FX_SURFACE" : null)), morphTargets).Replace("MESHSTATE", state);
         return WithBlend(WithAlphaTest(code), add, one);
     }
 
@@ -1051,7 +1313,7 @@ void light_vert(vec3 n, uint layers, out vec3 amb, out vec3 dif) {
     // an effect mesh's shader: its _HO technique's (EffectMesh.Ho), else the standard one
     static Shader ShaderOf(EffectMesh em, bool add, bool mirrored, int morphTargets) => em.Ho is { } h
         ? HoShader(h, RenderModes(em.Mesh, mirrored), false, BlendOn(em.Mesh.AlphaFlags), add, Unweighted(em.Mesh.AlphaFlags), morphTargets)
-        : MeshShader(em.Mesh, add, mirrored, morphTargets);
+        : MeshShader(em.Mesh, add, mirrored, morphTargets, em.Surface);
 
     static bool BlendOn(int alphaFlags) => alphaFlags >= 0 && (alphaFlags & 1) != 0;
 
@@ -1180,16 +1442,20 @@ void fragment() {
             foreach (var st in states)
             {
                 foreach (var (bn, add, one) in blends)
-                    yield return ($"effect mesh [{st}] {bn} morph{morph}", MeshFormCode(st, add, one, morph));
+                    foreach (var surface in new[] { false, true })
+                        yield return ($"effect mesh{(surface ? " surface" : "")} [{st}] {bn} morph{morph}", MeshFormCode(st, add, one, morph, surface));
                 yield return ($"effect mask [{st}] opaque morph{morph}", MaskFormCode(st, false, morph));
                 yield return ($"effect mask [{st}] mix morph{morph}", MaskFormCode(st, true, morph));
             }
             foreach (var c in culls)
-                yield return ($"effect mesh shimmer [{c}] morph{morph}", MeshShimmerFormCode(c + ", depth_draw_never, fog_disabled", morph));
+                foreach (var surface in new[] { false, true })
+                    yield return ($"effect mesh shimmer{(surface ? " surface" : "")} [{c}] morph{morph}", MeshShimmerFormCode(c + ", depth_draw_never, fog_disabled", morph, surface));
         }
         foreach (var c in culls)
         {
-            foreach (var (bn, add, one) in blends) yield return ($"effect quad [{c}] {bn}", PartFormCode(c, false, add, one));
+            foreach (var (bn, add, one) in blends)
+                foreach (var form in Enum.GetValues<QuadForm>())
+                    yield return ($"effect quad [{c}] {bn}{(form == QuadForm.Plain ? "" : " " + form)}", PartFormCode(c, false, add, one, form));
             yield return ($"effect quad shimmer [{c}]", PartFormCode(c, true, false, false));
         }
         foreach (var f in CasterForms()) yield return f;
@@ -1243,6 +1509,7 @@ void fragment() {
         var twin = Own(new MeshInstance3D { Mesh = ms.Node.Mesh, MaterialOverride = gm, Name = NodeName(ms.Def.Mesh.Name ?? "mesh", "_glow"), Layers = GlowPass.Bit, CastShadow = GeometryInstance3D.ShadowCastingSetting.Off });
         if (ms.Node.Skin != null) { twin.Skin = ms.Node.Skin; twin.Skeleton = TwinBones; }   // drawn on the same bones (FollowBones)
         ms.Node.AddChild(twin);
+        Draw(ms);
         return gm;
     }
 
@@ -1271,7 +1538,7 @@ void fragment() {
     /// <c>fx_opacity_group</c> parameter once so <c>ms2_fx_opacity</c> dims it live without extra materials.</param>
     public EffectInstance(EffectScene scene, ModelBuilder mb, float duration, int seed, bool useLighting = true, bool effectLod = false, bool partDuration0 = false, bool cycleLit = false, bool danger = false, EffectOpacityGroup opacityGroup = EffectOpacityGroup.Full)
     {
-        this.scene = scene; this.mb = mb; this.useLighting = useLighting; this.cycleLit = cycleLit; this.danger = danger; this.opacityGroup = opacityGroup; rng = new Random(seed);
+        this.scene = scene; this.mb = mb; this.useLighting = useLighting; this.cycleLit = cycleLit; this.danger = danger; this.opacityGroup = opacityGroup; rng = new Random(seed); turbulence = ParticleForces.RandomState(seed);
         world = new Transform3D[scene.Nodes.Count]; done = new bool[scene.Nodes.Count];
         hidden = new bool[scene.Nodes.Count]; hidDone = new bool[scene.Nodes.Count]; visDyn = scene.Nodes.Any(n => n.Vis != null);
         if (effectLod && scene.AnyLod) { lodCulled = new bool[scene.Nodes.Count]; ApplyLod(); }
@@ -1395,7 +1662,7 @@ void fragment() {
                 else { mat.SetShaderParameter(FxParam.HasDetail, true); SetTexture(mat, FxParam.DetailTex, dtex); if (d.DetailOpacity) mat.SetShaderParameter(FxParam.DetailOpacity, true); }
                 // the dark and decal maps on the quad's one texture coordinate, as the detail and glow maps
                 var darkMap = pm.Maps.GetValueOrDefault("dark");
-                var ktex = darkMap?.File != null ? mb.Texture(darkMap.File) : null;
+                var ktex = darkMap?.File != null && !pm.Shimmer ? mb.Texture(darkMap.File) : null;   // not under MS2ShimmerMaterial, as the meshes
                 if (ktex == null) darkMap = null;
                 else { mat.SetShaderParameter(FxParam.HasDark, true); SetTexture(mat, FxParam.DarkTex, ktex); MapModes(mat, darkMap, FxParam.DarkClamp, FxParam.DarkFilter); }
                 var decalMap = pm.Maps.GetValueOrDefault("decal0");
@@ -1411,8 +1678,9 @@ void fragment() {
                 // NiStandardMaterial::HandleInitialSpecAmbDiffEmissiveColor, NiStandardMaterial.cpp:4377-4450). Nearly every
                 // system is AMB_DIFF with E_A_D (flags 40): the emissive is added to the key colour times the light, so a dark key
                 // colour over a dark texture still shows the emissive.
-                // SoftParticlesManager::RegisterModel takes only objects whose material is already SoftParticlesMaterial
-                // (softparticlesmanager.cpp:133-162); three systems name it. STILL-OPEN: their soft-depth opacity is not drawn.
+                // SoftParticlesMaterial (three systems name it) fades in front of the scene (SoftParticles); its depth is the
+                // object's "SoftDepth" number, else the attribute's default 400 (ms2materiallibrary.cpp:297-307)
+                if (SoftParticles && d.Material.SoftParticles && pm.ExtraFloats.TryGetValue("SoftDepth", out float sd)) mat.SetShaderParameter(FxParam.SoftDepth, sd);
                 ps.Shading = new MeshState { Def = d.Material, Mat = mat, Base = tex, BaseKey = baseKey, BaseMap = baseMap, GlowMap = glowMap, DetailMap = detailMap, DarkMap = darkMap, DecalMap = decalMap };
                 SetRows(ps.Shading, baseMap?.Transform, 0, true);
                 SetRows(ps.Shading, glowMap?.Transform, 1, true);
@@ -1425,7 +1693,7 @@ void fragment() {
                 if (vcu.Ambient) mat.SetShaderParameter(FxParam.VcAmb, true);
                 if (vcu.Opacity) mat.SetShaderParameter(FxParam.VcOpacity, true);
                 if (d.Material.AlphaBoost) mat.SetShaderParameter(FxParam.AlphaBoost, true);
-                mat.SetShaderParameter(FxParam.LightForm, EffectMesh.PartLightForm(d.Material.LightForm, useLighting));
+                LightSetup(mat, d.Material);
                 if (cycleLit) mat.SetShaderParameter(FxParam.CycleLit, true);
                 Shade(ps.Shading, 0, false, true);
                 mat.SetShaderParameter(FxParam.Alpha, ps.Shading.LastAlpha = (float)d.Material.Opacity(0, false));
@@ -1517,7 +1785,16 @@ void fragment() {
         ms.Mat.SetShaderParameter(FxParam.Alpha, ms.LastAlpha = a);
         ms.Glow?.SetShaderParameter(FxParam.Alpha, a);
         CastByAlpha(ms, a);
+        Draw(ms);
     }
+
+    /// <summary>
+    /// A standard mesh shows nothing while its material's alpha is 0: the opacity is a product with it, and the blend weights
+    /// the colour by the opacity. Not one whose opacity is its vertex colours', one blended ONE / ONE (Unweighted: the colour
+    /// as it is), one that writes depth (it hides what is behind it at any opacity), or a haze mesh.
+    /// </summary>
+    static bool ClearsAtZero(EffectMesh em) =>
+        em.Ho == null && !em.VertexColors.Opacity && !em.Mesh.Shimmer && !em.Mesh.ZWrite && !Unweighted(em.Mesh.AlphaFlags);
 
     static void RestoreAlpha(MeshState ms)
     {
@@ -1556,7 +1833,8 @@ void fragment() {
         // STILL-OPEN: their order among themselves is the culling (scene) order in the client; Godot sorts them by depth
         // within the priority.
         if (m.NoSort) mat.RenderPriority = NoSortPriority;
-        ms.BaseKey = m.Textures.ContainsKey("base") ? "base" : "shader0";
+        // under a character material custom map 0 is the dye (SurfaceSetup), never the base
+        ms.BaseKey = m.Textures.ContainsKey("base") || em.CharacterMaterial ? "base" : "shader0";
         ms.Base = m.Textures.TryGetValue(ms.BaseKey, out var bn) ? mb.Texture(bn) : null;
         ms.BaseMap = m.Maps.GetValueOrDefault(ms.BaseKey);
         ms.Mat = mat; ms.Add = add;
@@ -1581,7 +1859,8 @@ void fragment() {
                 ms.DetailMap = m.Maps.GetValueOrDefault("detail");
             }
             // the dark and the first decal map (MeshCode's texture colour, in the client's order)
-            if (MapTexture(em, "dark") is { } dkt)
+            // MS2ShimmerMaterial counts the dark map and leaves it out (HandlePreLightTextureApplication @0x142773d60)
+            if (!m.Shimmer && MapTexture(em, "dark") is { } dkt)
             {
                 mat.SetShaderParameter(FxParam.HasDark, true); SetTexture(mat, FxParam.DarkTex, dkt);
                 ms.DarkMap = m.Maps.GetValueOrDefault("dark");
@@ -1612,11 +1891,13 @@ void fragment() {
             {
                 mat.SetShaderParameter(FxParam.AlphaTest, test); mat.SetShaderParameter(FxParam.AlphaRef, m.AlphaThreshold / 255f);
             }
-            mat.SetShaderParameter(FxParam.LightForm, EffectMesh.PartLightForm(em.LightForm, useLighting));
+            LightSetup(mat, em);
+            if (em.Surface) SurfaceSetup(ms, em);
             if (cycleLit) mat.SetShaderParameter(FxParam.CycleLit, true);
             if (m.Normals == null) mat.SetShaderParameter(FxParam.LitNormals, false);
             Shade(ms, 0, false, true);
             mat.SetShaderParameter(FxParam.Alpha, ms.LastAlpha = (float)em.Opacity(0, false));   // the static material alpha (portal meshes are 0.05-0.75)
+            ms.ClearAtZero = ClearsAtZero(em);
         }
         SetupFlips(ms);
         // No shadow of its own: a useShadow part's meshes get a shadow twin (CastShadows). Without useShadow the effect's
@@ -1633,6 +1914,80 @@ void fragment() {
         // a shimmer mesh (MeshShader's shimmer form) draws only on the shimmer layer, which only ShimmerPass draws
         if (m.Shimmer) WatchShimmer(ms.Node);
         return ms;
+    }
+
+    /// <summary>A block's light form and, under a character material, its numbers (NiFloatExtraData FresnelBoost, FresnelExponent,
+    /// ColorBoost with the client's defaults, as ModelBuilder's character material).</summary>
+    void LightSetup(ShaderMaterial mat, EffectMesh em)
+    {
+        mat.SetShaderParameter(FxParam.LightForm, EffectMesh.PartLightForm(em.LightForm, useLighting));
+        // ColorBoost counts without the lights as well: a part with useLighting off, LIGHTING_E
+        if (!em.CharacterMaterial) return;
+        var x = em.Mesh.ExtraFloats;
+        mat.SetShaderParameter(FxParam.FresnelBoost, x.GetValueOrDefault("FresnelBoost", 5f));
+        mat.SetShaderParameter(FxParam.FresnelExponent, x.GetValueOrDefault("FresnelExponent", 4f));
+        mat.SetShaderParameter(FxParam.ColorBoost, x.GetValueOrDefault("ColorBoost", 1f));
+        if (ModelData.StandardMaterialType(em.ActiveMaterial) == 2) mat.SetShaderParameter(FxParam.SkinBand, true);
+    }
+
+    /// <summary>A lit surface's maps and numbers (the mesh shader's FX_SURFACE form, <see cref="EffectMesh.Surface"/>), read from the block as
+    /// ModelBuilder's character material reads a model's.</summary>
+    void SurfaceSetup(MeshState ms, EffectMesh em)
+    {
+        var mat = ms.Mat; var m = em.Mesh;
+        Texture2D Map(string slot) => m.Textures.TryGetValue(slot, out var f) ? mb.Texture(f) : null;
+        void Put(StringName has, StringName tex, Texture2D t) { mat.SetShaderParameter(has, true); SetTexture(mat, tex, t); }
+        if (em.PixelLit) mat.SetShaderParameter(FxParam.PixelLit, true);
+        if (m.PixelLit && MapTexture(em, "normal") is { } nt)
+        {
+            Put(FxParam.HasNormal, FxParam.NormalTex, nt);
+            ms.NormalMap = m.Maps.GetValueOrDefault("normal");
+            if (ms.NormalMap != null) MapModes(mat, ms.NormalMap, FxParam.NormalClamp, FxParam.NormalFilter);
+            SetRows(ms, ms.NormalMap?.Transform, 3, true);
+        }
+        if (em.SpecularLit)
+        {
+            mat.SetShaderParameter(FxParam.SpecularOn, true);
+            mat.SetShaderParameter(FxParam.SpecPower, m.Glossiness > 0 ? m.Glossiness : 1f);
+            ms.Spec = new double[3];
+            Specular(ms, 0, false, true);
+            if (em.HairMaterial && m.Tangents != null && Map("shader1") is { } hair) Put(FxParam.HasHair, FxParam.HairTex, hair);
+        }
+        bool env = em.EnvLit && mb.Texture(m.EnvMap) is { } e && SetEnv(e);
+        bool SetEnv(Texture2D t)
+        {
+            Put(FxParam.HasEnv, FxParam.EnvTex, t);
+            mat.SetShaderParameter(FxParam.EnvU, new Vector3(m.EnvU[0], m.EnvU[1], m.EnvU[2]));
+            mat.SetShaderParameter(FxParam.EnvV, new Vector3(m.EnvV[0], m.EnvV[1], m.EnvV[2]));
+            return true;
+        }
+        if ((em.SpecularLit || env) && Map("gloss") is { } gl)
+        {
+            Put(FxParam.HasGloss, FxParam.GlossTex, gl);
+            ms.GlossMap = m.Maps.GetValueOrDefault("gloss");
+            if (ms.GlossMap != null) MapModes(mat, ms.GlossMap, FxParam.GlossClamp, FxParam.GlossFilter);
+            ms.GlossT = new TexTransform();
+            SetRows(ms, ms.GlossMap?.Transform, 6, true);
+        }
+        if (em.CharacterMaterial)
+        {
+            string ctrl = "shader" + m.ExtraInts.GetValueOrDefault("ColorOverrideMapIndex");
+            if (Map(ctrl) is { } ct)
+            {
+                Put(FxParam.HasCtrl, FxParam.CtrlTex, ct);
+                for (int i = 0; i < 3; i++)
+                    if (m.ExtraColors.TryGetValue("OverrideColor" + i, out var c)) mat.SetShaderParameter(FxParam.DyeColor[i], new Vector3(c[0], c[1], c[2]));
+            }
+        }
+        if (em.GlassMaterial) mat.SetShaderParameter(FxParam.Glass, true);
+    }
+
+    /// <summary>A lit surface's specular colour at effect time t (EffectMesh.SpecularAt), set only when it changed (always when force).</summary>
+    static void Specular(MeshState ms, double t, bool started, bool force)
+    {
+        ms.Def.SpecularAt(t, started, ms.Spec);
+        var s = new Vector3((float)ms.Spec[0], (float)ms.Spec[1], (float)ms.Spec[2]);
+        if (force || s != ms.LastSpec) ms.Mat.SetShaderParameter(FxParam.MatSpecular, ms.LastSpec = s);
     }
 
     static void WatchShimmer(MeshInstance3D node)
@@ -1693,8 +2048,7 @@ void fragment() {
     /// <summary>The shader parameter of the drawn map a flipbook on map key slot replaces, and whether the glow-mask twin
     /// (MaskShader: tex, glow_tex, detail_tex) takes it too; null for a map this state does not draw: the base map with no
     /// texture, a map whose texture did not load, the dark and decal maps of an _HO technique (HoCode has none), its glow
-    /// map without the glow form, a normal map outside an _HO technique, a gloss map outside its dissolve form, and the bump
-    /// and parallax maps.</summary>
+    /// map without the glow form, a normal or gloss map no lit surface reads (SurfaceSetup), and the bump and parallax maps.</summary>
     static (StringName Param, bool Twin) FlipParam(MeshState ms, string slot)
     {
         if (slot == ms.BaseKey) return ms.Base != null ? (FxParam.Tex, true) : (null, false);
@@ -1704,6 +2058,7 @@ void fragment() {
             "detail" when ms.DetailMap != null => (FxParam.DetailTex, true),
             "normal" when ms.NormalMap != null => (FxParam.NormalTex, false),
             "gloss" when ms.Ho is { Dissolve: true } && ms.Def.Mesh.Maps.ContainsKey("gloss") => (FxParam.GlossTex, false),
+            "gloss" when ms.GlossMap != null => (FxParam.GlossTex, false),
             "dark" when ms.DarkMap != null => (FxParam.DarkTex, false),
             "decal0" when ms.DecalMap != null => (FxParam.DecalTex, false),
             _ => (null, false),
@@ -1772,7 +2127,7 @@ void fragment() {
     static bool UvDrawn(MeshState ms, string slot) => slot == ms.BaseKey ? ms.BaseMap != null : slot switch
     {
         "glow" => ms.GlowMap != null, "detail" => ms.DetailMap != null, "normal" => ms.NormalMap != null,
-        "dark" => ms.DarkMap != null, "decal0" => ms.DecalMap != null, _ => false,
+        "dark" => ms.DarkMap != null, "decal0" => ms.DecalMap != null, "gloss" => ms.GlossMap != null, _ => false,
     };
 
     /// <summary>A mesh's colour terms at effect time t (EffectMesh.Shade) as the tint (the emissive), mat_diffuse and
@@ -1789,6 +2144,7 @@ void fragment() {
         if (force || c != ms.LastTint) ms.Mat.SetShaderParameter(FxParam.Tint, ms.LastTint = c);
         if (force || d != ms.LastDif) ms.Mat.SetShaderParameter(FxParam.MatDiffuse, ms.LastDif = d);
         if (force || a != ms.LastAmb) ms.Mat.SetShaderParameter(FxParam.Ambient, ms.LastAmb = a);
+        if (!force && ms.Spec != null) Specular(ms, t, started, false);
     }
 
     /// <summary>An _HO block's maps and constants (HoCode): the base, detail and the technique's other maps with their
@@ -2070,7 +2426,7 @@ void fragment() {
         var zg = z.GlobalTransform;
         float zs = zg.Basis.Column0.Length();
         foreach (var ms in meshes)
-            if (ms.Keyed && ms.Shown) WriteKey(ms, zg, zs, eye, fwd);
+            if (ms.Keyed && ms.Drawn) WriteKey(ms, zg, zs, eye, fwd);
         foreach (var ps in systems)
         {
             if (ps.Clones != null)
@@ -2078,7 +2434,7 @@ void fragment() {
                 for (int i = 0; i < ps.Count; i++)
                     if (ps.Clones[i] is { Shown: true } cl)
                         foreach (var ms in cl.Meshes)
-                            if (ms.Keyed && ms.Shown) WriteKey(ms, zg, zs, eye, fwd);
+                            if (ms.Keyed && ms.Drawn) WriteKey(ms, zg, zs, eye, fwd);
             }
             else if (ps.Keyed && ps.HasCopyBox && ps.HasCopyKey && ps.Shown && ps.Count > 0)
             {
@@ -2119,7 +2475,7 @@ void fragment() {
         var zg = z.GlobalTransform;
         float zs = zg.Basis.Column0.Length();
         foreach (var ms in meshes)
-            if (ms.Keyed && ms.Shown) into.Add((ms.Node, zg * ms.KeyC, ms.KeyR * zs, zg * ms.SortAt,
+            if (ms.Keyed && ms.Drawn) into.Add((ms.Node, zg * ms.KeyC, ms.KeyR * zs, zg * ms.SortAt,
                                                          ms.Bones ? "skin" : ms.HasSkinFrame ? "mesh skin frame" : "mesh", ms.Def.Mesh.Bound));
         foreach (var ps in systems)
         {
@@ -2128,7 +2484,7 @@ void fragment() {
                 for (int i = 0; i < ps.Count; i++)
                     if (ps.Clones[i] is { Shown: true } cl)
                         foreach (var ms in cl.Meshes)
-                            if (ms.Keyed && ms.Shown) into.Add((ms.Node, zg * ms.KeyC, ms.KeyR * zs, zg * ms.SortAt, "clone", ms.Def.Mesh.Bound));
+                            if (ms.Keyed && ms.Drawn) into.Add((ms.Node, zg * ms.KeyC, ms.KeyR * zs, zg * ms.SortAt, "clone", ms.Def.Mesh.Bound));
             }
             else if (ps.Keyed && ps.HasCopyBox && ps.HasCopyKey && ps.Shown && ps.Count > 0)
                 into.Add((ps.Node, zg * ps.CopyKeyC, ps.CopyKeyR * zs, zg * ps.CopyBox.GetCenter(), "copies", ps.Def.Bound));
@@ -2378,7 +2734,37 @@ void fragment() {
         skel.SetBonePoseScale(k, Vector3.Zero);
     }
 
-    static void Show(MeshState ms, bool on) { if (on != ms.Shown) { ms.Shown = on; ms.Node.Visible = on; } }
+    static void Show(MeshState ms, bool on) { ms.Shown = on; Draw(ms); }
+
+    /// <summary>
+    /// Draws the mesh when it is shown and something of it can be seen: most meshes of a skill's effect wait at alpha 0 for
+    /// their keys or have faded out, and each cost its draw and its whole area on the GPU. Called where
+    /// <see cref="MeshState.Shown"/> and where the alpha is set, so a mesh is drawn in the frame its alpha leaves 0; placement,
+    /// keys and uv go on while it is not. A mesh with a glow or a shadow twin (its children) stays: the twin of an unblended
+    /// one draws at any alpha.
+    /// </summary>
+    static void Draw(MeshState ms)
+    {
+        bool on = ms.Shown && !(ms.LastAlpha <= 0f && ms.ClearAtZero && ms.Glow == null && ms.Shadow == null && !ClearDrawn);
+        if (on == ms.Drawn) return;
+        ms.Drawn = on;
+        ms.Node.Visible = on;
+    }
+
+#if MS2_TESTHOOKS
+    /// <summary>The checks: meshes at alpha 0 are drawn too, from their next <see cref="Draw"/> on (<see cref="RedrawClear"/>: at once).</summary>
+    internal static bool ClearDrawn;
+    internal void RedrawClear()
+    {
+        foreach (var ms in meshes) Draw(ms);
+        foreach (var ps in systems)
+            if (ps.Clones != null)
+                foreach (var cl in ps.Clones)
+                    if (cl != null) foreach (var ms in cl.Meshes) Draw(ms);
+    }
+#else
+    const bool ClearDrawn = false;
+#endif
 
     /// <summary>
     /// Whether node i is hidden on this frame: it or a node above it is culled. A node with an NiVisController takes the
@@ -2671,8 +3057,8 @@ void fragment() {
 
     // The uv controllers of one mesh at effect time t: each active controller replaces one component of its map's transform
     // (UvOp); a map without a static transform gets the controller's default one (TexTransform.ControllerDefault). The
-    // base, glow, detail, dark and decal maps are drawn here (and the normal map of an _HO technique), so controllers on a
-    // standard block's normal map have nothing to move.
+    // base, glow, detail, dark and decal maps are drawn here, the normal map of an _HO technique, and a lit surface's normal
+    // and gloss maps (SurfaceSetup).
     // The working transform is rebuilt from the static one each frame and the running controllers replayed over it. The
     // client instead keeps whatever UpdateValue last wrote into the map's transform, so the two differ only when one of two
     // controllers on a map stops (its range is over, or it does not run) while the other runs: here the stopped component
@@ -2685,7 +3071,7 @@ void fragment() {
     static readonly TexTransform NoTransform = TexTransform.ControllerDefault();
     static void AnimateUv(MeshState ms, float t, bool started)
     {
-        bool baseOn = false, glowOn = false, detailOn = false, normalOn = false, darkOn = false, decalOn = false;
+        bool baseOn = false, glowOn = false, detailOn = false, normalOn = false, darkOn = false, decalOn = false, glossOn = false;
         foreach (var op in ms.Def.Uv)
         {
             if (!op.Ctl.Active && !started) continue;
@@ -2696,6 +3082,7 @@ void fragment() {
             else if (op.Slot == "normal" && ms.NormalMap != null) { if (!normalOn) { ms.NormalT.CopyFrom(ms.NormalMap.Transform ?? NoTransform); normalOn = true; } w = ms.NormalT; }
             else if (op.Slot == "dark" && ms.DarkMap != null) { if (!darkOn) { ms.DarkT.CopyFrom(ms.DarkMap.Transform ?? NoTransform); darkOn = true; } w = ms.DarkT; }
             else if (op.Slot == "decal0" && ms.DecalMap != null) { if (!decalOn) { ms.DecalT.CopyFrom(ms.DecalMap.Transform ?? NoTransform); decalOn = true; } w = ms.DecalT; }
+            else if (op.Slot == "gloss" && ms.GlossMap != null) { if (!glossOn) { ms.GlossT.CopyFrom(ms.GlossMap.Transform ?? NoTransform); glossOn = true; } w = ms.GlossT; }
             else continue;
             w.Set(op.Operation, (float)op.Curve(op.Ctl.Local(t)));
         }
@@ -2705,6 +3092,7 @@ void fragment() {
         if (normalOn) SetRows(ms, ms.NormalT, 3, false);
         if (darkOn) SetRows(ms, ms.DarkT, 4, false);
         if (decalOn) SetRows(ms, ms.DecalT, 5, false);
+        if (glossOn) SetRows(ms, ms.GlossT, 6, false);
     }
 
     // the morph's weights at effect time t as morph_w, set only when they differ from the last ones set (always when force)
@@ -2726,13 +3114,13 @@ void fragment() {
         int k = map * 2;
         if (force || a != ms.LastRows[k])
         {
-            var p = map == 0 ? FxParam.BaseR0 : map == 1 ? FxParam.GlowR0 : map == 2 ? FxParam.DetailR0 : map == 3 ? FxParam.NormalR0 : map == 4 ? FxParam.DarkR0 : FxParam.DecalR0;
+            var p = map == 0 ? FxParam.BaseR0 : map == 1 ? FxParam.GlowR0 : map == 2 ? FxParam.DetailR0 : map == 3 ? FxParam.NormalR0 : map == 4 ? FxParam.DarkR0 : map == 5 ? FxParam.DecalR0 : FxParam.GlossR0;
             ms.Mat.SetShaderParameter(p, ms.LastRows[k] = a); ms.Glow?.SetShaderParameter(p, a);
             if (map == 0) ms.Caster?.SetShaderParameter(p, a);
         }
         if (force || b != ms.LastRows[k + 1])
         {
-            var p = map == 0 ? FxParam.BaseR1 : map == 1 ? FxParam.GlowR1 : map == 2 ? FxParam.DetailR1 : map == 3 ? FxParam.NormalR1 : map == 4 ? FxParam.DarkR1 : FxParam.DecalR1;
+            var p = map == 0 ? FxParam.BaseR1 : map == 1 ? FxParam.GlowR1 : map == 2 ? FxParam.DetailR1 : map == 3 ? FxParam.NormalR1 : map == 4 ? FxParam.DarkR1 : map == 5 ? FxParam.DecalR1 : FxParam.GlossR1;
             ms.Mat.SetShaderParameter(p, ms.LastRows[k + 1] = b); ms.Glow?.SetShaderParameter(p, b);
             if (map == 0) ms.Caster?.SetShaderParameter(p, b);
         }
@@ -2798,6 +3186,7 @@ void fragment() {
 
     /// <summary>The gravity, bomb and drag forces on this step, in the effect's space (see Step).</summary>
     readonly List<ParticleForces.Step> forcesNow = new();
+    uint turbulence;   // the random state of the gravity turbulence (ParticleForces.RandomState)
 
     void Step(PSys ps, float dt, bool hide, Vector3 camLocal, Vector3 camRight, Vector3 camUp)
     {
@@ -2870,7 +3259,7 @@ void fragment() {
         // (NiPSGravityForce::Update, NiPSGravityForce.cpp:65-79); its Strength is an acceleration (scaled by psScale) and
         // its Decay is per system-space distance (divided by psScale); an NiPSGravityStrengthCtlr sets the strength
         // (ForceDef.StrengthAt). All three run in the list's order.
-        // STILL-OPEN: gravity turbulence (random, NiPSForceHelpers.inl:786-800) is not read or applied.
+        // Gravity's turbulence is an acceleration too (ParticleForces.Gravity), drawn along this effect's axes.
         forcesNow.Clear();
         for (int fi = 0; fi < d.Forces.Count; fi++)
         {
@@ -2886,6 +3275,7 @@ void fragment() {
                     Kind = f.Kind, Pos = new(w.Origin.X, w.Origin.Y, w.Origin.Z), Dir = new(dir.X, dir.Y, dir.Z),
                     DecayType = f.DecayType, SymmType = f.SymmType, ForceType = f.ForceType, Percentage = (float)f.Percentage,
                     DeltaV = (float)f.DeltaV * psScale, Strength = (float)f.StrengthAt(t) * psScale,
+                    Turbulence = ParticleForces.TurbulenceAmount(f.Turbulence, f.TurbulenceScale) * psScale,
                     Decay = f.Kind == ForceKind.Gravity ? (psScale != 0 ? (float)f.Decay / psScale : 0) : (float)f.Decay * psScale,
                     Range = f.Range >= float.MaxValue ? float.MaxValue : (float)f.Range * psScale,
                     Falloff = f.RangeFalloff >= float.MaxValue ? float.MaxValue : (float)f.RangeFalloff * psScale,
@@ -2927,7 +3317,7 @@ void fragment() {
                 var p0 = ps.Pos[i];
                 var pn = new System.Numerics.Vector3(p0.X, p0.Y, p0.Z);
                 var vn = new System.Numerics.Vector3(v.X, v.Y, v.Z);
-                vn = ParticleForces.Apply(vn, pn, forcesNow, dt);
+                vn = ParticleForces.Apply(vn, pn, forcesNow, dt, ref turbulence);
                 v = new Vector3(vn.X, vn.Y, vn.Z);
             }
             // then the colliders (ParticleColliders.Step): a particle that hits one moves to the hit and bounces, and the

@@ -15,12 +15,11 @@ namespace Ms2.Ui.Hud;
 /// common string 0x272 (tag "errorEdit") and resets; the box's yes leaves. The part-changed listeners (vfunc_1/2/3 @0x1419bd330 /
 /// @0x1419bd3c0 / @0x1419bd460) switch the buttons on when the edit item is the one changed; a worn-item change (vfunc_24
 /// @0x1419bd210) switches them off.</para>
-/// <para>STILL-OPEN: the Customize's send packets (the host leaves them unset: their bodies need the free-try byte, the sale context
-/// and CItem::WriteItemBody, none recovered), so a save sends nothing; the camera edit dialog 0x4ef2 (<see cref="CameraEnable"/>
-/// reports the drag state, the host decides), the scene's setItemEditMode (UISceneGameBeautyShop vfunc_50 @0x141ac8290), the player
-/// state 0xe and FUN_14166cc40(0x4c) of a worn-item change, the hair-apply effect (<see cref="PlayApplyEffect"/>), the item event
-/// listener's registration (the host calls <see cref="OnItemUpdated"/>), the NotifyChangeActiveMyCodiTab post (the host calls
-/// <see cref="OnCodiTabChanged"/>) and the guide text constant (Constants m_cc50, <see cref="GuideText"/>).</para>
+/// <para>The Customize's sends are <see cref="WireCustomizeSends"/>. The host gives the camera edit dialog 0x4ef2
+/// (<see cref="CameraEnable"/>), the player state 0xe with its sub 0x4c and the effect of a worn-item change
+/// (<see cref="PlayApplyEffect"/>), the item event listener (<see cref="OnItemUpdated"/>), the NotifyChangeActiveMyCodiTab post
+/// (<see cref="OnCodiTabChanged"/>) and the guide text constant (Constants m_cc50, <see cref="GuideText"/>); the scene's
+/// setItemEditMode (UISceneGameBeautyShop vfunc_50 @0x141ac8290) is <see cref="SceneGameBeautyShopController"/>'s.</para>
 /// </summary>
 public sealed class ItemEditDialogController : UiController, IItemDragListener
 {

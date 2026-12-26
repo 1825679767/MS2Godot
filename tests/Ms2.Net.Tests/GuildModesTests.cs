@@ -62,6 +62,7 @@ public class GuildModesTests {
         (new GuildEventOpenRequest(1), 0x63, 96),
         (new GuildEventJoinRequest(1), 0x64, 97),
         (new GuildMailRequest("t", "b"), 0x47, 69),
+        (new GuildExtendCapacityRequest(), 0x42, 64),
     };
 
     [Test]
@@ -79,7 +80,7 @@ public class GuildModesTests {
             Assert.That(w.Buffer.AsSpan(0, w.Length).ToArray(), Is.EqualTo(k), name + " plain write");
             checkedSends++;
         }
-        Assert.That(checkedSends, Is.EqualTo(38));
+        Assert.That(checkedSends, Is.EqualTo(39));
     }
 
     /// <summary>The guild house sends' bodies (guildmanager.cpp): the enter has none (:932), the upgrade and the theme change
@@ -138,25 +139,23 @@ public class GuildModesTests {
 
     [Test]
     public void TheSendMapCoversEveryKmsSender() {
-        // 39 KMS guild modes (guildmanager.cpp), each with its own GMS2 mode.
-        Assert.That(GuildModes.Gms2Send, Has.Count.EqualTo(39));
-        Assert.That(GuildModes.Gms2Send.Values.Distinct().Count(), Is.EqualTo(39));
+        // 39 KMS guild modes (guildmanager.cpp) and the global client's request for more places, each with its own GMS2 mode.
+        Assert.That(GuildModes.Gms2Send, Has.Count.EqualTo(40));
+        Assert.That(GuildModes.Gms2Send.Values.Distinct().Count(), Is.EqualTo(40));
         foreach (var (p, kms, gms2) in Sends) Assert.That(GuildModes.Gms2Send[kms], Is.EqualTo(gms2), p.GetType().Name);
         foreach (var (kms, gms2) in GuildModes.Gms2Send) {
             Assert.That(GuildModes.Send(kms, Kms), Is.EqualTo(kms));
             Assert.That(GuildModes.Send(kms, Gms), Is.EqualTo(gms2));
         }
-        // GMS2 64 is the GMS2 client's own send (no KMS sender).
-        Assert.That(GuildModes.Gms2Send.Values, Does.Not.Contain((byte) 64));
     }
 
     [Test]
     public void AnUnmappedSendModeNamesTheModeOnGms2() {
-        // 0x42 is a KMS receive type with no KMS sender: no GMS2 row. KMS passes every byte through.
-        Assert.That(GuildModes.Gms2Send.ContainsKey(0x42), Is.False);
-        var e = Assert.Throws<InvalidOperationException>(() => GuildModes.Send(0x42, Gms));
-        Assert.That(e.Message, Does.Contain("0x42"));
-        Assert.That(GuildModes.Send(0x42, Kms), Is.EqualTo((byte) 0x42));
+        // 0x36 is a KMS receive type with no KMS sender: no GMS2 row. KMS passes every byte through.
+        Assert.That(GuildModes.Gms2Send.ContainsKey(0x36), Is.False);
+        var e = Assert.Throws<InvalidOperationException>(() => GuildModes.Send(0x36, Gms));
+        Assert.That(e.Message, Does.Contain("0x36"));
+        Assert.That(GuildModes.Send(0x36, Kms), Is.EqualTo((byte) 0x36));
     }
 
     [Test]

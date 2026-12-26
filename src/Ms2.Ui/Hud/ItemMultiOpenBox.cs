@@ -6,8 +6,7 @@ namespace Ms2.Ui.Hud;
 /// The state and timing of UIItemMultiOpenBoxDialog (client/ms2/uiitemmultiopenboxdialog.cpp, UI id 0x4f88, type name
 /// "ItemMultiOpenBoxDialog"): the box being opened, how many are left, and the one RequestItemBox in flight. The dialog opens
 /// the boxes in batches: 500 ms after it loads, then 100 ms after each "opened" answer, it sends min(left, multiOpenMax).
-/// <para>STILL-OPEN: the movie itself (setItem, m_count text, OnCancel from the movie, the item info slot, the inventory
-/// dialog flag AddFlags(2) on close); here only the packet logic is ported.</para>
+/// <para>Only the packet logic is here; the movie is <see cref="ItemMultiOpenBoxController"/>'s.</para>
 /// </summary>
 public sealed class ItemMultiOpenBox
 {

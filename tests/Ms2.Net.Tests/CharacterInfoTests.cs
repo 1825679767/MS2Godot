@@ -24,6 +24,22 @@ public class CharacterInfoTests {
 
     static byte[] Bytes(Ms2.Net.Wire.IOutPacket p) { var w = new ByteWriter(); p.Write(w); return w.Buffer.AsSpan(0, w.Length).ToArray(); }
 
+    /// <summary>The global RequestAdd (@0x1406babf0 in its exe) writes the mode and the stat only, and one packet is one point.</summary>
+    [Test] public void AGlobalStatPointRequestNamesTheStatOnly() {
+        static byte[] As(Ms2.Net.Wire.IOutPacket p, ProtocolProfile profile) {
+            var w = new ByteWriter();
+            if (p is Ms2.Net.Wire.IProfileOutPacket q) q.Write(w, profile); else p.Write(w);
+            return w.Buffer.AsSpan(0, w.Length).ToArray();
+        }
+        var three = new AttributePointAddRequest(0x11, 3);
+        Assert.That(three.For(ProtocolProfile.Gms2).Select(p => As(p, ProtocolProfile.Gms2)),
+            Is.EqualTo(new[] { new byte[] { 2, 0x11 }, new byte[] { 2, 0x11 }, new byte[] { 2, 0x11 } }), "three held points");
+        Assert.That(new AttributePointAddRequest(0, 1).For(ProtocolProfile.Gms2).Select(p => As(p, ProtocolProfile.Gms2)),
+            Is.EqualTo(new[] { new byte[] { 2, 0 } }), "a tap");
+        Assert.That(three.For(ProtocolProfile.Kms2525).Select(p => As(p, ProtocolProfile.Kms2525)),
+            Is.EqualTo(new[] { new byte[] { 2, 0x11, 3, 0, 0, 0 } }), "the Korean packet carries the points");
+    }
+
     [Test] public void StatPointRequestsAreTheStatPointManagersSends() {
         // RequestAdd / RequestReset (statpointmanager.cpp:124-151): SendOp AttributePoint, mode 2 u8 stat i32 amount, mode 3 alone
         Assert.That(ProtocolProfile.Gms2.Number(Outbound.AttributePoint), Is.EqualTo((ushort)0x9A));

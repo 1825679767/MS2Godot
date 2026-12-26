@@ -64,8 +64,8 @@ internal static class StartupHook
         }
         var formats = alc.LoadFromAssemblyName(new AssemblyName("Ms2.Formats"));
         var cacheStore = formats.GetType("Ms2.Formats.Cache.CacheStore") ?? throw new InvalidOperationException("missing CacheStore");
-        if (cacheStore.GetField("Of")!.GetValue(null) == null)
-            throw new InvalidOperationException("DataCache.Init did not register CacheStore.Of");
+        if (cacheStore.GetField("Logged")!.GetValue(null) == null)
+            throw new InvalidOperationException("DataCache.Init did not register CacheStore.Logged");
         Console.WriteLine($"MODULE_INIT_OK ({sw.Elapsed.TotalMilliseconds:F1} ms): {summary}");
         Environment.Exit(0);
     }

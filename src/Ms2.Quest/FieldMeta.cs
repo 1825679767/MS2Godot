@@ -1,5 +1,5 @@
 using System.Globalization;
-using System.Xml;
+using System.Text;
 using Ms2.Formats.Text;
 using Ms2.Formats.Pack;
 
@@ -98,106 +98,68 @@ public sealed class FieldMeta
         return seen.ToList();
     }
 
-    /// <summary>The table read from the pack set, streamed (<see cref="XmlRows"/>: the text and reader XDocument.Parse uses).</summary>
-    public static FieldMeta Load(PackSet packs)
-    {
-        using var r = XmlRows.Open(packs.Read(Archive, EntryOf(packs) ?? Entry));
-        return Read(r);
-    }
+    /// <summary>The table read from the pack set's file, from its bytes (<see cref="TableXml"/>).</summary>
+    public static FieldMeta Load(PackSet packs) => Read(TableXml.Read(packs, Archive, EntryOf(packs) ?? Entry));
 
-    public static FieldMeta Parse(string xml)
-    {
-        using var r = XmlRows.Open(new StringReader(xml));
-        return Read(r);
-    }
+    public static FieldMeta Parse(string xml) => Read(TableXml.Read(Encoding.UTF8.GetBytes(xml)));
 
     /// <summary>
     /// The root's &lt;npc&gt; (their &lt;field&gt; children), &lt;taxiStation&gt; and &lt;fieldPortal&gt; (their &lt;portal&gt;
     /// children) read in one pass in document order. Each kind fills its own tables, in the order of its own elements, so
-    /// this gives the tables a pass per kind (npc, then taxi, then portal) gives. The whole text is read, so malformed XML
-    /// throws.
+    /// this gives the tables a pass per kind (npc, then taxi, then portal) gives.
     /// </summary>
-    static FieldMeta Read(XmlReader r)
+    static FieldMeta Read(TableXml table)
     {
         var m = new FieldMeta();
         var indoorPortals = m.IndoorPortals;
         var outdoor = new Dictionary<int, bool>();          // outdoor[nField] = (indoor == 0): a later fieldPortal of the field decides
         var portals = new List<(int Type, int Target, int Id, int Indoor)>();
-        if (r.MoveToContent() != XmlNodeType.Element) throw new XmlException("fieldmetadata: no root element");
-        bool empty = r.IsEmptyElement;
-        r.Read();
-        while (!empty && !r.EOF && r.Depth >= 1)
+        foreach (var r in table.Root.Elements())
         {
-            if (r.NodeType != XmlNodeType.Element || r.NamespaceURI.Length != 0) { r.Read(); continue; }
-            switch (r.LocalName)
+            if (r.Is("npc"))
             {
-                case "npc":
+                int id = Int(r, "id");
+                foreach (var f in r.Elements("field"))
                 {
-                    int id = Int(r, "id");
-                    ForChildren(r, "field", f =>
+                    int field = Int(f, "id");
+                    Add(m.NpcFields, id, field);
+                    Add(m.FieldNpcs, field, id);
+                    if (f["startTime"] is { } start && f["endTime"] is { } end
+                        && ParseTimeString(start, out long from) && ParseTimeString(end, out long to))
                     {
-                        int field = Int(f, "id");
-                        if (!m.NpcFields.TryGetValue(id, out var l)) m.NpcFields[id] = l = new List<int>();
-                        l.Add(field);
-                        if (!m.FieldNpcs.TryGetValue(field, out var n)) m.FieldNpcs[field] = n = new List<int>();
-                        n.Add(id);
-                        if (f.GetAttribute("startTime") is { } start && f.GetAttribute("endTime") is { } end
-                            && ParseTimeString(start, out long from) && ParseTimeString(end, out long to))
-                        {
-                            m.TimedNpcFields.Add((id, field));
-                            m.NpcFieldTimes[(id, field)] = (from, to);
-                        }
-                    });
-                    break;
-                }
-                case "interactObject":
-                case "liftable":
-                case "pet":
-                {
-                    var into = r.LocalName == "liftable" ? m.LiftableFields : r.LocalName == "pet" ? m.PetFields : m.InteractFields;
-                    int id = Int(r, "id");
-                    ForChildren(r, "field", f =>
-                    {
-                        if (!into.TryGetValue(id, out var l)) into[id] = l = new List<int>();
-                        l.Add(Int(f, "id"));
-                    });
-                    break;
-                }
-                case "taxiStation":
-                    m.TaxiStations[Int(r, "field")] = r.GetAttribute("IsHomePrivilege") is "1" or "true";
-                    r.Skip();
-                    break;
-                case "fieldPortal":
-                {
-                    int field = Int(r, "field");
-                    bool isOutdoor = Int(r, "indoor") == 0;
-                    portals.Clear();
-                    ForChildren(r, "portal", p => portals.Add((Int(p, "portalType"), Int(p, "targetField"), Int(p, "id"), Int(p, "portalIndoor"))));
-                    var targets = new List<int>();
-                    foreach (var p in portals)
-                    {
-                        if (p.Type == 0) targets.Add(p.Target);
-                        else if (p.Type == 8)
-                        {
-                            if (!m.PortalType8.TryGetValue(field, out var t8)) m.PortalType8[field] = t8 = new List<int>();
-                            if (!t8.Contains(p.Id)) t8.Add(p.Id);
-                        }
+                        m.TimedNpcFields.Add((id, field));
+                        m.NpcFieldTimes[(id, field)] = (from, to);
                     }
-                    m.PortalFields.Add(field);
-                    m.PortalTargets[field] = targets;
-                    var indoor = new List<int>();
-                    foreach (var p in portals)
-                        if (p.Indoor != 0 && !indoor.Contains(p.Target)) indoor.Add(p.Target);
-                    indoorPortals[field] = indoor;
-                    outdoor[field] = isOutdoor;
-                    break;
                 }
-                default:
-                    r.Skip();
-                    break;
+            }
+            else if (r.Is("interactObject")) Fields(m.InteractFields, r);
+            else if (r.Is("liftable")) Fields(m.LiftableFields, r);
+            else if (r.Is("pet")) Fields(m.PetFields, r);
+            else if (r.Is("taxiStation")) m.TaxiStations[Int(r, "field")] = r["IsHomePrivilege"] is "1" or "true";
+            else if (r.Is("fieldPortal"))
+            {
+                int field = Int(r, "field");
+                portals.Clear();
+                foreach (var p in r.Elements("portal")) portals.Add((Int(p, "portalType"), Int(p, "targetField"), Int(p, "id"), Int(p, "portalIndoor")));
+                var targets = new List<int>();
+                foreach (var p in portals)
+                {
+                    if (p.Type == 0) targets.Add(p.Target);
+                    else if (p.Type == 8)
+                    {
+                        if (!m.PortalType8.TryGetValue(field, out var t8)) m.PortalType8[field] = t8 = new List<int>();
+                        if (!t8.Contains(p.Id)) t8.Add(p.Id);
+                    }
+                }
+                m.PortalFields.Add(field);
+                m.PortalTargets[field] = targets;
+                var indoor = new List<int>();
+                foreach (var p in portals)
+                    if (p.Indoor != 0 && !indoor.Contains(p.Target)) indoor.Add(p.Target);
+                indoorPortals[field] = indoor;
+                outdoor[field] = Int(r, "indoor") == 0;
             }
         }
-        while (r.Read()) { }
         foreach (int field in AtlMapOrder(indoorPortals.Keys).Where(f => outdoor[f]))
         {
             var done = new List<int>();
@@ -289,21 +251,19 @@ public sealed class FieldMeta
         return true;
     }
 
-    static int Int(XmlReader e, string a) =>
-        int.TryParse(e.GetAttribute(a), NumberStyles.Integer, CultureInfo.InvariantCulture, out var v) ? v : 0;
+    static int Int(TableXml.Node e, string a) =>
+        int.TryParse(e[a], NumberStyles.Integer, CultureInfo.InvariantCulture, out var v) ? v : 0;
 
-    /// <summary>With the reader on an element's start tag: <paramref name="each"/> on every direct child named
-    /// <paramref name="name"/> (on its start tag), then the reader past the element's end.</summary>
-    static void ForChildren(XmlReader r, string name, Action<XmlReader> each)
+    static void Add(Dictionary<int, List<int>> into, int key, int value)
     {
-        if (r.IsEmptyElement) { r.Read(); return; }
-        int depth = r.Depth;
-        r.Read();
-        while (r.Depth > depth)
-        {
-            if (r.NodeType == XmlNodeType.Element && r.Depth == depth + 1 && r.LocalName == name && r.NamespaceURI.Length == 0) each(r);
-            r.Read();
-        }
-        r.Read();                                           // the end tag
+        if (!into.TryGetValue(key, out var l)) into[key] = l = new List<int>();
+        l.Add(value);
+    }
+
+    /// <summary>The fields (its &lt;field&gt; children) the thing of <paramref name="r"/> is in.</summary>
+    static void Fields(Dictionary<int, List<int>> into, TableXml.Node r)
+    {
+        int id = Int(r, "id");
+        foreach (var f in r.Elements("field")) Add(into, id, Int(f, "id"));
     }
 }

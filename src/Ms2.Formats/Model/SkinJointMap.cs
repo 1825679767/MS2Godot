@@ -17,9 +17,38 @@ namespace Ms2.Formats.Model;
 public sealed class SkinJointMap
 {
     public readonly int[] Used;
-    public readonly int[] Compact;
+    /// <summary>Per bone of the model up to the last one a slot names: its place in <see cref="Used"/>, -1 for one with no weight.</summary>
+    public readonly int[] At;
+    public int[] Compact => compact ??= CompactOf(geometry);
+    int[] compact;
+    readonly MeshGeometry geometry;
 
-    SkinJointMap(int[] used, int[] compact) { Used = used; Compact = compact; }
+    SkinJointMap(int[] used, int[] at, int[] compact, MeshGeometry geometry = null) { Used = used; At = at; this.compact = compact; this.geometry = geometry; }
+
+    /// <summary>The map of a mesh whose arrays its reader holds; <see cref="Compact"/> is made when asked for.</summary>
+    public static SkinJointMap Of(MeshGeometry g)
+    {
+        if (!g.Has(MeshArray.Joints) || !g.Has(MeshArray.Weights)) return null;
+        var marks = new byte[ushort.MaxValue + 1];
+        g.Joints(marks);
+        int max = Array.LastIndexOf(marks, (byte)1);
+        var at = new int[max + 1];
+        var used = new List<int>();
+        for (int b = 0; b <= max; b++)
+        {
+            at[b] = marks[b] != 0 ? used.Count : -1;
+            if (marks[b] != 0) used.Add(b);
+        }
+        return new SkinJointMap(used.ToArray(), at, null, g);
+    }
+
+    int[] CompactOf(MeshGeometry g)
+    {
+        var o = new int[g.Count(MeshArray.Joints)];
+        g.Copy(MeshArray.Joints, o);
+        for (int i = 0; i < o.Length; i++) o[i] = o[i] >= 0 && o[i] < At.Length && At[o[i]] >= 0 ? At[o[i]] : 0;
+        return o;
+    }
 
     public static SkinJointMap Of(int[] joints, float[] weights)
     {
@@ -37,6 +66,6 @@ public sealed class SkinJointMap
         for (int b = 0, k = 0; b < at.Length; b++) if (at[b] == 0) { used[k] = b; at[b] = k++; }
         var compact = new int[joints.Length];
         for (int i = 0; i < joints.Length; i++) compact[i] = joints[i] >= 0 && at[joints[i]] >= 0 ? at[joints[i]] : 0;
-        return new SkinJointMap(used, compact);
+        return new SkinJointMap(used, at, compact);
     }
 }

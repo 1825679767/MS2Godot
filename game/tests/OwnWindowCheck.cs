@@ -331,6 +331,24 @@ public partial class OwnWindowCheck : Node
         await Click("ok");
         await Closed("OK");
 
+        // the note about a crash comes at the same start: it lies over the news and goes first, then the news take the click
+        MessageBoxLayer.Ensure(this);
+        await Frames(5);
+        CrashReport.Show();
+        await Opened(NewsWindow.Open(WhatsNew.All));
+        await Picture("behind a message box");
+        Check(!MessageBoxQueue.IsIdle && open.Layer < UiCanvasOrder.MessageBox, "the window lies over a message box");
+        Check(!OwnWindow.GoBack(GetTree().Root), "the back key goes to the window behind a message box");
+        await Press(Key.Escape);
+        await ToSignal(GetTree().CreateTimer(0.8), SceneTreeTimer.SignalName.Timeout);
+        Check(MessageBoxQueue.IsIdle && IsOpen, "Escape does not close the message box alone");
+        Check(open.Layer > UiCanvasOrder.MessageBox, "the window does not come back to the front");
+        await Click("ok");
+        await Closed("OK after a message box");
+
+        // the notes follow the language on the screen, also where the kr folder holds English
+        Check(NewsWindow.Korean == Ms2.Formats.World.GameStrings.IsKorean(NativeUi.Str("$s_word_confirm")), "the notes are not in the language of the game's texts");
+
         // both languages, closed by the pad
         foreach (bool korean in new[] { true, false })
         {

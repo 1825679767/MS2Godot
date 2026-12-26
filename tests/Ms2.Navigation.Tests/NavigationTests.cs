@@ -64,127 +64,62 @@ public class NavigationTests
 
     [Test]
     [GameData]
-    public void TriaBuildsCachesAndFindsPath()
+    public void TriaBuildsAndFindsPath()
     {
         var (packs, spec) = Data();
-        var assets = AssetIndex.For(packs);
         var flats = new FlatLibrary(packs);
-        var dir = Path.Combine(Path.GetTempPath(), "ms2nav-test-" + Guid.NewGuid().ToString("N"));
-        try
+        var nav = FieldNavigation.Build(packs, AssetIndex.For(packs), spec, flats, Tria);
+        Assert.That(nav, Is.Not.Null, "Tria has navigation geometry");
+
+        // spawn point of the field: the first PC spawn entity, snapped to the mesh
+        var map = FieldMap.Load(packs, flats, Tria);
+        var spawn = map.Entities.FirstOrDefault(e => e.ModelName == "SpawnPointPC");
+        Assert.That(spawn, Is.Not.Null);
+        var p = spawn.Position;
+        var on = nav.ClosestPoint(p.X, p.Y, p.Z);
+        Assert.That(on, Is.Not.Null, "spawn point lies on the navmesh");
+        TestContext.Out.WriteLine($"spawn {p.X:F0},{p.Y:F0},{p.Z:F0} -> {on.Value.x:F0},{on.Value.y:F0},{on.Value.z:F0}");
+
+        // some portal of the field is reachable from the spawn point over the mesh
+        int found = 0, tried = 0;
+        foreach (var portal in map.Entities.Where(e => e.HasMixin("Portal")).Take(20))
         {
-            var nav = FieldNavigation.Load(packs, assets, spec, flats, Tria, dir);
-            Assert.That(nav, Is.Not.Null, "Tria has navigation geometry");
-            Assert.That(Directory.GetFiles(dir, "*.navmesh").Length, Is.EqualTo(1));
-            var cached = FieldNavigation.Load(packs, assets, spec, flats, Tria, dir);   // second load reads the file
-            Assert.That(cached, Is.Not.Null);
-
-            // spawn point of the field: the first PC spawn entity, snapped to the mesh
-            var map = FieldMap.Load(packs, flats, Tria);
-            var spawn = map.Entities.FirstOrDefault(e => e.ModelName == "SpawnPointPC");
-            Assert.That(spawn, Is.Not.Null);
-            var p = spawn.Position;
-            var on = cached.ClosestPoint(p.X, p.Y, p.Z);
-            Assert.That(on, Is.Not.Null, "spawn point lies on the navmesh");
-            TestContext.Out.WriteLine($"spawn {p.X:F0},{p.Y:F0},{p.Z:F0} -> {on.Value.x:F0},{on.Value.y:F0},{on.Value.z:F0}");
-
-            // some portal of the field is reachable from the spawn point over the mesh
-            int found = 0, tried = 0;
-            foreach (var portal in map.Entities.Where(e => e.HasMixin("Portal")).Take(20))
-            {
-                var q = portal.Position;
-                var to = cached.ClosestPoint(q.X, q.Y, q.Z);
-                if (to == null) continue;
-                tried++;
-                var path = cached.FindPath(on.Value.x, on.Value.y, on.Value.z, to.Value.x, to.Value.y, to.Value.z);
-                if (path != null && path.Count >= 2) found++;
-            }
-            TestContext.Out.WriteLine($"portals on the mesh {tried}, reachable {found}");
-            Assert.That(found, Is.GreaterThan(0));
+            var q = portal.Position;
+            var to = nav.ClosestPoint(q.X, q.Y, q.Z);
+            if (to == null) continue;
+            tried++;
+            var path = nav.FindPath(on.Value.x, on.Value.y, on.Value.z, to.Value.x, to.Value.y, to.Value.z);
+            if (path != null && path.Count >= 2) found++;
         }
-        finally { if (Directory.Exists(dir)) Directory.Delete(dir, true); }
-    }
-
-    [Test]
-    [GameData]
-    public void PrepareBuildsUnlessTheLoadsOwnFileIsThere()
-    {
-        var (packs, spec) = Data();
-        var assets = AssetIndex.For(packs);
-        var flats = new FlatLibrary(packs);
-        var dir = Path.Combine(Path.GetTempPath(), "ms2nav-test-" + Guid.NewGuid().ToString("N"));
-        try
-        {
-            Assert.That(FieldNavigation.Prepare(packs, assets, spec, flats, Tria, dir), Is.True, "empty cache: built");
-            var exact = Directory.GetFiles(dir, "*.navmesh").Single();
-            var staleKey = Path.Combine(dir, $"{Tria}.v{NavConfig.Version}.0000000000000000.navmesh");
-            var oldVersion = Path.Combine(dir, $"{Tria}.v0.0000000000000000.navmesh");
-            var other = Path.Combine(dir, "02000002_other.v1.0000000000000000.navmesh");
-            File.Copy(exact, staleKey);
-            File.Copy(exact, oldVersion);
-            File.Copy(exact, other);
-
-            Assert.That(FieldNavigation.Prepare(packs, assets, spec, flats, Tria, dir), Is.False, "the load's own file: not built");
-            Assert.That(Directory.GetFiles(dir, "*.navmesh").OrderBy(f => f), Is.EqualTo(new[] { other, exact }.OrderBy(f => f)),
-                "the field's files of another key or version are deleted, another field's are kept");
-
-            File.Move(exact, staleKey);   // the file of the data before a patch: a load would not read it
-            Assert.That(FieldNavigation.Prepare(packs, assets, spec, flats, Tria, dir), Is.True, "only a stale-key file: built");
-            Assert.That(File.Exists(exact), Is.True);
-            Assert.That(File.Exists(staleKey), Is.False);
-            Assert.That(FieldNavigation.Load(packs, assets, spec, flats, Tria, dir), Is.Not.Null);
-
-            // the record a later launch checks instead of the geometry
-            Assert.That(FieldNavigation.Current(Tria, dir, "a"), Is.False, "nothing recorded");
-            Assert.That(FieldNavigation.Prepare(packs, assets, spec, flats, Tria, dir, "a"), Is.False);
-            Assert.That(FieldNavigation.Current(Tria, dir, "a"), Is.True, "recorded with its inputs");
-            Assert.That(FieldNavigation.Current(Tria, dir, "b"), Is.False, "other inputs (a patched archive)");
-
-            // other game files with a field of the same name: each keeps its own, and neither is built again at the next change
-            var others = Path.Combine(dir, $"{Tria}.v{NavConfig.Version}.1111111111111111.navmesh");
-            File.Copy(exact, others);
-            var record = Path.Combine(dir, Tria + ".inputs");
-            File.AppendAllText(record, File.ReadAllLines(record)[0].Split('\t')[0] + "-other\t" + Path.GetFileName(others) + "\n");
-            Assert.That(FieldNavigation.Prepare(packs, assets, spec, flats, Tria, dir, "b"), Is.False);
-            Assert.That(new[] { "a", "b", "a-other" }.Select(i => FieldNavigation.Current(Tria, dir, i)), Is.All.True);
-            FieldNavigation.Forget(dir, inputs => inputs.EndsWith("-other", StringComparison.Ordinal));
-            Assert.That((File.Exists(others), File.Exists(exact), FieldNavigation.Current(Tria, dir, "a")), Is.EqualTo((false, true, true)), "files no server uses any more go");
-
-            File.Delete(exact);
-            Assert.That(FieldNavigation.Current(Tria, dir, "a"), Is.False, "the file it named is gone");
-        }
-        finally { if (Directory.Exists(dir)) Directory.Delete(dir, true); }
+        TestContext.Out.WriteLine($"portals on the mesh {tried}, reachable {found}");
+        Assert.That(found, Is.GreaterThan(0));
     }
 
     /// <summary>
-    /// A load given the inputs its field was recorded with reads the file the record names without building the field's
-    /// geometry (the key is computed from it); a load that computed the key records it for the next one.
+    /// A navmesh build is seconds of CPU and hundreds of MB of allocations. Nothing in the game needs one but the debug
+    /// view, so only switching that on builds one: no field load, no setup step and no loading screen does.
     /// </summary>
     [Test]
-    [GameData]
-    public void ARecordedLoadSkipsTheGeometry()
+    public void OnlyTheDebugViewBuildsANavmesh()
     {
-        var (packs, spec) = Data();
-        var assets = AssetIndex.For(packs);
-        var flats = new FlatLibrary(packs);
-        var dir = Path.Combine(Path.GetTempPath(), "ms2nav-test-" + Guid.NewGuid().ToString("N"));
-        try
-        {
-            Assert.That(FieldNavigation.Load(packs, assets, spec, flats, Tria, dir, default, "a"), Is.Not.Null, "built");
-            Assert.That(FieldNavigation.Current(Tria, dir, "a"), Is.True, "the build recorded its inputs");
-            long Bytes(string inputs)
-            {
-                long b0 = GC.GetTotalAllocatedBytes(true);
-                Assert.That(FieldNavigation.Load(packs, assets, spec, flats, Tria, dir, default, inputs), Is.Not.Null);
-                return GC.GetTotalAllocatedBytes(true) - b0;
-            }
-            Bytes("a"); Bytes(null);   // warm
-            long geometry = Bytes(null), recorded = Bytes("a");
-            TestContext.Out.WriteLine($"cached load with the geometry {geometry >> 10} KB, recorded {recorded >> 10} KB");
-            Assert.That(recorded, Is.LessThan(geometry / 4), "the recorded load builds no geometry");
-            Assert.That(FieldNavigation.Current(Tria, dir, "b"), Is.False);
-            Assert.That(Bytes("b"), Is.GreaterThan(geometry / 2), "other inputs: the key comes from the geometry");
-            Assert.That(FieldNavigation.Current(Tria, dir, "b"), Is.True, "and that load recorded them");
-        }
-        finally { if (Directory.Exists(dir)) Directory.Delete(dir, true); }
+        var game = GameDir();
+        var users = Directory.EnumerateFiles(game, "*.cs", SearchOption.AllDirectories)
+            .Where(f => !f.Contains($"{Path.DirectorySeparatorChar}tests{Path.DirectorySeparatorChar}") && !f.Contains($"{Path.DirectorySeparatorChar}.godot{Path.DirectorySeparatorChar}"))
+            .Where(f => File.ReadAllText(f).Contains("FieldNavigation", StringComparison.Ordinal)).Select(Path.GetFileName);
+        Assert.That(users, Is.EqualTo(new[] { "NavDebug.cs" }));
+        var text = File.ReadAllText(Path.Combine(game, "scripts", "NavDebug.cs"));
+        int toggle = text.IndexOf("public void Toggle()", StringComparison.Ordinal);
+        Assert.That(text.LastIndexOf("FieldNavigation.Build(", StringComparison.Ordinal), Is.GreaterThan(toggle));
+        Assert.That(text.IndexOf("FieldNavigation.Build(", StringComparison.Ordinal), Is.GreaterThan(toggle), "the build starts when the view is switched on");
+        Assert.That(File.ReadAllText(Path.Combine(game, "scripts", "Field.cs")), Does.Not.Contain("nav.Loaded"), "the loading screen waits for no navmesh");
+    }
+
+    static string GameDir()
+    {
+        for (var d = new DirectoryInfo(AppContext.BaseDirectory); d != null; d = d.Parent)
+            if (Directory.Exists(Path.Combine(d.FullName, "src", "Ms2.Navigation")) && File.Exists(Path.Combine(d.FullName, "game", "project.godot")))
+                return Path.Combine(d.FullName, "game");
+        Assert.Ignore("source tree not found");
+        return null;
     }
 }

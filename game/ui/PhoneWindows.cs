@@ -219,6 +219,7 @@ public partial class PhoneWindows : Node
         i.Canvas = CanvasOf(d);
         if (i.Form == WindowForm.Pc)
         {
+            if (d.PlacedByOwner) return;
             // another box in a movie that was large until the option went off
             LetGo(d, i);
             d.SetStageScale(0f);
@@ -364,7 +365,7 @@ public partial class PhoneWindows : Node
         {
             if (open[n].Phone is not { Shown: true } i) continue;
             if (open[n].Host?.Controller is TalkCinematicController) talk = open[n];
-            else if (i is { Form: WindowForm.Phone, Own: false, Whole: false }) last = Math.Max(last, i.Since);
+            else if (i.Own || i is { Form: WindowForm.Phone, Whole: false }) last = Math.Max(last, i.Since);
         }
         if (talk?.Phone is not { Canvas: { } canvas } t || !IsInstanceValid(canvas)) return;
         if (last > t.Since) talkBehind = talk;

@@ -418,6 +418,22 @@ public class StreamerModeWindowNameTests
         Assert.That(log.Logs.First(l => l.Msg.Contains(First)).Msg, Is.EqualTo(plain));
     }
 
+    /// <summary>A line with a text of its own for streamer mode, as the guild's notice: that one is shown while the mode is on.</summary>
+    [Test]
+    [GameData]
+    public void ALineWithATextForStreamerModeFollowsTheSwitch()
+    {
+        bool on = false;
+        var log = new MessengerBrowser { Model = Model(() => on), ServerTime = () => 200 };
+        log.AddSystemLine("raid at the old mill", TalkKind.SystemNotice, "hidden text");
+        Assert.That(log.Logs.Last().Msg, Does.Contain("old mill"));
+        on = true;
+        log.RefreshStreamerMode();
+        Assert.That(log.Logs.Last().Msg, Does.Contain("hidden text").And.Not.Contain("old mill"));
+        log.AddSystemLine("raid at the old mill", TalkKind.SystemNotice, "hidden text");
+        Assert.That(log.Logs.Last().Msg, Does.Contain("hidden text"));
+    }
+
     [Test]
     [GameData]
     public void NoticesPrintedBeforeTheSwitchHideTheirNames()
@@ -457,8 +473,7 @@ public class StreamerModeWindowNameTests
         string[] shown = { First, Second, Own };
         void Round() { foreach (string n in shown) { names.Label(n, false, false); names.GroupLabel(n, false); names.GuildLabel(n, false); } }
         for (int i = 0; i < 100; i++) Round();
-        long before = GC.GetAllocatedBytesForCurrentThread();
-        for (int i = 0; i < 1000; i++) Round();
-        Assert.That(GC.GetAllocatedBytesForCurrentThread() - before, Is.Zero);
+        long bytes = Alloc.Least(() => { for (int i = 0; i < 1000; i++) Round(); });
+        Assert.That(bytes, Is.Zero);
     }
 }

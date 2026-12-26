@@ -62,6 +62,10 @@ public sealed class CharacterListController : UiController, IMessageBoxListener
     public (string Name, string IconPath)? Server;
     /// <summary>CFeatureManager::IsFeatureEnabled(0x112): m_deleteAccount stays visible only with it (OnLoadComplete :716-720).</summary>
     public bool DeleteAccountEnabled;
+    /// <summary>GetRegion() == 3 (OnLoadComplete :712): the movie shows the health advice Chinese games carry.</summary>
+    public bool HealthAdvice;
+    /// <summary>The string of a constants.xml key, "" without one: the three pages the health advice links to.</summary>
+    public Func<string, string> ConstantText = _ => "";
     /// <summary>
     /// The platform's vfunc_1, or a test server: m_serverlist's enabled and visible (OnLoadComplete :721-728).
     /// STILL-OPEN: constant true. The client is platform vfunc_1 || CFeatureManager::IsTestServerType (:721-728); on the KR
@@ -212,6 +216,7 @@ public sealed class CharacterListController : UiController, IMessageBoxListener
         if (Server is { } s) Host.Invoke(Host.Entity, "initData", Host.Obj(("name", s.Name ?? ""), ("iconPath", s.IconPath ?? "")));
         RefreshLobby();
         AttachBurningLevelupDescButton();   // :711, after the login notice the scene opens
+        if (HealthAdvice) Host.Invoke(Host.Entity, "attachHealthGameCN");   // AttachHealthGame (:1313)
         if (!DeleteAccountEnabled && Host.Get(Host.Entity, "m_deleteAccount") is { } del) Host.Set(del, "visible", false);
         if (Host.Get(Host.Entity, "m_serverlist") is { } server)
         {
@@ -392,6 +397,11 @@ public sealed class CharacterListController : UiController, IMessageBoxListener
         return o;
     }
 
+    void OpenConstantPage(string key)
+    {
+        if (ConstantText(key) is { Length: > 0 } url) Model?.OpenExternalWeb?.Invoke(url);
+    }
+
     /// <summary>vfunc_28 (uicharacterlistdialog.cpp:2207-2440).</summary>
     public override bool OnCallback(string name, object[] args)
     {
@@ -413,6 +423,10 @@ public sealed class CharacterListController : UiController, IMessageBoxListener
             return true;
         }
         if (Is(name, "OnDeletePC")) { DeleteCharacter?.Invoke(); return true; }
+        // the links of the health advice (:2420-2434)
+        if (Is(name, "onClickUserConsultation")) { OpenConstantPage("TencentUserConsultationWebPage"); return true; }
+        if (Is(name, "onClickUserPrivacyPolicy")) { OpenConstantPage("TencentPricavyGuideWebPage"); return true; }
+        if (Is(name, "onClickThirdPartyInfomationSharingList")) { OpenConstantPage("TencentThirdPartyInformationSharingListWebPage"); return true; }
         if (Is(name, "OnGameStart"))
         {
             if (args.Length == 0) return false;

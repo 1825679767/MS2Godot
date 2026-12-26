@@ -199,7 +199,7 @@ public static class GameOptions
             learningQuest.Value = GameOption.CharacterFlag.LearningQuestDefault(Ms2Godot.Flow.Session.Chosen?.User?.CreationTime ?? long.MaxValue,
                 Ms2.Net.MsTime.CalcZoneOffset);
             learningQuest.Save(characterDoc);
-            WriteCharacterFile();
+            WriteCharacterFile(quiet: true);
         }
     }
 
@@ -222,6 +222,7 @@ public static class GameOptions
 
     static void DeleteOutdated(string path)
     {
+        if (CheckProfile.Refuses(path, quiet: true)) return;
         try { if (System.IO.File.Exists(path)) System.IO.File.Delete(path); }
         catch (Exception ex) when (ex is System.IO.IOException or UnauthorizedAccessException) { GD.PushWarning("options: " + ex.Message); }
     }
@@ -251,17 +252,18 @@ public static class GameOptions
         WriteCharacterFile();
     }
 
-    static void WriteCharacterFile()
+    static void WriteCharacterFile(bool quiet = false)
     {
         GameOption.SetOptionVersion(characterDoc);
-        Write(characterPath, characterDoc);
+        Write(characterPath, characterDoc, quiet);
     }
 
-    static void Write(string path, XDocument d)
+    static void Write(string path, XDocument d, bool quiet = false)
     {
         if (path == null) { GD.Print("options: no character chosen or its file could not be read, so the file is not written"); return; }
+        if (CheckProfile.Refuses(path, quiet)) return;
         try { GameOption.WriteFile(path, d); }
-        catch (Exception ex) when (ex is System.IO.IOException or UnauthorizedAccessException) { GD.PushWarning("options: " + ex.Message); }
+        catch (Exception ex) when (ex is System.IO.IOException or UnauthorizedAccessException) { NotWritten(ex.Message); }
     }
 
     /// <summary>Whether the options were read yet (asking <see cref="Current"/> reads them).</summary>
@@ -281,7 +283,7 @@ public static class GameOptions
         }
         characterDoc = null;
         accountDoc = null;
-        SetPendingLanguage(-1);   // the imported file's language is the one read back
+        pendingLanguage = -1;   // the imported file's language is the one read back
         loadedHas = false;
         loadedAccount = 0;
         loadedCharacter = 0;
@@ -347,14 +349,6 @@ public static class GameOptions
     public static int PendingLanguage => pendingLanguage;
     static int pendingLanguage = -1;
 
-    /// <summary>The waiting language, told to the table builds too: one nobody waits for any more is not built further.</summary>
-    static void SetPendingLanguage(int index)
-    {
-        if (index < 0 && pendingLanguage < 0) return;
-        pendingLanguage = index;
-        DataCache.WantLanguage(Settings.DataDir, index < 0 ? null : GameOptionLocale.StringDirectory(index));
-    }
-
     /// <summary>Raised on the main thread after <see cref="Language"/> changed in the session (<see cref="SwitchLanguageNow"/>,
     /// <see cref="ApplyPendingLanguage"/>).</summary>
     public static event Action LanguageSwitched;
@@ -371,7 +365,7 @@ public static class GameOptions
     public static bool SwitchLanguageNow(int index)
     {
         if (!CanSwitchLanguage(index)) return false;
-        SetPendingLanguage(-1);
+        pendingLanguage = -1;
         if (language == index) return true;
         language = index;
         OptionTooltips.Folder = GameOptionLocale.StringDirectory(index);
@@ -390,18 +384,18 @@ public static class GameOptions
     public static bool SwitchLanguageLater(int index)
     {
         if (!CanSwitchLanguage(index)) return false;
-        SetPendingLanguage(index == language ? -1 : index);
+        pendingLanguage = index == language ? -1 : index;
         return true;
     }
 
-    /// <summary>Writes the table files the waiting language still lacks, on a worker (<see cref="DataCache.PrepareLanguage"/>): await it
-    /// before <see cref="ApplyPendingLanguage"/>, whose readers ask for the tables at once on the main thread. The first call after
-    /// a choice starts the build, a later one gives the same task. After the await ask again: the language can be another one, or
-    /// the same one chosen again after its build was stopped. Null when no language waits (or there is no data).</summary>
+    /// <summary>Reads the waiting language's game tables on a worker (<see cref="DataCache.ReadTables"/>): await it before
+    /// <see cref="ApplyPendingLanguage"/>, whose readers ask for the tables at once on the main thread. The first call after a choice
+    /// starts the read, a later one gives the same task. After the await ask again: the language can be another one. Null when no
+    /// language waits (or there is no data).</summary>
     public static System.Threading.Tasks.Task PendingLanguageTables()
     {
         if (pendingLanguage < 0 || Settings.DataDir is not { } data || PackSet.ResolveFile(data, "Xml.m2d") == null) return null;
-        return DataCache.PrepareLanguage(PackSet.Shared(data), GameOptionLocale.StringDirectory(pendingLanguage));
+        return DataCache.ReadTables(PackSet.Shared(data), GameOptionLocale.StringDirectory(pendingLanguage));
     }
 
     /// <summary>Puts a waiting language (<see cref="SwitchLanguageLater"/>) to use; true when the language changed.</summary>
@@ -471,8 +465,9 @@ public static class GameOptions
 
     /// <summary>Adds a pick to the file. A file that is there but cannot be read is left alone: written over, it would keep
     /// this pick only.</summary>
-    static void RecordPick(int regionIndex, int lang)
+    static void RecordPick(int regionIndex, int lang, bool quiet = false)
     {
+        if (CheckProfile.Refuses(PickFile, quiet)) return;
         try
         {
             var picks = ReadPickFile();
@@ -612,8 +607,9 @@ public static class GameOptions
     };
 
     /// <summary>SaveGameSettings: the blocks into the kept documents (the community request switches into the account
-    /// one), the version, then both files (gameoption.cpp:1852-1875).</summary>
-    public static void Save()
+    /// one), the version, then both files (gameoption.cpp:1852-1875). <paramref name="quiet"/>: the game's own save at a start
+    /// (<see cref="CheckProfile"/>).</summary>
+    public static void Save(bool quiet = false)
     {
         var o = Current;
         EnsureCharacter();
@@ -625,11 +621,11 @@ public static class GameOptions
         finally { (g.ScreenMode, g.ResolutionIndex, g.Width, g.Height) = shown; }
         accountCommunity.Save(accountDoc);
         GameOption.SetOptionVersion(accountDoc);
-        WriteGameFile();
+        WriteGameFile(quiet);
         // the Language tab's change is this data set's pick from now on (not while the pick is still to be asked or --language rules)
         if (!askLanguage && !languageFromArgument && Array.IndexOf(offered, o.LanguageOption.LanguageIndex) >= 0)
-            RecordPick(region, o.LanguageOption.LanguageIndex);
-        Write(accountPath, accountDoc);
+            RecordPick(region, o.LanguageOption.LanguageIndex, quiet);
+        Write(accountPath, accountDoc, quiet);
         StartupDisplay.Write(g);
     }
 
@@ -707,11 +703,18 @@ public static class GameOptions
 
     static bool fileUnread;   // GameOption.xml is there but could not be read at the last load: it is not written over
 
-    static void WriteGameFile()
+    static void WriteGameFile(bool quiet = false)
     {
-        if (fileUnread) { GD.PushWarning("options: GameOption.xml could not be read, so it is not written"); return; }
+        if (fileUnread) { NotWritten("GameOption.xml could not be read, so it is not written"); return; }
+        if (CheckProfile.Refuses(FilePath, quiet)) return;
         try { GameOption.WriteFile(FilePath, doc); FromDefault = false; }
-        catch (Exception ex) when (ex is System.IO.IOException or UnauthorizedAccessException) { GD.PushWarning("options: " + ex.Message); }
+        catch (Exception ex) when (ex is System.IO.IOException or UnauthorizedAccessException) { NotWritten(ex.Message); }
+    }
+
+    static void NotWritten(string why)
+    {
+        GD.PushWarning("options: " + why);
+        SettingsFile.FailedWrites++;
     }
 
     static XDocument Parse(byte[] bytes) => PackXml.Parse(bytes);

@@ -56,8 +56,8 @@ public sealed class ItemCustomize
         var c = new ItemCustomize { Movie = movie ?? "" };
         var cust = model?.Element("customize");
         var slot = model?.Element("slots")?.Element("slot");
-        // A fixed decal (e.g. 10400010) has no edit controls, but its scale and
-        // position are still required in the create packet.
+        // a model without <customize> has no editable part, but its lists still make the new item (CDecalExtraData::vfunc_4,
+        // itemextradata.cpp:471, asks for the model's first group and its decal data only)
         if (slot == null) return c;
         c.Type = (string)slot.Attribute("name") switch { "HR" => Kind.Hair, "FD" => Kind.Decal, "CP" => Kind.Cap, _ => Kind.None };
         // the KMS element's attributes, or the GMS2 preset's per-slot child (<HR scale pony>, <FD scale rotation translation>)

@@ -52,8 +52,8 @@ public sealed partial class EquipApplier
     /// </summary>
     sealed class ItemTables
     {
-        public readonly Dictionary<int, Dictionary<int, XElement>> Models = new();     // itemmodel/{prefix}.xml: ItemModel by id
-        public readonly Dictionary<int, Dictionary<int, int>> Presets = new();         // itemdata/{prefix}.xml: item -> tool itemPreset
+        public readonly Dictionary<int, XElement> Models = new();                      // the <ItemModel> rows asked for, by id
+        public readonly Dictionary<int, int> Presets = new();                          // item -> tool itemPreset
         public readonly Dictionary<int, int> Subtypes = new();                         // item -> limit type==1 subtype (weapon kind)
         public readonly Dictionary<int, ItemEffectNames> IdleNames = new();            // item -> its <effect> idle names
         public readonly Dictionary<int, int> EnchantShapes = new();                    // item -> its <effect enchantShape> when not 1
@@ -61,23 +61,17 @@ public sealed partial class EquipApplier
         public readonly HashSet<int> Skins = new();                                    // items with a skinType (outfit layer)
         public Ms2.Formats.World.EnchantEffectTable Enchants;                          // table/itemdata.xml enchant rows
         public Ms2.Ui.Skills.WeaponActionTable WeaponActions;                          // table/weaponaction.xml
-        public readonly HashSet<int> RowsRead = new();                                 // GMS2: items whose per-item file was read
+        public readonly HashSet<int> RowsRead = new();                                 // the items whose row was read
         public readonly Dictionary<int, string> UccMeshes = new();                     // item -> its <ucc mesh> (cubeTextureName)
-        Ms2.Ui.Items.ItemFiles files;
-        readonly object filesLock = new();
-        /// <summary>The item's row (<see cref="Ms2.Ui.Items.ItemFiles.Item"/>); a worker of a gear prep asks too, so one at a time.</summary>
-        public XElement Item(PackSet packs, int id)
-        {
-            lock (filesLock) return (files ??= new Ms2.Ui.Items.ItemFiles(packs)).Item(id);
-        }
         /// <summary>The reads a gear prep gave to the workers and nobody took yet, by the file they read (main thread): the
         /// table's first lookup takes the result, waiting for it when it must, and does not read the file again.</summary>
         public readonly Dictionary<(TableKind Kind, int Id), Task> Reads = new();
     }
     static readonly PackCache<ItemTables> tables = new();
     readonly ItemTables shared;
-    Dictionary<int, Dictionary<int, XElement>> docs => shared.Models;
-    Dictionary<int, Dictionary<int, int>> presets => shared.Presets;
+    Dictionary<int, XElement> docs => shared.Models;
+    Dictionary<int, int> presets => shared.Presets;
+    Ms2.Ui.Items.ItemFiles ItemRowFiles => Ms2.Ui.Items.ItemFiles.Of(packs);
     Dictionary<int, ItemEffectNames> idleNames => shared.IdleNames;
 
     /// <summary>An item's idle effect names (ItemEffect::Load @0x140549740, itemdatastruct.cpp:1609-1625): idle / battleIdle
@@ -113,33 +107,19 @@ public sealed partial class EquipApplier
     /// </summary>
     XElement FindItem(int id)
     {
-        int prefix = id / 100000;
-        var byItem = RowsOf(prefix);
-        if (!packs.Exists("Xml", $"itemdata/{prefix}.xml")) OwnRow(id, byItem);
-        return FindModel(byItem.TryGetValue(id, out int preset) ? preset : id);
+        OwnRow(id);
+        return FindModel(presets.TryGetValue(id, out int preset) ? preset : id);
     }
 
-    /// <summary>The itemPreset redirects of an id prefix, its rows in the tables.</summary>
-    Dictionary<int, int> RowsOf(int prefix)
+    /// <summary>The row of this item joins the tables, read once.</summary>
+    void OwnRow(int id)
     {
-        if (presets.TryGetValue(prefix, out var byItem)) return byItem;
-        // GMS2 has no such file: its items' rows join one by one (OwnRow)
-        var rows = packs.Exists("Xml", $"itemdata/{prefix}.xml") ? TakeRead(TableKind.Items, prefix, () => ReadItems(packs, prefix)) : null;
-        presets[prefix] = byItem = new Dictionary<int, int>();
-        if (rows != null) AddRows(rows, byItem);
-        return byItem;
+        if (shared.RowsRead.Add(id)) AddRows(TakeRead(TableKind.Item, id, () => ReadItem(packs, id)));
     }
 
-    /// <summary>GMS2 keeps one file per item (item/{a}/{bb}/{id}.xml), no itemdata/{prefix}.xml: the row of this item is read once.</summary>
-    void OwnRow(int id, Dictionary<int, int> byItem)
-    {
-        if (shared.RowsRead.Add(id)) AddRows(TakeRead(TableKind.Item, id, () => ReadItem(packs, shared, id)), byItem);
-    }
-
-    /// <summary>The files the item tables are read from: an id prefix's items (KMS), one item (GMS2), an id prefix's models;
-    /// and the item data table's file of an item (read into that table, <see cref="LiveSession.ItemDataOf"/>);
-    /// and the lists of the model archives the gear is looked up in.</summary>
-    internal enum TableKind { Items, Item, Models, Data, Archives }
+    /// <summary>What the item tables read: an item's row, a model's row; and the item data table's row of an item (read into that
+    /// table, <see cref="LiveSession.ItemDataOf"/>); and the lists of the model archives the gear is looked up in.</summary>
+    internal enum TableKind { Item, Model, Data, Archives }
 
     /// <summary>What the tables keep of item rows, read without touching them (a gear prep's worker, or the lookup itself).</summary>
     sealed class ItemRows
@@ -174,71 +154,21 @@ public sealed partial class EquipApplier
         }
     }
 
-    /// <summary>The rows of itemdata/{prefix}.xml, none when the pack has no such file (GMS2). Read forward only: these are
-    /// large files and the tables keep a dozen attributes of a row. Any thread.</summary>
-    static ItemRows ReadItems(PackSet packs, int prefix)
-    {
-        string entry = $"itemdata/{prefix}.xml";
-        if (!packs.Exists("Xml", entry)) return new ItemRows();
-        var data = packs.Read("Xml", entry);
-        try
-        {
-            var rows = new ItemRows();
-            using var r = XmlRows.Open(data);
-            Func<string, string> of = r.GetAttribute;
-            var row = new ItemRow();
-            int id = 0;
-            bool inItem = false;
-            while (r.Read())
-            {
-                if (r.NodeType != System.Xml.XmlNodeType.Element) continue;
-                if (r.Depth == 1)
-                {
-                    if (inItem) AddRow(id, row, rows);
-                    row = new ItemRow();
-                    inItem = r.Name == "item" && int.TryParse(r.GetAttribute("id"), out id);
-                }
-                else if (inItem) row.Take(r.Name, of);
-            }
-            if (inItem) AddRow(id, row, rows);
-            return rows;
-        }
-        catch (System.Xml.XmlException) { return ReadItemElements(data); }   // a file only the client's own reader takes
-    }
-
-    static ItemRows ReadItemElements(byte[] data)
+    /// <summary>What the tables keep of one item's row. Any thread.</summary>
+    static ItemRows ReadItem(PackSet packs, int id)
     {
         var rows = new ItemRows();
-        foreach (var e in PackXml.Parse(data).Root.Elements("item"))
-            if (int.TryParse((string)e.Attribute("id"), out int i)) AddRow(i, RowOf(e), rows);
-        return rows;
-    }
-
-    static ItemRow RowOf(XElement item)
-    {
+        var files = Ms2.Ui.Items.ItemFiles.Of(packs);
+        if (files.ItemRow(id) is not { Exists: true } item) return rows;
         var row = new ItemRow();
-        foreach (var e in item.Descendants()) row.Take(e.Name.LocalName, name => (string)e.Attribute(name));
-        return row;
-    }
-
-    /// <summary>For the checks: whether the forward read of a prefix's rows keeps what the document's rows give, and how many
-    /// rows it kept something of.</summary>
-    internal static (bool Same, int Kept) RowsAsDocument(PackSet packs, int prefix)
-    {
-        string entry = $"itemdata/{prefix}.xml";
-        if (!packs.Exists("Xml", entry)) return (true, 0);
-        var a = ReadItems(packs, prefix); var b = ReadItemElements(packs.Read("Xml", entry));
-        bool same = a.Presets.SequenceEqual(b.Presets) && a.Subtypes.SequenceEqual(b.Subtypes) && a.EnchantShapes.SequenceEqual(b.EnchantShapes)
-            && a.IdleNames.SequenceEqual(b.IdleNames) && a.Glows.SequenceEqual(b.Glows) && a.Skins.SequenceEqual(b.Skins) && a.UccMeshes.SequenceEqual(b.UccMeshes);
-        return (same, a.Presets.Count + a.Subtypes.Count + a.EnchantShapes.Count + a.IdleNames.Count + a.Glows.Count + a.Skins.Count + a.UccMeshes.Count);
-    }
-
-    /// <summary>The row of one item's own file (GMS2). Any thread.</summary>
-    static ItemRows ReadItem(PackSet packs, ItemTables shared, int id)
-    {
-        var rows = new ItemRows();
-        if (shared.Item(packs, id) is { } row) AddRow(id, RowOf(row), rows, true);
+        Take(item);
+        AddRow(id, row, rows, !files.HasDataFile(id));
         return rows;
+
+        void Take(Ms2.Formats.Text.TableXml.Node parent)
+        {
+            foreach (var e in parent.Elements()) { row.Take(e.Name, name => e[name]); Take(e); }
+        }
     }
 
     /// <summary>A read's result: the workers' when a gear prep started it (one that failed is read again here, which throws
@@ -257,9 +187,9 @@ public sealed partial class EquipApplier
     public static int ItemDataMainReads;
 
     /// <summary>The rows join the tables (main thread).</summary>
-    void AddRows(ItemRows rows, Dictionary<int, int> byItem)
+    void AddRows(ItemRows rows)
     {
-        foreach (var (i, p) in rows.Presets) byItem[i] = p;
+        foreach (var (i, p) in rows.Presets) presets[i] = p;
         foreach (var (i, st) in rows.Subtypes) shared.Subtypes[i] = st;
         foreach (var i in rows.Glows) shared.Glows.Add(i);
         foreach (var i in rows.Skins) shared.Skins.Add(i);
@@ -319,25 +249,8 @@ public sealed partial class EquipApplier
     public string WornModelName(Node3D visual, EquipSlot slot) =>
         looks.TryGetValue(visual, out var l) && l.Parts.TryGetValue(slot, out var p) ? p.WornName : null;
 
-    XElement FindModel(int id)
-    {
-        return ModelsOf(id / 100000).GetValueOrDefault(id);
-    }
-
-    Dictionary<int, XElement> ModelsOf(int prefix) =>
-        docs.TryGetValue(prefix, out var byId) ? byId : docs[prefix] = TakeRead(TableKind.Models, prefix, () => ReadModels(packs, prefix));
-
-    /// <summary>The ItemModel rows of an id prefix: itemmodel/{prefix}.xml, or GMS2's itempreset/ files. Any thread.</summary>
-    static Dictionary<int, XElement> ReadModels(PackSet packs, int prefix)
-    {
-        var byId = new Dictionary<int, XElement>();
-        string entry = $"itemmodel/{prefix}.xml";
-        var x = packs.Exists("Xml", entry) ? PackXml.Parse(packs.Read("Xml", entry)) : Ms2.Formats.World.PerFileTable.ItemModels(packs, prefix);
-        if (x != null)
-            foreach (var e in x.Descendants("ItemModel"))
-                if (int.TryParse((string)e.Attribute("id"), out int i)) byId[i] = e;
-        return byId;
-    }
+    XElement FindModel(int id) =>
+        docs.TryGetValue(id, out var row) ? row : docs[id] = TakeRead(TableKind.Model, id, () => ItemRowFiles.Model(id));
 
     /// <summary>An asset's nif by its path (ModelPart::Load, itemdatastruct.cpp:287-303, loads the name as written): the Model
     /// pack of the folder after Data/Resource/Model/, the item one for a bare name. The lift items of the 180 and 181 groups
@@ -828,7 +741,8 @@ public sealed partial class EquipApplier
     ///   entity scale property 0x2d7cad2d, kfmmodel.cpp:696-701; CEquipModel::vfunc_22 on NIF models only stores m_fScale44,
     ///   equipmodel.cpp:468-471). SetMorphWeight(spRoot, "Editable Mesh", pRecord->m_f58) on every root of every cap model
     ///   (equipment.cpp:2829-2834) draws the "Editable Mesh" morph at weight m_f58 (CapPlacementMath.MorphedPositions).
-    /// - A cap with capAttach sits on the worn hair (slot HR) using capTransform and a ray pick against the hair meshes.
+    /// - A cap with capAttach sits on the worn hair (slot HR) using capTransform and a ray pick against the hair meshes; a cap of
+    ///   the global data with another attach mode than 0 and 1 keeps the capTransform (CapPlacementMath.AttachMode).
     /// </summary>
     void PlaceCap(BuiltLook look)
     {
@@ -836,7 +750,8 @@ public sealed partial class EquipApplier
         if (!look.Parts.TryGetValue(EquipSlot.CP, out var cap) || cap.CapScale == null) return;
         if (!look.Parts.TryGetValue(EquipSlot.HR, out var hair) || hair.CapScale is not { } fScale) return;
         var roots = cap.Roots.Where(r => GodotObject.IsInstanceValid(r.Node)).GroupBy(r => r.Key).ToList();
-        if (!CapAttach(FindItem(cap.Item.Id)?.Element("customize")))
+        int attach = CapPlacementMath.AttachMode(FindItem(cap.Item.Id)?.Element("customize"));
+        if (attach == 0)
         {
             // CEquipment::FUN_1411ef2e0 (@0x1411ef2e0, equipment.cpp:2450, :2824-2836): capModels[0] only, idempotent across Reapply.
             var pos = cap.Item.Appearance is { Length: >= 12 } a ? new Vec3(a[6], a[7], a[8]) : default;
@@ -893,6 +808,7 @@ public sealed partial class EquipApplier
             }
             foreach (var g in roots) foreach (var r in g) SetLocal(r, r.Prefix * k * r.Rel);
         }
+        if (attach != CapPlacementMath.AttachByRay) return;
         foreach (var g in roots)
         {
             var first = g.First();
@@ -927,10 +843,6 @@ public sealed partial class EquipApplier
         const double toDeg = 180.0 / 3.1415927f;     // EulerXyz turns degrees back with the client's float pi
         return ModelBuilder.ToGodot(new Xform(new Vec3(pos[0], pos[1], pos[2]), DummyWorld.EulerXyz(rot[0] * toDeg, rot[1] * toDeg, rot[2] * toDeg), scale));
     }
-
-    /// <summary>ItemModelHead capAttach (customize@capAttach; GMS2 customize/CP@attach).</summary>
-    static bool CapAttach(XElement customize) =>
-        (string)customize?.Attribute("capAttach") == "1" || (string)customize?.Element("CP")?.Attribute("attach") == "1";
 
     /// <summary>The customize capTransform (MsTransform::LoadXml @0x1405468d0: position, rotation; GMS2 customize/CP/transform), null when absent.</summary>
     static (double[] Pos, double[] Rot)? CapTransformOf(XElement customize)
@@ -1390,7 +1302,7 @@ public sealed partial class EquipApplier
         if (sm == null || !ModelBuilder.IsCharacterShader(sm.Shader)) return;
         var copy = over ?? MaterialCopy.Of(sm);
         var cust = CustomizeOverride?.Invoke(item.Id)
-            ?? Ms2.Ui.Items.ItemFiles.ColourHead(im, () => packs.Exists("Xml", $"itemdata/{item.Id / 100000}.xml") ? null : shared.Item(packs, item.Id));
+            ?? Ms2.Ui.Items.ItemFiles.ColourHead(im, () => packs.Exists("Xml", $"itemdata/{item.Id / 100000}.xml") ? null : ItemRowFiles.Item(item.Id));
         bool tint = cust != null && Ms2.Ui.Items.ItemModelTable.HeadOf(cust, Array.Empty<int>()).ColorEnabled;
         var (x, y, angle, scale) = t.Value;
         copy.SetShaderParameter(ShaderParam.HasDecal, true);
@@ -2241,7 +2153,7 @@ public sealed partial class EquipApplier
     {
         if (Palettes == null) return null;
         var cust = CustomizeOverride?.Invoke(item.Id)
-            ?? Ms2.Ui.Items.ItemFiles.ColourHead(im, () => packs.Exists("Xml", $"itemdata/{item.Id / 100000}.xml") ? null : shared.Item(packs, item.Id));
+            ?? Ms2.Ui.Items.ItemFiles.ColourHead(im, () => packs.Exists("Xml", $"itemdata/{item.Id / 100000}.xml") ? null : ItemRowFiles.Item(item.Id));
         if (cust == null) return null;
         var head = Ms2.Ui.Items.ItemModelTable.HeadOf(cust, Array.Empty<int>());
         if (!head.MultiColor || head.Palette == 0) return null;
@@ -2256,7 +2168,7 @@ public sealed partial class EquipApplier
         if (c.IsDyed) return c;                // a colour set by hand has alpha 0 (EquipColor.IsDyed)
         // a preset that names no palette: the item's own customize (GMS2's item files; ItemModelTable.ForItem)
         // (only the per-item layout has such rows: the KMS itemdata files are not parsed again here)
-        var cust = Ms2.Ui.Items.ItemFiles.ColourHead(im, () => packs.Exists("Xml", $"itemdata/{item.Id / 100000}.xml") ? null : shared.Item(packs, item.Id));
+        var cust = Ms2.Ui.Items.ItemFiles.ColourHead(im, () => packs.Exists("Xml", $"itemdata/{item.Id / 100000}.xml") ? null : ItemRowFiles.Item(item.Id));
         if (Palettes == null || cust == null || (string)cust.Attribute("color") != "1") return null;
         if (!int.TryParse((string)cust.Attribute("colorPalette"), out int pal)) return null;
         int.TryParse((string)cust.Attribute("defaultColorIndex"), out int idx);
